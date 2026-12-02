@@ -1,0 +1,51 @@
+/* MRITCONG defaults. Future published appearance settings override semantic tokens. */
+:root {
+    color-scheme: light;
+    --brand-deep: #032902;
+    --brand-primary: #1C8C02;
+    --brand-lime: #A4D140;
+    --brand-tint: #D4E78E;
+    --brand-ice: #EDF1FD;
+    --mritcong-font-body: 'DM Sans', ui-sans-serif, system-ui, sans-serif;
+    --mritcong-font-heading: 'Manrope', ui-sans-serif, system-ui, sans-serif;
+    --radius: 0.75rem;
+    --background: #F8FAF6;
+    --foreground: #182A1B;
+    --card: #FFFFFF;
+    --card-foreground: var(--foreground);
+    --popover: #FFFFFF;
+    --popover-foreground: var(--foreground);
+    /* Functional green is darker than the brand swatch for normal white text. */
+    --primary: #176D02;
+    --primary-foreground: #FFFFFF;
+    --secondary: var(--brand-tint);
+    --secondary-foreground: var(--brand-deep);
+    --muted: #EFF3EC;
+    --muted-foreground: #4B5D4D;
+    --accent: #E7F2D5;
+    --accent-foreground: var(--brand-deep);
+    --destructive: #B42318;
+    --destructive-foreground: #FFFFFF;
+    --border: #D4DED1;
+    --input: #748674;
+    --ring: #176D02;
+    --success: #E5F5E2;
+    --success-foreground: #155B10;
+    --warning: #FFF2D1;
+    --warning-foreground: #754500;
+    --info: var(--brand-ice);
+    --info-foreground: #28427C;
+    --chart-1: #176D02;
+    --chart-2: #537A10;
+    --chart-3: #28427C;
+    --chart-4: #A65A16;
+    --chart-5: #8056A0;
+    --sidebar: #FFFFFF;
+    --sidebar-foreground: var(--foreground);
+    --sidebar-primary: var(--primary);
+    --sidebar-primary-foreground: var(--primary-foreground);
+    --sidebar-accent: var(--accent);
+    --sidebar-accent-foreground: var(--accent-foreground);
+    --sidebar-border: var(--border);
+    --sidebar-ring: var(--ring);
+}

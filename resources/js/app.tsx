@@ -6,7 +6,7 @@ import AppLayout from '@/layouts/app-layout';
 import AuthLayout from '@/layouts/auth-layout';
 import SettingsLayout from '@/layouts/settings/layout';
 
-const appName = import.meta.env.VITE_APP_NAME || 'Laravel';
+const appName = import.meta.env.VITE_APP_NAME || 'MRITCONG';
 
 void createInertiaApp({
     title: (title) => (title ? `${title} - ${appName}` : appName),
@@ -32,9 +32,9 @@ void createInertiaApp({
         );
     },
     progress: {
-        color: '#4B5563',
+        color: '#176D02',
     },
 });
 
-// This will set light / dark mode on load...
+// Apply the shared light-only appearance on load.
 initializeTheme();
