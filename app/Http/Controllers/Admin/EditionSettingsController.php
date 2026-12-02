@@ -1,0 +1,211 @@
+<?php
+
+namespace App\Http\Controllers\Admin;
+
+use App\Http\Controllers\Controller;
+use App\Models\EditionSetting;
+use Carbon\CarbonImmutable;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use Inertia\Inertia;
+
+class EditionSettingsController extends Controller
+{
+    private const SWITCHES = [
+        'public_individual_enabled', 'public_bulk_enabled', 'public_competition_enabled',
+        'internal_participant_enabled', 'internal_competition_enabled', 'walk_in_enabled',
+        'allow_other_institutions', 'early_bird_enabled', 'bulk_promo_enabled', 'early_bird_bulk_promo_stackable',
+        'individual_substitution_enabled', 'bulk_substitution_enabled', 'payment_resubmission_enabled',
+        'attendance_enabled', 'evaluation_enabled', 'certificate_generation_enabled',
+        'certificate_delivery_enabled', 'approval_email_enabled',
+    ];
+    private const OPERATIONAL = [
+        'public_individual_enabled', 'public_bulk_enabled', 'public_competition_enabled',
+        'internal_participant_enabled', 'internal_competition_enabled', 'walk_in_enabled',
+        'attendance_enabled', 'evaluation_enabled', 'certificate_generation_enabled',
+        'certificate_delivery_enabled', 'approval_email_enabled',
+    ];
+    private const PERIODS = ['individual', 'bulk', 'competition', 'early_bird', 'attendance', 'evaluation'];
+    private const POLICIES = ['registration_terms', 'no_refund_policy', 'substitution_policy'];
+    private const NUMBERS = ['minimum_bulk_size', 'maximum_bulk_size', 'promo_paid_slots', 'promo_free_slots', 'roster_max_rows'];
+    private const LIMITS = ['roster_max_bytes', 'receipt_max_bytes', 'supporting_document_max_bytes', 'image_max_bytes'];
+
+    private function rows(int $edition)
+    {
+        return EditionSetting::forEdition($edition)->orderByDesc('version')->get();
+    }
+
+    private function revision(object $edition, $rows): string
+    {
+        return hash('sha256', json_encode([(array) $edition, $rows->map(fn ($row) => $row->getAttributes())->all()], JSON_THROW_ON_ERROR));
+    }
+
+    private function fields(?EditionSetting $row): array
+    {
+        $data = [];
+        foreach (self::SWITCHES as $key) {
+            $data[$key] = (bool) ($row?->$key ?? false);
+        }
+        foreach (['regular_fee', 'early_bird_fee'] as $key) {
+            $cents = $row?->{$key.'_centavos'};
+            $data[$key] = $cents === null ? '' : sprintf('%d.%02d', intdiv($cents, 100), $cents % 100);
+        }
+        foreach (['minimum_bulk_size' => 2, 'maximum_bulk_size' => null, 'promo_paid_slots' => 30, 'promo_free_slots' => 1, 'roster_max_rows' => 500] as $key => $default) {
+            $data[$key] = (string) ($row?->$key ?? $default);
+        }
+        foreach (['roster_max_bytes' => 2097152, 'receipt_max_bytes' => 5242880, 'supporting_document_max_bytes' => 10485760, 'image_max_bytes' => 5242880] as $key => $default) {
+            $data[$key] = (string) ($row?->$key ?? $default);
+        }
+        $data['promo_basis'] = $row?->promo_basis ?? 'paying_slots';
+        foreach (self::POLICIES as $key) {
+            $data[$key] = $row?->$key ?? '';
+        }
+        foreach ($this->dates() as $key) {
+            $data[$key] = $row?->$key?->setTimezone('Asia/Manila')->format('Y-m-d\TH:i') ?? '';
+        }
+        return $data;
+    }
+
+    private function dates(): array
+    {
+        $dates = ['substitution_closes_at'];
+        foreach (self::PERIODS as $period) {
+            $dates[] = $period.($period === 'early_bird' ? '_starts_at' : '_opens_at');
+            $dates[] = $period.($period === 'early_bird' ? '_ends_at' : '_closes_at');
+        }
+        return $dates;
+    }
+
+    public function show(int $edition)
+    {
+        $event = DB::table('congress_editions')->where('id', $edition)->first();
+        abort_unless($event, 404);
+        $rows = $this->rows($edition);
+        $draft = $rows->first(fn ($row) => $row->status->value === 'draft');
+        $published = $rows->first(fn ($row) => $row->status->value === 'published');
+        $selected = $draft ?? $published ?? $rows->first();
+        return Inertia::render('admin/edition-settings', [
+            'edition' => ['id' => $event->id, 'title' => $event->title, 'status' => $event->status, 'capacity' => $event->capacity],
+            'revision' => $this->revision($event, $rows),
+            'draftVersion' => $draft?->version, 'publishedVersion' => $published?->version,
+            'selectedVersion' => $selected?->version,
+            'values' => $this->fields($selected),
+            'versions' => $rows->map(fn ($row) => ['version' => $row->version, 'status' => $row->status->value, 'published_at' => $row->published_at?->setTimezone('Asia/Manila')->format('Y-m-d H:i:s')])->values(),
+        ]);
+    }
+
+    private function locked(Request $request, int $edition): array
+    {
+        abort_unless(DB::table('users')->where('id', $request->user()->id)->where('account_type', 'super_admin')->where('is_active', true)->whereNotNull('email_verified_at')->lockForUpdate()->first(), 403);
+        $event = DB::table('congress_editions')->where('id', $edition)->lockForUpdate()->first();
+        abort_unless($event, 404);
+        abort_unless(in_array($event->status, ['draft', 'published'], true), 403, 'Archived editions are read-only.');
+        $rows = $this->rows($edition);
+        if (!hash_equals($this->revision($event, $rows), (string) $request->input('revision'))) {
+            throw ValidationException::withMessages(['revision' => 'Settings changed. Reload before saving.']);
+        }
+        if ($rows->filter(fn ($row) => $row->status->value === 'draft')->count() > 1) {
+            throw ValidationException::withMessages(['revision' => 'Multiple draft versions exist. Resolve them before editing.']);
+        }
+        return [$event, $rows];
+    }
+
+    private function validateSettings(Request $request): array
+    {
+        $rules = ['revision' => ['required', 'string', 'size:64'], 'reason' => ['required', 'string', 'max:1000'],
+            'regular_fee' => ['nullable', 'regex:/^\d{1,7}(?:\.\d{1,2})?$/D'], 'early_bird_fee' => ['nullable', 'regex:/^\d{1,7}(?:\.\d{1,2})?$/D'],
+            'promo_basis' => ['required', 'in:paying_slots,total_slots']];
+        foreach (self::SWITCHES as $key) $rules[$key] = ['required', 'boolean'];
+        foreach (self::NUMBERS as $key) $rules[$key] = [$key === 'maximum_bulk_size' ? 'nullable' : 'required', 'integer', 'min:'.(in_array($key, ['minimum_bulk_size', 'maximum_bulk_size', 'roster_max_rows']) ? '2' : '1'), 'max:10000'];
+        foreach (self::LIMITS as $key) $rules[$key] = ['required', 'integer', 'between:1024,52428800'];
+        foreach (self::POLICIES as $key) $rules[$key] = ['nullable', 'string', 'max:20000'];
+        foreach ($this->dates() as $key) $rules[$key] = ['nullable', 'date_format:Y-m-d\TH:i'];
+        $v = $request->validate($rules);
+        $out = ['currency' => 'PHP', 'promo_basis' => $v['promo_basis']];
+        foreach (self::SWITCHES as $key) $out[$key] = $request->boolean($key);
+        foreach ([...self::NUMBERS, ...self::LIMITS] as $key) $out[$key] = isset($v[$key]) ? (int) $v[$key] : null;
+        foreach (self::POLICIES as $key) $out[$key] = $v[$key] ?? null;
+        foreach (['regular_fee', 'early_bird_fee'] as $key) {
+            $amount = $v[$key] ?? null;
+            $parts = explode('.', (string) $amount);
+            $out[$key.'_centavos'] = $amount === null ? null : (int) $parts[0] * 100 + (int) str_pad($parts[1] ?? '', 2, '0');
+        }
+        foreach ($this->dates() as $key) $out[$key] = isset($v[$key]) ? CarbonImmutable::createFromFormat('!Y-m-d\TH:i', $v[$key], 'Asia/Manila')->utc() : null;
+        $errors = [];
+        if ($out['minimum_bulk_size'] > $out['roster_max_rows'] || ($out['maximum_bulk_size'] !== null && ($out['maximum_bulk_size'] < $out['minimum_bulk_size'] || $out['maximum_bulk_size'] > $out['roster_max_rows']))) $errors['maximum_bulk_size'] = 'Bulk sizes must be ordered and within the roster row limit.';
+        if ($out['promo_basis'] === 'total_slots' && $out['promo_free_slots'] >= $out['promo_paid_slots']) $errors['promo_free_slots'] = 'Free slots must be fewer than the total slot threshold.';
+        if ($out['early_bird_enabled'] && ($out['regular_fee_centavos'] === null || $out['early_bird_fee_centavos'] === null || $out['early_bird_fee_centavos'] > $out['regular_fee_centavos'] || !$out['early_bird_ends_at'])) $errors['early_bird_fee'] = 'Early bird requires a regular fee, a fee no higher than regular, and an end time.';
+        foreach (self::PERIODS as $p) {
+            $start = $p.($p === 'early_bird' ? '_starts_at' : '_opens_at');
+            $end = $p.($p === 'early_bird' ? '_ends_at' : '_closes_at');
+            if ($out[$start] && $out[$end] && $out[$end]->lt($out[$start])) $errors[$end] = 'Closing time cannot precede opening time.';
+        }
+        if ($out['walk_in_enabled'] && !$out['internal_participant_enabled']) $errors['walk_in_enabled'] = 'Walk-ins require internal participant registration.';
+        if ($out['certificate_delivery_enabled'] && !$out['certificate_generation_enabled']) $errors['certificate_delivery_enabled'] = 'Delivery requires certificate generation.';
+        if ($out['early_bird_bulk_promo_stackable'] && (!$out['early_bird_enabled'] || !$out['bulk_promo_enabled'])) $errors['early_bird_bulk_promo_stackable'] = 'Enable both early bird and bulk promotion first.';
+        if ($errors) throw ValidationException::withMessages($errors);
+        return $out;
+    }
+
+    private function audit(Request $request, EditionSetting $row, string $action, ?array $before): void
+    {
+        DB::table('audit_logs')->insert([
+            'public_id' => (string) Str::uuid(), 'congress_edition_id' => $row->congress_edition_id,
+            'actor_user_id' => $request->user()->id, 'actor_type' => 'personnel', 'actor_role' => 'super_admin',
+            'module' => 'editions', 'action' => $action, 'subject_type' => 'edition_setting', 'subject_id' => (string) $row->id,
+            'result' => 'success', 'before_values' => $before === null ? null : json_encode($before, JSON_THROW_ON_ERROR),
+            'after_values' => json_encode($this->fields($row) + ['version' => $row->version, 'status' => $row->status->value], JSON_THROW_ON_ERROR),
+            'reason' => $request->string('reason')->toString(), 'occurred_at' => now(),
+        ]);
+    }
+
+    public function save(Request $request, int $edition)
+    {
+        $values = $this->validateSettings($request);
+        DB::transaction(function () use ($request, $edition, $values) {
+            [, $rows] = $this->locked($request, $edition);
+            $draft = $rows->first(fn ($r) => $r->status->value === 'draft');
+            $before = $draft ? $this->fields($draft) + ['version' => $draft->version, 'status' => 'draft'] : null;
+            if (!$draft) {
+                $source = $rows->first(fn ($r) => $r->status->value === 'published') ?? $rows->first();
+                // Do not silently drop related configuration until its version-copy workflow exists.
+                if ($source && ($source->editionPaymentMethods()->exists() || $source->editionScheduleItems()->exists() || $source->editionInstitutions()->exists())) {
+                    throw ValidationException::withMessages(['revision' => 'This version has related payment, schedule or institution settings. Version-copy support is required before starting another draft.']);
+                }
+                $draft = $source ? $source->replicate(['published_at', 'published_by', 'retired_at']) : new EditionSetting;
+                $draft->forceFill(['congress_edition_id' => $edition, 'version' => ((int) $rows->max('version')) + 1, 'status' => 'draft', 'created_by' => $request->user()->id, 'published_at' => null, 'published_by' => null, 'retired_at' => null]);
+            }
+            $draft->forceFill($values)->save();
+            $this->audit($request, $draft, 'edition.settings_draft_saved', $before);
+        });
+        return redirect()->route('admin.editions.settings.show', $edition);
+    }
+
+    public function publish(Request $request, int $edition)
+    {
+        $request->validate(['revision' => ['required', 'string', 'size:64'], 'reason' => ['required', 'string', 'max:1000'], 'confirmed' => ['accepted'], 'password' => ['required', 'current_password']]);
+        DB::transaction(function () use ($request, $edition) {
+            [, $rows] = $this->locked($request, $edition);
+            $draft = $rows->first(fn ($r) => $r->status->value === 'draft');
+            abort_unless($draft, 409, 'Save a draft first.');
+            foreach (self::OPERATIONAL as $key) {
+                if ($draft->$key) throw ValidationException::withMessages(['confirmed' => 'Operational workflows are not yet installed. Close all registration, attendance, evaluation, certificate and approval email switches before publishing.']);
+            }
+            $previous = $rows->first(fn ($r) => $r->status->value === 'published');
+            if ($previous) {
+                if ($previous->editionPaymentMethods()->exists() || $previous->editionScheduleItems()->exists() || $previous->editionInstitutions()->exists()) {
+                    throw ValidationException::withMessages(['revision' => 'Related settings require version-copy support before replacing this published version.']);
+                }
+                $before = $this->fields($previous) + ['version' => $previous->version, 'status' => 'published'];
+                $previous->forceFill(['status' => 'retired', 'retired_at' => now()])->save();
+                $this->audit($request, $previous, 'edition.settings_retired', $before);
+            }
+            $before = $this->fields($draft) + ['version' => $draft->version, 'status' => 'draft'];
+            $draft->forceFill(['status' => 'published', 'published_at' => now(), 'published_by' => $request->user()->id])->save();
+            $this->audit($request, $draft, 'edition.settings_published', $before);
+        });
+        return redirect()->route('admin.editions.settings.show', $edition);
+    }
+}
