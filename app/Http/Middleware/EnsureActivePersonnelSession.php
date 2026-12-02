@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Services\PersonnelManagement;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -46,12 +47,13 @@ class EnsureActivePersonnelSession
         if ($session->has('login.id')) {
             $challengedUserId = $session->get('login.id');
 
-            $active = DB::table('users')
+            $challenged = DB::table('users')
                 ->where('id', $challengedUserId)
                 ->where('is_active', true)
-                ->exists();
+                ->first(['account_type', 'session_generation']);
 
-            if (! $active) {
+            if (! $challenged || ($challenged->account_type === 'committee'
+                && $session->get(PersonnelManagement::CHALLENGE_GENERATION) !== (int) $challenged->session_generation)) {
                 return $this->terminateSession($request);
             }
 
@@ -91,6 +93,11 @@ class EnsureActivePersonnelSession
         */
 
         if ($user && ! $user->is_active) {
+            return $this->terminateSession($request);
+        }
+
+        if ($user && $user->account_type === \App\Enums\AccountType::Committee
+            && $session->get(PersonnelManagement::SESSION_GENERATION) !== (int) $user->session_generation) {
             return $this->terminateSession($request);
         }
 

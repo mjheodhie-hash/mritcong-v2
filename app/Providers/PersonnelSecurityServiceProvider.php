@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Models\User;
+use App\Services\PersonnelManagement;
 use Illuminate\Auth\EloquentUserProvider;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Support\Facades\Auth;
@@ -12,6 +13,7 @@ use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
+use Laravel\Fortify\Events\TwoFactorAuthenticationChallenged;
 use Throwable;
 
 class PersonnelSecurityServiceProvider extends ServiceProvider
@@ -66,6 +68,16 @@ class PersonnelSecurityServiceProvider extends ServiceProvider
         |--------------------------------------------------------------------------
         */
 
+        Event::listen(TwoFactorAuthenticationChallenged::class, function (TwoFactorAuthenticationChallenged $event): void {
+            if ($event->user instanceof User && request()->hasSession()) {
+                request()->session()->forget(PersonnelManagement::CHALLENGE_GENERATION);
+                if ($event->user->account_type === \App\Enums\AccountType::Committee) {
+                    // Use the generation from the actual password-validated model, not a later lookup.
+                    request()->session()->put(PersonnelManagement::CHALLENGE_GENERATION, (int) $event->user->session_generation);
+                }
+            }
+        });
+
         Event::listen(Login::class, function (Login $event): void {
             if (
                 $event->guard !== 'web'
@@ -87,9 +99,12 @@ class PersonnelSecurityServiceProvider extends ServiceProvider
                                 'id',
                                 'account_type',
                                 'is_active',
+                                'session_generation',
                             ]);
 
-                        if (! $user || ! $user->is_active) {
+                        if (! $user || ! $user->is_active
+                            || ($user->account_type === 'committee' && ((int) $event->user->session_generation !== (int) $user->session_generation
+                                || (request()->routeIs('two-factor.login.store') && request()->session()->get(PersonnelManagement::CHALLENGE_GENERATION) !== (int) $user->session_generation)))) {
                             return false;
                         }
 
@@ -130,6 +145,11 @@ class PersonnelSecurityServiceProvider extends ServiceProvider
 
                             'occurred_at' => $timestamp,
                         ]);
+
+                        if ($user->account_type === 'committee' && request()->hasSession()) {
+                            request()->session()->put(PersonnelManagement::SESSION_GENERATION, (int) $user->session_generation);
+                            request()->session()->forget(PersonnelManagement::CHALLENGE_GENERATION);
+                        }
 
                         return true;
                     }

@@ -1,5 +1,5 @@
 import { Link, usePage } from '@inertiajs/react';
-import { BookOpen, CalendarDays, FolderGit2, LayoutGrid, Users } from 'lucide-react';
+import { BookOpen, CalendarDays, FolderGit2, LayoutGrid, ShieldCheck, Users } from 'lucide-react';
 import AppLogo from '@/components/app-logo';
 import { NavFooter } from '@/components/nav-footer';
 import { NavMain } from '@/components/nav-main';
@@ -40,7 +40,7 @@ const footerNavItems: NavItem[] = [
 export function AppSidebar() {
     const { auth } = usePage().props;
     const items = auth.user?.account_type === 'super_admin' && auth.user?.is_active === true
-        ? [...mainNavItems, { title: 'Congress Editions', href: '/admin/congress-editions', icon: CalendarDays }, { title: 'Committee Invitations', href: '/admin/committee-invitations', icon: Users }]
+        ? [...mainNavItems, { title: 'Congress Editions', href: '/admin/congress-editions', icon: CalendarDays }, { title: 'Committee Invitations', href: '/admin/committee-invitations', icon: Users }, { title: 'Personnel Management', href: '/admin/personnel', icon: ShieldCheck }]
         : mainNavItems;
     return (
         <Sidebar collapsible="icon" variant="inset">

@@ -26,7 +26,7 @@ use Laravel\Fortify\TwoFactorAuthenticatable;
  * @property Carbon|null $updated_at
  */
 #[Fillable(['name', 'email', 'password'])]
-#[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token'])]
+#[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token', 'session_generation'])]
 class User extends Authenticatable implements MustVerifyEmail
 {
     /** @use HasFactory<UserFactory> */
@@ -48,6 +48,7 @@ class User extends Authenticatable implements MustVerifyEmail
 
             'account_type' => \App\Enums\AccountType::class,
             'is_active' => 'boolean',
+            'session_generation' => 'integer',
             'last_login_at' => 'immutable_datetime',
             'deactivated_at' => 'immutable_datetime',
         ];

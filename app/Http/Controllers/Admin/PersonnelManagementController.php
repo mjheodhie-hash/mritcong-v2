@@ -1,0 +1,39 @@
+<?php
+
+namespace App\Http\Controllers\Admin;
+
+use App\Http\Controllers\Controller;
+use App\Services\PersonnelManagement;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Inertia\Inertia;
+
+final class PersonnelManagementController extends Controller
+{
+    public function index(Request $request)
+    {
+        $people = DB::table('users')->where('account_type', 'committee')->orderBy('name')->orderBy('id')
+            ->paginate(30, ['id', 'name', 'email', 'is_active', 'email_verified_at', 'deactivated_at', 'last_login_at', 'session_generation']);
+        $memberships = DB::table('edition_memberships as m')->join('congress_editions as e', 'e.id', '=', 'm.congress_edition_id')
+            ->whereIn('m.user_id', $people->getCollection()->pluck('id'))->orderByDesc('e.edition_number')->orderBy('m.committee_role')
+            ->get(['m.id', 'm.user_id', 'm.congress_edition_id', 'm.committee_role', 'm.is_active', 'm.activated_at', 'm.deactivated_at', 'e.title as edition_title', 'e.status as edition_status', 'e.is_current'])->groupBy('user_id');
+        $people->through(fn ($person) => [...(array) $person, 'memberships' => $memberships->get($person->id, collect())->values()]);
+        return Inertia::render('admin/personnel-management', [
+            'personnel' => $people,
+            'currentEdition' => DB::table('congress_editions')->where('status', 'published')->where('is_current', true)->first(['id', 'title']),
+            'admin' => DB::table('users')->where('id', $request->user()->id)->first(['id', 'name', 'email', 'is_active', 'email_verified_at']),
+            'status' => $request->session()->get('status'),
+        ]);
+    }
+
+    public function change(Request $request, int $personnel, string $action, PersonnelManagement $service)
+    {
+        $rules = ['reason' => ['required', 'string', 'max:1000'], 'confirm' => ['accepted'],
+            'current_password' => ['required', 'string', 'max:128', 'current_password'], 'generation' => ['required', 'integer', 'min:0']];
+        if (in_array($action, ['assign', 'revoke-membership'], true)) {
+            $rules += ['congress_edition_id' => ['required', 'integer', 'min:1'], 'committee_role' => ['required', 'in:registration_committee,competition_committee']];
+        }
+        $service->change((int) $request->user()->id, $personnel, $action, $request->validate($rules));
+        return to_route('admin.personnel.index')->with('status', 'Personnel access updated. Affected sessions have been invalidated.');
+    }
+}
