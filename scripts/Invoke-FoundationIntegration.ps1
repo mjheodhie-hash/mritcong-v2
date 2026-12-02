@@ -1,4 +1,4 @@
-param([ValidateSet('Verify','Smoke','Schema','Lifecycle','Configuration','Invitations','Personnel')][string]$Mode = 'Verify')
+param([ValidateSet('Verify','Smoke','Schema','Lifecycle','Configuration','Invitations','Personnel','Email')][string]$Mode = 'Verify')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 if ((Split-Path -Leaf $root) -ne 'mritcong-v2-testing') { throw 'Wrong worktree.' }
@@ -70,6 +70,15 @@ try {
         php tests/Integration/schema.php check
         if ($LASTEXITCODE -ne 0) { throw 'Post-test schema or fixture isolation check failed. Do not reset the database.' }
         if ($testExit -ne 0) { throw 'Personnel security tests failed. Review the results above.' }
+    }
+    if ($Mode -eq 'Email') {
+        php tests/Integration/schema.php check
+        if ($LASTEXITCODE -ne 0) { throw 'Schema or fixture isolation check failed.' }
+        php vendor/bin/pest --configuration phpunit.integration.xml --filter EmailOutboxTest
+        $testExit = $LASTEXITCODE
+        php tests/Integration/schema.php check
+        if ($LASTEXITCODE -ne 0) { throw 'Post-test schema or fixture isolation check failed. Do not reset the database.' }
+        if ($testExit -ne 0) { throw 'Email outbox tests failed. Review the results above.' }
     }
     if ($Mode -eq 'Smoke') {
         php vendor/bin/pest --configuration phpunit.integration.xml --filter ConnectionSmokeTest
