@@ -322,7 +322,7 @@ return new class extends Migration
             Schema::dropIfExists($table);
         }
         if (DB::getDriverName() === 'pgsql') {
-            DB::statement('DROP FUNCTION IF Ephp -l $migration.FullNameXISTS public.mritcong_protect_participant_slot()');
+            DB::statement('DROP FUNCTION IF EXISTS public.mritcong_protect_participant_slot()');
             DB::statement('DROP FUNCTION IF EXISTS public.mritcong_protect_registration_history()');
         }
         Schema::table('edition_settings', function (Blueprint $table) {

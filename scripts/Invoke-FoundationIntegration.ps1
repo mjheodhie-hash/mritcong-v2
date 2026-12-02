@@ -1,4 +1,4 @@
-param([ValidateSet('Verify','Smoke','Schema','Lifecycle','Configuration','Invitations','Personnel','Email')][string]$Mode = 'Verify')
+param([ValidateSet('Verify','Smoke','Schema','Lifecycle','Configuration','Invitations','Personnel','Email','All')][string]$Mode = 'Verify')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 if ((Split-Path -Leaf $root) -ne 'mritcong-v2-testing') { throw 'Wrong worktree.' }
@@ -79,6 +79,18 @@ try {
         php tests/Integration/schema.php check
         if ($LASTEXITCODE -ne 0) { throw 'Post-test schema or fixture isolation check failed. Do not reset the database.' }
         if ($testExit -ne 0) { throw 'Email outbox tests failed. Review the results above.' }
+    }
+    if ($Mode -eq 'All') {
+        php -r "exit(extension_loaded('gd') ? 0 : 1);"
+        if ($LASTEXITCODE -ne 0) { throw 'GD is required for QR integration tests. Enable GD in CLI PHP.' }
+        php tests/Integration/schema.php check
+        if ($LASTEXITCODE -ne 0) { throw 'Schema or fixture isolation check failed.' }
+        php vendor/bin/pest --configuration phpunit.integration.xml --fail-on-skipped --fail-on-incomplete --fail-on-risky
+        $testExit = $LASTEXITCODE
+        php tests/Integration/schema.php check
+        if ($LASTEXITCODE -ne 0) { throw 'Post-test schema or fixture isolation check failed. Do not reset the database.' }
+        if ($testExit -ne 0) { throw 'Consolidated foundation tests failed. Review the results above.' }
+        Write-Host 'A7.8 consolidated integration suite and fixture isolation passed.'
     }
     if ($Mode -eq 'Smoke') {
         php vendor/bin/pest --configuration phpunit.integration.xml --filter ConnectionSmokeTest
