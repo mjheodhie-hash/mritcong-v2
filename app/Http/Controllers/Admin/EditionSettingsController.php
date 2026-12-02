@@ -39,7 +39,7 @@ class EditionSettingsController extends Controller
 
     private function revision(object $edition, $rows): string
     {
-        return hash('sha256', json_encode([(array) $edition, $rows->map(fn ($row) => $row->getAttributes())->all()], JSON_THROW_ON_ERROR));
+        return hash('sha256', json_encode([(array) $edition, $rows->map(fn ($row) => [$row->getAttributes(), $row->editionPaymentMethods()->orderBy('id')->get()->map(fn ($method) => $method->getAttributes())->all()])->all()], JSON_THROW_ON_ERROR));
     }
 
     private function fields(?EditionSetting $row): array
@@ -168,16 +168,24 @@ class EditionSettingsController extends Controller
             [, $rows] = $this->locked($request, $edition);
             $draft = $rows->first(fn ($r) => $r->status->value === 'draft');
             $before = $draft ? $this->fields($draft) + ['version' => $draft->version, 'status' => 'draft'] : null;
+            $source = null;
             if (!$draft) {
                 $source = $rows->first(fn ($r) => $r->status->value === 'published') ?? $rows->first();
                 // Do not silently drop related configuration until its version-copy workflow exists.
-                if ($source && ($source->editionPaymentMethods()->exists() || $source->editionScheduleItems()->exists() || $source->editionInstitutions()->exists())) {
+                if ($source && ($source->editionScheduleItems()->exists() || $source->editionInstitutions()->exists())) {
                     throw ValidationException::withMessages(['revision' => 'This version has related payment, schedule or institution settings. Version-copy support is required before starting another draft.']);
                 }
                 $draft = $source ? $source->replicate(['published_at', 'published_by', 'retired_at']) : new EditionSetting;
                 $draft->forceFill(['congress_edition_id' => $edition, 'version' => ((int) $rows->max('version')) + 1, 'status' => 'draft', 'created_by' => $request->user()->id, 'published_at' => null, 'published_by' => null, 'retired_at' => null]);
             }
             $draft->forceFill($values)->save();
+            // Copy payment methods into the new draft, never mutate the old version.
+            if ($source) {
+                foreach ($source->editionPaymentMethods()->get() as $method) {
+                    $copy = $method->replicate();
+                    $copy->forceFill(['edition_setting_id' => $draft->id])->save();
+                }
+            }
             $this->audit($request, $draft, 'edition.settings_draft_saved', $before);
         });
         return redirect()->route('admin.editions.settings.show', $edition);
@@ -195,8 +203,8 @@ class EditionSettingsController extends Controller
             }
             $previous = $rows->first(fn ($r) => $r->status->value === 'published');
             if ($previous) {
-                if ($previous->editionPaymentMethods()->exists() || $previous->editionScheduleItems()->exists() || $previous->editionInstitutions()->exists()) {
-                    throw ValidationException::withMessages(['revision' => 'Related settings require version-copy support before replacing this published version.']);
+                if ($previous->editionScheduleItems()->exists() || $previous->editionInstitutions()->exists()) {
+                    throw ValidationException::withMessages(['revision' => 'Schedule and institution settings require version-copy support before replacing this published version.']);
                 }
                 $before = $this->fields($previous) + ['version' => $previous->version, 'status' => 'published'];
                 $previous->forceFill(['status' => 'retired', 'retired_at' => now()])->save();
