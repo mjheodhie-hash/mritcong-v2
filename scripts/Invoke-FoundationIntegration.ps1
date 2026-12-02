@@ -1,4 +1,4 @@
-param([ValidateSet('Verify','Smoke')][string]$Mode = 'Verify')
+param([ValidateSet('Verify','Smoke','Schema','Lifecycle')][string]$Mode = 'Verify')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 if ((Split-Path -Leaf $root) -ne 'mritcong-v2-testing') { throw 'Wrong worktree.' }
@@ -29,6 +29,19 @@ try {
     $env:MRITCONG_INTEGRATION_RUNNER = '1'
     php tests/Integration/verify.php
     if ($LASTEXITCODE -ne 0) { throw 'Connection verification failed. Do not run tests.' }
+    if ($Mode -eq 'Schema') {
+        php tests/Integration/schema.php apply
+        if ($LASTEXITCODE -ne 0) { throw 'Guarded schema migration failed. Do not reset the database.' }
+    }
+    if ($Mode -eq 'Lifecycle') {
+        php tests/Integration/schema.php check
+        if ($LASTEXITCODE -ne 0) { throw 'Schema or fixture isolation check failed.' }
+        php vendor/bin/pest --configuration phpunit.integration.xml --filter CongressLifecycleTest
+        $testExit = $LASTEXITCODE
+        php tests/Integration/schema.php check
+        if ($LASTEXITCODE -ne 0) { throw 'Post-test schema or fixture isolation check failed. Do not reset the database.' }
+        if ($testExit -ne 0) { throw 'Congress lifecycle tests failed. Review the results above.' }
+    }
     if ($Mode -eq 'Smoke') {
         php vendor/bin/pest --configuration phpunit.integration.xml --filter ConnectionSmokeTest
         if ($LASTEXITCODE -ne 0) { throw 'Smoke test failed.' }
