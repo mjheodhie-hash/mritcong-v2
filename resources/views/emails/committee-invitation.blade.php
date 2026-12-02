@@ -1,0 +1,10 @@
+<!doctype html><html lang="en"><body style="font-family:Arial,sans-serif;color:#032902;line-height:1.65">
+<h1 style="color:#1c8c02">MRITCONG</h1>
+<h2>Personnel invitation</h2>
+<p>Hello {{ $fullName }},</p>
+<p>You have been invited to join the {{ $committeeRole }} for {{ $editionTitle }}.</p>
+<p>Use the single-use link below to review the personnel privacy notice and set your password.</p>
+<p><a href="{{ $activationUrl }}" style="background:#032902;color:#fff;padding:12px 20px;border-radius:6px;text-decoration:none">Activate personnel account</a></p>
+<p>This invitation expires on {{ $expiry }}. Do not share the link. If you were not expecting this invitation, contact the organizer. MRITCONG will never ask for your email password or banking credentials.</p>
+<p>If the button does not work, copy its full link into your browser, including the portion after the # sign.</p>
+</body></html>

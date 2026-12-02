@@ -5,9 +5,10 @@ use Illuminate\Support\Facades\Route;
 Route::inertia('/', 'welcome')->name('home');
 
 Route::middleware(['auth', 'verified'])->group(function () {
-    Route::inertia('dashboard', 'dashboard')->name('dashboard');
+    Route::inertia('dashboard', 'dashboard')->middleware('can:mritcong.workspace')->name('dashboard');
 });
 
 require __DIR__.'/settings.php';
 require __DIR__.'/personnel-privacy.php';
 require __DIR__.'/congress-editions.php';
+require __DIR__.'/committee-invitations.php';

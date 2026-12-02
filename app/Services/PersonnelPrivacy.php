@@ -49,7 +49,7 @@ class PersonnelPrivacy
             ->whereNull('congress_edition_id')
             ->where('privacy_policy_id', $policy->id)
             ->where('policy_content_hash', $policy->content_hash)
-            ->where('context', 'personnel_login')
+            ->whereIn('context', ['personnel_login', 'personnel_invitation'])
             ->exists();
     }
 
