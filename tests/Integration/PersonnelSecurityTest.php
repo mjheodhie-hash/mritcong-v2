@@ -1,0 +1,362 @@
+<?php
+
+namespace Tests\Integration;
+
+use App\Models\User;
+use App\Services\PersonnelManagement;
+use App\Services\PersonnelPrivacy;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
+use Laravel\Fortify\Fortify;
+
+final class PersonnelSecurityTest extends IntegrationTestCase
+{
+    use DatabaseTransactions;
+
+    private const URL = '/admin/personnel';
+    private const PASSWORD = 'Integration-only!42';
+    private const REG = 'registration_committee';
+    private const COMP = 'competition_committee';
+    private User $admin;
+    private User $committee;
+    private int $edition;
+    private int $archived;
+    private int $policy;
+    private string $policyHash;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->withoutVite();
+        $this->travelTo(Carbon::parse('2035-01-10 10:00:00', 'Asia/Manila'));
+        Mail::fake();
+        Queue::fake();
+        $this->admin = $this->personnel('super_admin', 'admin@example.invalid');
+        $this->committee = $this->personnel('committee', 'committee@example.invalid');
+        $this->publishPrivacy(1);
+        $this->acknowledge($this->admin);
+        $this->acknowledge($this->committee);
+        $this->edition = $this->createEdition(101, true);
+        $this->archived = $this->createEdition(100, false);
+    }
+
+    private function createEdition(int $number, bool $current): int
+    {
+        return DB::table('congress_editions')->insertGetId([
+            'edition_number' => $number, 'year' => $current ? 2035 : 2034,
+            'title' => 'TEST ONLY congress '.$number, 'slug' => 'integration-personnel-'.$number,
+            'theme' => 'TEST ONLY', 'host_institution' => 'TEST ONLY', 'venue' => 'TEST ONLY',
+            'start_date' => $current ? '2035-01-20' : '2034-01-20',
+            'end_date' => $current ? '2035-01-21' : '2034-01-21', 'capacity' => 100,
+            'status' => $current ? 'published' : 'archived', 'is_current' => $current,
+            'published_at' => now()->subYear(), 'archived_at' => $current ? null : now()->subMonth(),
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+    }
+
+    private function personnel(string $type, string $email): User
+    {
+        $id = DB::table('users')->insertGetId([
+            'name' => 'TEST ONLY '.$type, 'email' => $email,
+            'password' => Hash::make(self::PASSWORD), 'email_verified_at' => now(),
+            'account_type' => $type, 'is_active' => true, 'session_generation' => 0,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        return User::query()->findOrFail($id);
+    }
+
+    private function publishPrivacy(int $version): void
+    {
+        $content = 'TEST ONLY personnel privacy notice version '.$version;
+        $this->policyHash = hash('sha256', $content);
+        $this->policy = DB::table('privacy_policies')->insertGetId([
+            'audience' => 'personnel', 'version' => $version, 'title' => 'TEST ONLY privacy notice',
+            'content' => $content, 'content_hash' => $this->policyHash, 'status' => 'published',
+            'created_by' => $this->admin->id, 'published_by' => $this->admin->id,
+            'published_at' => now(), 'created_at' => now(), 'updated_at' => now(),
+        ]);
+    }
+
+    private function acknowledge(User $user): void
+    {
+        $privacy = app(PersonnelPrivacy::class);
+        $policy = $privacy->current();
+        self::assertNotNull($policy);
+        self::assertTrue($privacy->record($user->id, $privacy->ticket($policy)));
+    }
+
+    private function userRow(): object
+    {
+        return DB::table('users')->where('id', $this->committee->id)->sole();
+    }
+
+    private function membership(int $edition, string $role, bool $active = true): int
+    {
+        return DB::table('edition_memberships')->insertGetId([
+            'user_id' => $this->committee->id, 'congress_edition_id' => $edition,
+            'committee_role' => $role, 'is_active' => $active, 'assigned_by' => $this->admin->id,
+            'activated_at' => now(), 'deactivated_at' => $active ? null : now(),
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+    }
+
+    // Start an independent simulated browser. Persist the session and cookie,
+    // rather than only calling actingAs/withSession, because this suite uses database sessions.
+    private function browser(?User $user = null, bool $privacyTicket = false): void
+    {
+        $guard = $this->app['auth']->guard('web');
+        $guard->forgetUser();
+        $session = $this->app['session']->driver();
+        $session->invalidate();
+        $session->regenerateToken();
+        if ($user) {
+            $this->actingAs($user->fresh(), 'web');
+            $session->put($guard->getName(), $user->id);
+            if ($user->account_type === \App\Enums\AccountType::Committee) {
+                $session->put(PersonnelManagement::SESSION_GENERATION, (int) $user->fresh()->session_generation);
+            }
+        }
+        if ($privacyTicket) {
+            $privacy = app(PersonnelPrivacy::class);
+            $session->put(PersonnelPrivacy::TICKET, $privacy->ticket($privacy->current()));
+        }
+        $session->save();
+        $this->withCookie($session->getName(), $session->getId())->withCredentials();
+    }
+
+    private function action(string $action, array $changes = [], ?int $userId = null)
+    {
+        return $this->postJson(self::URL.'/'.($userId ?? $this->committee->id).'/'.$action, array_replace([
+            'generation' => (int) $this->userRow()->session_generation, 'current_password' => self::PASSWORD,
+            'reason' => 'TEST ONLY personnel security', 'confirm' => true,
+            'congress_edition_id' => $this->edition, 'committee_role' => self::REG,
+        ], $changes));
+    }
+
+    private function change(string $action, array $changes = []): void
+    {
+        $generation = (int) $this->userRow()->session_generation;
+        $this->action($action, $changes)->assertRedirect(self::URL);
+        self::assertSame($generation + 1, (int) $this->userRow()->session_generation);
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'personnel.'.str_replace('-', '_', $action), 'actor_user_id' => $this->admin->id,
+            'subject_id' => (string) $this->committee->id, 'result' => 'success',
+        ]);
+        // Keep the real route throttle enabled. Independent successful operations
+        // are separated by a full simulated minute; no cache or middleware bypass.
+        $this->travel(61)->seconds();
+    }
+
+    private function login(bool $twoFactor = false): void
+    {
+        $this->browser(null, true);
+        $this->postJson('/login', ['email' => $this->committee->email, 'password' => self::PASSWORD, 'remember' => true])
+            ->assertOk()->assertJsonPath('two_factor', $twoFactor);
+        $session = $this->app['session']->driver();
+        $this->withCookie($session->getName(), $session->getId())->withCredentials();
+        if (!$twoFactor) {
+            $this->assertAuthenticatedAs($this->committee, 'web');
+            self::assertSame((int) $this->userRow()->session_generation, $session->get(PersonnelManagement::SESSION_GENERATION));
+        }
+    }
+
+    private function savedSession(): array
+    {
+        $session = $this->app['session']->driver();
+        $row = DB::table('sessions')->where('id', $session->getId())->first();
+        self::assertNotNull($row);
+        return (array) $row;
+    }
+
+    // Simulate an in-flight request that rewrites a session after its deletion.
+    // Reuse the actual stored payload, not a newly constructed generation.
+    private function replay(array $row): void
+    {
+        $this->app['auth']->guard('web')->forgetUser();
+        $session = $this->app['session']->driver();
+        $session->invalidate();
+        DB::table('sessions')->updateOrInsert(['id' => $row['id']], $row);
+        $this->withCookie($session->getName(), $row['id'])->withCredentials();
+    }
+
+    public function test_directory_is_admin_only_and_super_admin_is_protected(): void
+    {
+        $this->browser();
+        $this->getJson(self::URL)->assertUnauthorized();
+        $this->browser($this->committee);
+        $this->getJson(self::URL)->assertForbidden();
+        $this->action('deactivate')->assertForbidden();
+        $this->assertAuthenticatedAs($this->committee, 'web');
+        $this->browser($this->admin);
+        $this->get(self::URL)->assertOk()->assertInertia(fn ($page) => $page
+            ->component('admin/personnel-management')->where('admin.id', $this->admin->id)
+            ->where('currentEdition.id', $this->edition)->has('personnel.data', 1)
+            ->where('personnel.data.0.id', $this->committee->id)->missing('personnel.data.0.password')
+            ->missing('personnel.data.0.remember_token'));
+        $this->action('deactivate', ['generation' => 0], $this->admin->id)->assertNotFound();
+        $this->assertDatabaseHas('users', ['id' => $this->admin->id, 'is_active' => true, 'session_generation' => 0]);
+        $this->assertDatabaseCount('edition_memberships', 0);
+    }
+
+    public function test_sensitive_actions_require_confirmation_password_and_current_generation(): void
+    {
+        $this->browser($this->admin);
+        $this->action('deactivate', ['confirm' => false])->assertUnprocessable()->assertJsonValidationErrors('confirm');
+        $this->action('deactivate', ['current_password' => 'wrong'])->assertUnprocessable()->assertJsonValidationErrors('current_password');
+        $this->action('deactivate', ['reason' => ''])->assertUnprocessable()->assertJsonValidationErrors('reason');
+        $this->action('deactivate', ['generation' => 7])->assertUnprocessable()->assertJsonValidationErrors('personnel');
+        $this->action('assign', ['committee_role' => 'super_admin'])->assertUnprocessable()->assertJsonValidationErrors('committee_role');
+        $this->action('unknown')->assertNotFound();
+        self::assertTrue((bool) $this->userRow()->is_active);
+        self::assertSame(0, (int) $this->userRow()->session_generation);
+        $this->assertDatabaseCount('edition_memberships', 0);
+        $this->assertDatabaseMissing('audit_logs', ['action' => 'personnel.deactivate']);
+    }
+
+    public function test_current_assignment_role_isolation_reassignment_and_archived_protection(): void
+    {
+        $historical = $this->membership($this->archived, self::REG);
+        $this->browser($this->admin);
+        $this->action('assign', ['congress_edition_id' => $this->archived])->assertUnprocessable()->assertJsonValidationErrors('personnel');
+        $this->change('assign');
+        $reg = DB::table('edition_memberships')->where('congress_edition_id', $this->edition)->sole();
+        $gate = Gate::forUser($this->committee);
+        self::assertTrue($gate->allows('mritcong.workspace'));
+        self::assertTrue($gate->allows('mritcong.registration.manage', $this->edition));
+        self::assertTrue($gate->allows('mritcong.attendance.manage', $this->edition));
+        self::assertFalse($gate->allows('mritcong.competition.manage', $this->edition));
+        self::assertFalse($gate->allows('mritcong.registration.view', $this->archived));
+        self::assertFalse($gate->allows('mritcong.finance.reconcile', $this->edition));
+        $this->action('assign')->assertUnprocessable()->assertJsonValidationErrors('personnel');
+        $this->change('assign', ['committee_role' => self::COMP]);
+        $this->assertDatabaseHas('edition_memberships', ['id' => $reg->id, 'is_active' => false]);
+        self::assertFalse($gate->allows('mritcong.registration.manage', $this->edition));
+        self::assertTrue($gate->allows('mritcong.competition.manage', $this->edition));
+        self::assertSame(1, DB::table('edition_memberships')->where('congress_edition_id', $this->edition)->where('is_active', true)->count());
+        $this->change('revoke-membership', ['committee_role' => self::COMP]);
+        self::assertFalse($gate->allows('mritcong.workspace'));
+        $this->assertDatabaseHas('edition_memberships', ['id' => $historical, 'is_active' => true]);
+        $this->assertDatabaseCount('edition_memberships', 3);
+        $this->assertDatabaseCount('users', 2);
+        $this->assertDatabaseCount('committee_invitations', 0);
+        Queue::assertNothingPushed();
+    }
+
+    public function test_deactivation_restoration_preserves_history_and_requires_new_assignment(): void
+    {
+        $active = $this->membership($this->edition, self::REG);
+        $archived = $this->membership($this->archived, self::COMP);
+        $this->browser($this->admin);
+        $this->change('deactivate');
+        self::assertFalse((bool) $this->userRow()->is_active);
+        self::assertNotNull($this->userRow()->deactivated_at);
+        $this->assertDatabaseHas('edition_memberships', ['id' => $active, 'is_active' => false]);
+        $this->assertDatabaseHas('edition_memberships', ['id' => $archived, 'is_active' => true]);
+        self::assertFalse(Gate::forUser($this->committee)->allows('mritcong.workspace'));
+        $this->action('assign')->assertUnprocessable()->assertJsonValidationErrors('personnel');
+        $this->browser(null, true);
+        $this->postJson('/login', ['email' => $this->committee->email, 'password' => self::PASSWORD])->assertUnprocessable()->assertJsonValidationErrors('email');
+        $this->assertGuest('web');
+        $this->browser($this->admin);
+        $this->change('restore');
+        self::assertTrue((bool) $this->userRow()->is_active);
+        self::assertNull($this->userRow()->deactivated_at);
+        self::assertFalse(Gate::forUser($this->committee)->allows('mritcong.workspace'));
+        $this->assertDatabaseHas('edition_memberships', ['id' => $active, 'is_active' => false]);
+        $this->change('assign');
+        $this->assertDatabaseHas('edition_memberships', ['id' => $active, 'is_active' => true]);
+        $this->assertDatabaseHas('edition_memberships', ['id' => $archived, 'is_active' => true]);
+        self::assertTrue(Gate::forUser($this->committee)->allows('mritcong.workspace'));
+        $this->assertDatabaseCount('users', 2);
+        $this->assertDatabaseCount('edition_memberships', 2);
+        $this->assertDatabaseHas('privacy_acknowledgments', ['user_id' => $this->committee->id, 'privacy_policy_id' => $this->policy]);
+    }
+
+    public function test_real_login_sets_generation_and_requires_current_membership(): void
+    {
+        $this->login();
+        self::assertNotNull($this->userRow()->last_login_at);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'personnel.login', 'actor_user_id' => $this->committee->id]);
+        self::assertFalse($this->app['auth']->guard('web')->viaRemember());
+        $this->getJson('/dashboard')->assertForbidden();
+        $this->membership($this->edition, self::REG);
+        $this->get('/dashboard')->assertOk();
+        $row = $this->savedSession();
+        self::assertSame($this->committee->id, (int) $row['user_id']);
+        $this->assertDatabaseHas('privacy_acknowledgments', ['user_id' => $this->committee->id, 'context' => 'personnel_login']);
+    }
+
+    public function test_revocation_deletes_sessions_reset_tokens_and_rejects_replayed_generation(): void
+    {
+        $this->membership($this->edition, self::REG);
+        $this->login();
+        $this->get('/dashboard')->assertOk();
+        $stale = $this->savedSession();
+        $oldToken = $this->userRow()->remember_token;
+        $this->browser($this->admin);
+        // Keep an independent stored session for the administrator to revoke.
+        DB::table('sessions')->updateOrInsert(['id' => $stale['id']], $stale);
+        DB::table('password_reset_tokens')->insert(['email' => $this->committee->email, 'token' => Hash::make('TEST ONLY reset'), 'created_at' => now()]);
+        $this->change('revoke-sessions');
+        $this->assertDatabaseMissing('sessions', ['id' => $stale['id']]);
+        $this->assertDatabaseMissing('password_reset_tokens', ['email' => $this->committee->email]);
+        self::assertNotSame($oldToken, $this->userRow()->remember_token);
+        $this->replay($stale);
+        $this->getJson('/dashboard')->assertUnauthorized();
+        $this->assertGuest('web');
+        $this->login();
+        $this->get('/dashboard')->assertOk();
+        self::assertSame(1, (int) $this->userRow()->session_generation);
+        // A session from generation 1 must stay invalid after deactivate + restore.
+        $beforeRestore = $this->savedSession();
+        $this->browser($this->admin);
+        $this->change('deactivate');
+        $this->change('restore');
+        $this->change('assign');
+        $this->replay($beforeRestore);
+        $this->getJson('/dashboard')->assertUnauthorized();
+        $this->assertGuest('web');
+        $this->login();
+        $this->get('/dashboard')->assertOk();
+        self::assertSame(4, (int) $this->userRow()->session_generation);
+    }
+
+    public function test_pending_two_factor_challenge_cannot_survive_generation_change(): void
+    {
+        $this->membership($this->edition, self::REG);
+        $recovery = 'TESTONLY-recovery-42';
+        DB::table('users')->where('id', $this->committee->id)->update([
+            'two_factor_secret' => Fortify::currentEncrypter()->encrypt('JBSWY3DPEHPK3PXP'),
+            'two_factor_recovery_codes' => Fortify::currentEncrypter()->encrypt(json_encode([$recovery], JSON_THROW_ON_ERROR)),
+            'two_factor_confirmed_at' => now(),
+        ]);
+        $this->login(true);
+        $this->assertGuest('web');
+        $session = $this->app['session']->driver();
+        self::assertSame($this->committee->id, (int) $session->get('login.id'));
+        self::assertSame(0, $session->get(PersonnelManagement::CHALLENGE_GENERATION));
+        $challenge = $this->savedSession();
+        $this->browser($this->admin);
+        $this->change('revoke-sessions');
+        $this->replay($challenge);
+        $this->postJson('/two-factor-challenge', ['recovery_code' => $recovery])->assertUnauthorized();
+        $this->assertGuest('web');
+        self::assertContains($recovery, $this->committee->fresh()->recoveryCodes());
+        $this->login(true);
+        self::assertSame(1, $this->app['session']->driver()->get(PersonnelManagement::CHALLENGE_GENERATION));
+        $this->postJson('/two-factor-challenge', ['recovery_code' => $recovery])->assertNoContent();
+        $this->assertAuthenticatedAs($this->committee, 'web');
+        $session = $this->app['session']->driver();
+        self::assertSame(1, $session->get(PersonnelManagement::SESSION_GENERATION));
+        self::assertFalse($session->has(PersonnelManagement::CHALLENGE_GENERATION));
+        self::assertNotContains($recovery, $this->committee->fresh()->recoveryCodes());
+        $this->withCookie($session->getName(), $session->getId())->withCredentials();
+        $this->get('/dashboard')->assertOk();
+    }
+}
