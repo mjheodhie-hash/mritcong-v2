@@ -1,0 +1,397 @@
+<?php
+
+namespace Tests\Integration;
+
+use App\Models\User;
+use App\Services\PersonnelManagement;
+use App\Services\PersonnelPrivacy;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Carbon;
+
+final class ConfigurationVersioningTest extends IntegrationTestCase
+{
+    use DatabaseTransactions;
+
+    private const URL = '/admin/congress-editions';
+    private const PASSWORD = 'Integration-only!42';
+    private User $admin;
+    private int $policyId;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->withoutVite();
+        $this->travelTo(Carbon::parse('2035-01-10 10:00:00', 'Asia/Manila'));
+        $this->admin = $this->personnel('super_admin');
+        $content = 'Temporary integration fixture. Not an operational privacy notice.';
+        $this->policyId = DB::table('privacy_policies')->insertGetId([
+            'audience' => 'personnel', 'version' => 1, 'title' => 'TEST ONLY',
+            'content' => $content, 'content_hash' => hash('sha256', $content),
+            'status' => 'published', 'created_by' => $this->admin->id,
+            'published_by' => $this->admin->id, 'published_at' => now(),
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $this->acknowledge($this->admin);
+    }
+
+    private function personnel(string $type, bool $verified = true, bool $active = true): User
+    {
+        $id = DB::table('users')->insertGetId([
+            'name' => 'TEST ONLY '.$type, 'email' => $type.'-'.(int) $verified.'-'.(int) $active.'@example.invalid',
+            'password' => Hash::make(self::PASSWORD), 'email_verified_at' => $verified ? now() : null,
+            'account_type' => $type, 'is_active' => $active, 'session_generation' => 0,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        return User::query()->findOrFail($id);
+    }
+
+    private function acknowledge(User $user): void
+    {
+        $privacy = app(PersonnelPrivacy::class);
+        $policy = $privacy->current();
+        self::assertNotNull($policy);
+        self::assertSame($this->policyId, (int) $policy->id);
+        self::assertTrue($privacy->record($user->id, $privacy->ticket($policy)));
+    }
+
+    private function establishCommitteeSession(User $committee): void
+    {
+        // A different user must not inherit the administrator's password_hash_web.
+        $session = $this->app['session']->driver();
+        $session->invalidate();
+        $session->regenerateToken();
+        $this->actingAs($committee, 'web');
+        $guard = $this->app['auth']->guard('web');
+        $session->put($guard->getName(), $committee->getAuthIdentifier());
+        $session->put(PersonnelManagement::SESSION_GENERATION, (int) $committee->session_generation);
+        $session->save();
+        $this->withCookie($session->getName(), $session->getId())->withCredentials();
+    }
+
+    private function fields(int $number = 101, array $changes = []): array
+    {
+        return array_replace([
+            'edition_number' => $number, 'year' => 2035, 'title' => 'TEST ONLY edition '.$number,
+            'slug' => 'integration-test-'.$number, 'theme' => 'TEST ONLY theme',
+            'host_institution' => 'TEST ONLY institution', 'venue' => 'TEST ONLY venue',
+            'start_date' => '2035-01-20', 'end_date' => '2035-01-21', 'capacity' => 100,
+        ], $changes);
+    }
+
+    private function createDraft(int $number = 101, array $changes = []): int
+    {
+        $this->postJson(self::URL, $this->fields($number, $changes))->assertRedirect(self::URL);
+        $row = DB::table('congress_editions')->where('edition_number', $number)->first();
+        self::assertNotNull($row);
+        self::assertSame('draft', $row->status);
+        self::assertFalse((bool) $row->is_current);
+        return (int) $row->id;
+    }
+
+    private function revision(int $id): string
+    {
+        $response = $this->get(self::URL, ['X-Inertia' => 'true', 'X-Inertia-Version' => (string) app(\App\Http\Middleware\HandleInertiaRequests::class)->version(request())]);
+        $response->assertOk()->assertJsonPath('component', 'admin/congress-editions');
+        $row = collect($response->json('props.editions'))->firstWhere('id', $id);
+        self::assertNotNull($row);
+        self::assertMatchesRegularExpression('/^[a-f0-9]{64}$/', $row['revision']);
+        return $row['revision'];
+    }
+
+    private function confirmation(int $id, array $changes = []): array
+    {
+        return array_replace(['revision' => $this->revision($id), 'reason' => 'Integration test only', 'confirmed' => true, 'password' => self::PASSWORD], $changes);
+    }
+
+    private function auditCount(int $id, string $action): int
+    {
+        return DB::table('audit_logs')->where('congress_edition_id', $id)->where('action', $action)->where('result', 'success')->count();
+    }
+
+    private function page(string $url, string $component): array
+    {
+        $response = $this->get($url, ['X-Inertia' => 'true', 'X-Inertia-Version' => (string) app(\App\Http\Middleware\HandleInertiaRequests::class)->version(request())]);
+        $response->assertOk()->assertJsonPath('component', $component);
+        $props = $response->json('props');
+        self::assertMatchesRegularExpression('/^[a-f0-9]{64}$/', $props['revision']);
+        return $props;
+    }
+
+    private function settings(int $id): array
+    {
+        return $this->page(self::URL.'/'.$id.'/settings', 'admin/edition-settings');
+    }
+
+    private function payment(int $id, string $query = ''): array
+    {
+        return $this->page(self::URL.'/'.$id.'/payment-methods'.$query, 'admin/edition-payment-methods');
+    }
+
+    private function program(int $id, string $query = ''): array
+    {
+        return $this->page(self::URL.'/'.$id.'/program'.$query, 'admin/edition-program');
+    }
+
+    private function saveSettings(int $id, array $overrides = []): void
+    {
+        $page = $this->settings($id);
+        $this->putJson(self::URL.'/'.$id.'/settings', array_replace($page['values'], ['revision' => $page['revision'], 'reason' => 'TEST ONLY'], $overrides))->assertRedirect(self::URL.'/'.$id.'/settings');
+    }
+
+    private function publishSettings(int $id): void
+    {
+        $this->postJson(self::URL.'/'.$id.'/settings/publish', $this->confirm($this->settings($id)))->assertRedirect(self::URL.'/'.$id.'/settings');
+    }
+
+    private function confirm(array $page): array
+    {
+        return ['revision' => $page['revision'], 'reason' => 'TEST ONLY', 'password' => self::PASSWORD, 'confirmed' => true];
+    }
+
+    private function draftId(int $id): int
+    {
+        $row = DB::table('edition_settings')->where('congress_edition_id', $id)->where('status', 'draft')->sole();
+        return (int) $row->id;
+    }
+
+    private function methodData(int $id, array $overrides = []): array
+    {
+        return array_replace($this->confirm($this->payment($id)), ['method_type' => 'bank_transfer', 'provider_name' => 'TEST ONLY bank', 'account_name' => 'TEST ONLY recipient', 'account_number' => 'TEST-IDENTIFIER', 'instructions' => 'TEST ONLY instructions', 'is_active' => true, 'sort_order' => 0, 'remove_qr' => false], $overrides);
+    }
+
+    private function scheduleData(int $id, array $overrides = []): array
+    {
+        return array_replace(['revision' => $this->program($id)['revision'], 'reason' => 'TEST ONLY', 'title' => 'TEST ONLY session', 'starts_at' => '2035-01-20T09:00', 'ends_at' => '2035-01-20T10:00', 'sort_order' => 0, 'is_visible' => true], $overrides);
+    }
+
+    private function institution(bool $active): int
+    {
+        return DB::table('institutions')->insertGetId(['name' => 'TEST ONLY institution '.(int) $active, 'is_active' => $active, 'created_at' => now(), 'updated_at' => now()]);
+    }
+
+    private function assign(int $id, array $ids): void
+    {
+        $this->putJson(self::URL.'/'.$id.'/program/institutions', ['revision' => $this->program($id)['revision'], 'reason' => 'TEST ONLY', 'eligible_ids' => $ids])->assertRedirect(self::URL.'/'.$id.'/program');
+    }
+
+    public function test_settings_draft_validation_revision_and_publication(): void
+    {
+        $this->actingAs($this->admin);
+        $id = $this->createDraft();
+        $url = self::URL.'/'.$id.'/settings';
+        $initial = $this->settings($id);
+        $data = array_replace($initial['values'], ['revision' => $initial['revision'], 'reason' => 'TEST ONLY', 'regular_fee' => '123.45', 'individual_opens_at' => '2035-01-20T09:00', 'individual_closes_at' => '2035-01-20T10:00']);
+        $this->putJson($url, array_replace($data, ['regular_fee' => '12.345', 'maximum_bulk_size' => '1']))->assertUnprocessable()->assertJsonValidationErrors(['regular_fee', 'maximum_bulk_size']);
+        $this->assertDatabaseCount('edition_settings', 0);
+        $this->putJson($url, $data)->assertRedirect($url);
+        $draft = $this->draftId($id);
+        $this->assertDatabaseHas('edition_settings', ['id' => $draft, 'version' => 1, 'regular_fee_centavos' => 12345]);
+        self::assertSame('UTC', DB::selectOne("SELECT current_setting('TimeZone') AS timezone")->timezone);
+        $period = DB::table('edition_settings')->where('id', $draft)->sole();
+        self::assertSame('2035-01-20 01:00', Carbon::parse($period->individual_opens_at)->utc()->format('Y-m-d H:i'));
+        self::assertSame('2035-01-20 02:00', Carbon::parse($period->individual_closes_at)->utc()->format('Y-m-d H:i'));
+        self::assertSame('2035-01-20T09:00', $this->settings($id)['values']['individual_opens_at']);
+        $this->putJson($url, array_replace($data, ['regular_fee' => '999.00']))->assertUnprocessable()->assertJsonValidationErrors('revision');
+        $this->saveSettings($id, ['public_individual_enabled' => true]);
+        $this->postJson($url.'/publish', $this->confirm($this->settings($id)))->assertUnprocessable()->assertJsonValidationErrors('confirmed');
+        $this->saveSettings($id, ['public_individual_enabled' => false]);
+        $this->postJson($url.'/publish', array_replace($this->confirm($this->settings($id)), ['password' => 'wrong']))->assertUnprocessable()->assertJsonValidationErrors('password');
+        $this->publishSettings($id);
+        $this->assertDatabaseHas('edition_settings', ['id' => $draft, 'status' => 'published', 'regular_fee_centavos' => 12345]);
+        self::assertSame(1, $this->auditCount($id, 'edition.settings_published'));
+    }
+
+    public function test_payment_validation_stale_revision_and_redacted_audit(): void
+    {
+        $this->actingAs($this->admin);
+        $id = $this->createDraft();
+        $this->saveSettings($id);
+        $url = self::URL.'/'.$id.'/payment-methods';
+        $data = $this->methodData($id);
+        $this->postJson($url, array_replace($data, ['account_number' => null]))->assertUnprocessable()->assertJsonValidationErrors('account_number');
+        $this->postJson($url, array_replace($data, ['instructions' => null]))->assertUnprocessable()->assertJsonValidationErrors('instructions');
+        $this->postJson($url, array_replace($data, ['confirmed' => false]))->assertUnprocessable()->assertJsonValidationErrors('confirmed');
+        $this->assertDatabaseCount('edition_payment_methods', 0);
+        $this->postJson($url, $data)->assertRedirect($url);
+        $method = DB::table('edition_payment_methods')->sole();
+        $this->postJson($url, $data)->assertUnprocessable()->assertJsonValidationErrors('revision');
+        $this->postJson($url.'/'.$method->id, $this->methodData($id, ['is_active' => false]))->assertRedirect($url);
+        $this->assertDatabaseHas('edition_payment_methods', ['id' => $method->id, 'is_active' => false]);
+        self::assertSame(1, $this->auditCount($id, 'edition.payment_method_created'));
+        self::assertSame(1, $this->auditCount($id, 'edition.payment_method_updated'));
+        foreach (DB::table('audit_logs')->whereIn('action', ['edition.payment_method_created', 'edition.payment_method_updated'])->get() as $audit) {
+            self::assertStringNotContainsString('TEST-IDENTIFIER', $audit->before_values.$audit->after_values);
+            self::assertStringNotContainsString('TEST ONLY recipient', $audit->before_values.$audit->after_values);
+            self::assertStringNotContainsString('TEST ONLY instructions', $audit->before_values.$audit->after_values);
+        }
+    }
+
+    public function test_private_qr_validation_retrieval_and_immutable_replacement(): void
+    {
+        self::assertTrue(extension_loaded('gd'), 'Enable GD in the testing PHP installation before executing this suite.');
+        Storage::fake('local');
+        try {
+            $this->actingAs($this->admin);
+            $id = $this->createDraft();
+            $this->saveSettings($id);
+            $url = self::URL.'/'.$id.'/payment-methods';
+            $headers = ['Accept' => 'application/json'];
+            $this->post($url, $this->methodData($id, ['qr' => UploadedFile::fake()->createWithContent('invalid.png', 'not an image')]), $headers)->assertUnprocessable()->assertJsonValidationErrors('qr');
+            $this->post($url, $this->methodData($id, ['qr' => UploadedFile::fake()->image('small.png', 32, 32)]), $headers)->assertUnprocessable()->assertJsonValidationErrors('qr');
+            $this->assertDatabaseCount('edition_payment_methods', 0);
+            $this->post($url, $this->methodData($id, ['qr' => UploadedFile::fake()->image('fixture.png', 128, 128)]), $headers)->assertRedirect($url);
+            $method = DB::table('edition_payment_methods')->sole();
+            $path = $method->payment_qr_path;
+            self::assertMatchesRegularExpression('/^payment-qr\/[a-f0-9-]{36}\.png$/', $path);
+            Storage::disk('local')->assertExists($path);
+            self::assertSame(IMAGETYPE_PNG, getimagesizefromstring(Storage::disk('local')->get($path))[2]);
+            $qr = $url.'/'.$method->id.'/qr';
+            $response = $this->get($qr)->assertOk()->assertHeader('Content-Type', 'image/png')->assertHeader('X-Content-Type-Options', 'nosniff');
+            self::assertStringContainsString('no-store', $response->headers->get('Cache-Control'));
+            $other = $this->createDraft(102);
+            $this->get(self::URL.'/'.$other.'/payment-methods/'.$method->id.'/qr')->assertNotFound();
+            $this->post($url.'/'.$method->id, $this->methodData($id, ['qr' => UploadedFile::fake()->image('replacement.jpg', 128, 128)]), $headers)->assertRedirect($url);
+            $new = DB::table('edition_payment_methods')->where('id', $method->id)->value('payment_qr_path');
+            self::assertNotSame($path, $new);
+            Storage::disk('local')->assertExists([$path, $new]);
+            $committee = $this->personnel('committee');
+            $this->acknowledge($committee);
+            $this->establishCommitteeSession($committee);
+            $this->getJson($qr)->assertForbidden();
+            $this->assertAuthenticatedAs($committee, 'web');
+        } finally {
+            Storage::disk('local')->deleteDirectory('payment-qr');
+        }
+    }
+
+    public function test_institution_selection_rejects_invalid_inactive_and_stale_requests(): void
+    {
+        $this->actingAs($this->admin);
+        $id = $this->createDraft();
+        $this->saveSettings($id);
+        $active = $this->institution(true);
+        $inactive = $this->institution(false);
+        $url = self::URL.'/'.$id.'/program/institutions';
+        $data = ['revision' => $this->program($id)['revision'], 'reason' => 'TEST ONLY', 'eligible_ids' => [$active]];
+        $this->putJson($url, array_replace($data, ['eligible_ids' => [$inactive]]))->assertUnprocessable()->assertJsonValidationErrors('eligible_ids');
+        $this->putJson($url, array_replace($data, ['eligible_ids' => [999999999]]))->assertUnprocessable()->assertJsonValidationErrors('eligible_ids');
+        $this->assertDatabaseCount('edition_institutions', 0);
+        $this->putJson($url, $data)->assertRedirect(self::URL.'/'.$id.'/program');
+        $this->putJson($url, array_replace($data, ['eligible_ids' => []]))->assertUnprocessable()->assertJsonValidationErrors('revision');
+        $this->assign($id, []);
+        $this->assertDatabaseHas('edition_institutions', ['edition_setting_id' => $this->draftId($id), 'institution_id' => $active, 'is_eligible' => false]);
+        $this->assertDatabaseCount('institutions', 2);
+        self::assertSame(2, $this->auditCount($id, 'edition.institutions_updated'));
+    }
+
+    public function test_schedule_dates_visibility_update_delete_and_edition_date_guard(): void
+    {
+        $this->actingAs($this->admin);
+        $id = $this->createDraft();
+        $this->saveSettings($id);
+        $url = self::URL.'/'.$id.'/program/schedule';
+        $data = $this->scheduleData($id);
+        $this->postJson($url, array_replace($data, ['ends_at' => '2035-01-20T08:00']))->assertUnprocessable()->assertJsonValidationErrors('ends_at');
+        $this->postJson($url, array_replace($data, ['starts_at' => '2035-01-19T09:00']))->assertUnprocessable()->assertJsonValidationErrors('starts_at');
+        $this->postJson($url, $data)->assertRedirect(self::URL.'/'.$id.'/program');
+        $item = DB::table('edition_schedule_items')->sole();
+        self::assertSame('2035-01-20 01:00', Carbon::parse($item->starts_at)->utc()->format('Y-m-d H:i'));
+        self::assertSame('2035-01-20T09:00', $this->program($id)['schedule'][0]['starts_at']);
+        $this->patchJson(self::URL.'/'.$id, [...$this->fields(101, ['start_date' => '2035-01-21']), 'revision' => $this->revision($id)])->assertUnprocessable()->assertJsonValidationErrors('start_date');
+        $this->patchJson($url.'/'.$item->id, $this->scheduleData($id, ['title' => 'TEST ONLY revised', 'is_visible' => false]))->assertRedirect(self::URL.'/'.$id.'/program');
+        $this->assertDatabaseHas('edition_schedule_items', ['id' => $item->id, 'title' => 'TEST ONLY revised', 'is_visible' => false]);
+        $delete = ['revision' => $this->program($id)['revision'], 'reason' => 'TEST ONLY', 'confirmed' => true];
+        $this->deleteJson($url.'/'.$item->id, array_replace($delete, ['confirmed' => false]))->assertUnprocessable()->assertJsonValidationErrors('confirmed');
+        $this->deleteJson($url.'/'.$item->id, $delete)->assertRedirect(self::URL.'/'.$id.'/program');
+        $this->assertDatabaseCount('edition_schedule_items', 0);
+        self::assertSame(1, $this->auditCount($id, 'edition.schedule_removed'));
+    }
+
+    public function test_new_settings_version_copies_children_and_preserves_published_history(): void
+    {
+        $this->actingAs($this->admin);
+        $id = $this->createDraft();
+        $this->saveSettings($id, ['regular_fee' => '100.00']);
+        $v1 = $this->draftId($id);
+        $paymentUrl = self::URL.'/'.$id.'/payment-methods';
+        $programUrl = self::URL.'/'.$id.'/program';
+        $stale = $this->confirm($this->settings($id));
+        $this->postJson($paymentUrl, $this->methodData($id))->assertRedirect($paymentUrl);
+        $this->postJson(self::URL.'/'.$id.'/settings/publish', $stale)->assertUnprocessable()->assertJsonValidationErrors('revision');
+        $inst = $this->institution(true);
+        $this->assign($id, [$inst]);
+        $this->postJson($programUrl.'/schedule', $this->scheduleData($id))->assertRedirect($programUrl);
+        $this->publishSettings($id);
+        self::assertFalse($this->payment($id)['editable']);
+        self::assertFalse($this->program($id)['editable']);
+        $this->saveSettings($id, ['regular_fee' => '200.00']);
+        $v2 = $this->draftId($id);
+        self::assertNotSame($v1, $v2);
+        foreach (['edition_payment_methods', 'edition_institutions', 'edition_schedule_items'] as $table) {
+            $old = (array) DB::table($table)->where('edition_setting_id', $v1)->sole();
+            $new = (array) DB::table($table)->where('edition_setting_id', $v2)->sole();
+            self::assertNotSame($old['id'], $new['id']);
+            foreach (['id', 'edition_setting_id', 'created_at', 'updated_at'] as $key) { unset($old[$key], $new[$key]); }
+            self::assertSame($old, $new);
+        }
+        $oldMethod = DB::table('edition_payment_methods')->where('edition_setting_id', $v1)->sole();
+        $newMethod = DB::table('edition_payment_methods')->where('edition_setting_id', $v2)->sole();
+        $this->postJson($paymentUrl.'/'.$oldMethod->id, $this->methodData($id))->assertNotFound();
+        $this->postJson($paymentUrl.'/'.$newMethod->id, $this->methodData($id, ['provider_name' => 'TEST ONLY new provider']))->assertRedirect($paymentUrl);
+        $this->assign($id, []);
+        $newItem = DB::table('edition_schedule_items')->where('edition_setting_id', $v2)->sole();
+        $this->deleteJson($programUrl.'/schedule/'.$newItem->id, ['revision' => $this->program($id)['revision'], 'reason' => 'TEST ONLY', 'confirmed' => true])->assertRedirect($programUrl);
+        // The unnamed route throttles share an authenticated user's counter.
+        $this->postJson(self::URL.'/'.$id.'/settings/publish', $this->confirm($this->settings($id)))->assertStatus(429);
+        $this->assertDatabaseHas('edition_settings', ['id' => $v2, 'status' => 'draft']);
+        $this->travel(61)->seconds();
+        $this->publishSettings($id);
+        $this->assertDatabaseHas('edition_settings', ['id' => $v1, 'status' => 'retired', 'regular_fee_centavos' => 10000]);
+        $this->assertDatabaseHas('edition_settings', ['id' => $v2, 'status' => 'published', 'regular_fee_centavos' => 20000]);
+        $this->assertDatabaseHas('edition_payment_methods', ['id' => $oldMethod->id, 'provider_name' => 'TEST ONLY bank']);
+        $this->assertDatabaseHas('edition_institutions', ['edition_setting_id' => $v1, 'institution_id' => $inst, 'is_eligible' => true]);
+        $this->assertDatabaseHas('edition_schedule_items', ['edition_setting_id' => $v1, 'title' => 'TEST ONLY session']);
+        $this->assertDatabaseMissing('edition_schedule_items', ['edition_setting_id' => $v2]);
+        self::assertSame('retired', $this->program($id, '?version=1')['selectedStatus']);
+        self::assertFalse($this->payment($id, '?version=1')['editable']);
+        self::assertSame(1, $this->auditCount($id, 'edition.settings_retired'));
+    }
+
+    public function test_guest_committee_and_archived_edition_cannot_modify_configuration(): void
+    {
+        $this->actingAs($this->admin);
+        $id = $this->createDraft();
+        $this->saveSettings($id);
+        $url = self::URL.'/'.$id;
+        $settings = array_replace($this->settings($id)['values'], ['revision' => $this->settings($id)['revision'], 'reason' => 'TEST ONLY']);
+        $payment = $this->methodData($id);
+        $schedule = $this->scheduleData($id);
+        $this->postJson($url.'/publish', $this->confirmation($id))->assertRedirect(self::URL);
+        $this->travelTo(Carbon::parse('2035-01-22 10:00:00', 'Asia/Manila'));
+        $this->postJson($url.'/archive', $this->confirmation($id))->assertRedirect(self::URL);
+        $this->putJson($url.'/settings', $settings)->assertForbidden();
+        $this->postJson($url.'/payment-methods', $payment)->assertForbidden();
+        $this->postJson($url.'/program/schedule', $schedule)->assertForbidden();
+        self::assertFalse($this->program($id)['editable']);
+        $committee = $this->personnel('committee');
+        $this->acknowledge($committee);
+        $this->establishCommitteeSession($committee);
+        foreach (['settings', 'program', 'payment-methods'] as $page) $this->getJson($url.'/'.$page)->assertForbidden();
+        $this->putJson($url.'/settings', $settings)->assertForbidden();
+        $this->postJson($url.'/payment-methods', $payment)->assertForbidden();
+        $this->postJson($url.'/program/schedule', $schedule)->assertForbidden();
+        $this->assertAuthenticatedAs($committee, 'web');
+        $this->app['auth']->guard('web')->logout();
+        $session = $this->app['session']->driver();
+        $session->invalidate();
+        $session->save();
+        $this->withCookie($session->getName(), $session->getId());
+        $this->postJson($url.'/program/schedule', $schedule)->assertUnauthorized();
+        $this->assertDatabaseCount('edition_payment_methods', 0);
+        $this->assertDatabaseCount('edition_schedule_items', 0);
+    }
+}

@@ -1,4 +1,4 @@
-param([ValidateSet('Verify','Smoke','Schema','Lifecycle')][string]$Mode = 'Verify')
+param([ValidateSet('Verify','Smoke','Schema','Lifecycle','Configuration')][string]$Mode = 'Verify')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 if ((Split-Path -Leaf $root) -ne 'mritcong-v2-testing') { throw 'Wrong worktree.' }
@@ -41,6 +41,17 @@ try {
         php tests/Integration/schema.php check
         if ($LASTEXITCODE -ne 0) { throw 'Post-test schema or fixture isolation check failed. Do not reset the database.' }
         if ($testExit -ne 0) { throw 'Congress lifecycle tests failed. Review the results above.' }
+    }
+    if ($Mode -eq 'Configuration') {
+        php -r "exit(extension_loaded('gd') ? 0 : 1);"
+        if ($LASTEXITCODE -ne 0) { throw 'GD is required for QR integration tests. Enable GD in the CLI PHP installation.' }
+        php tests/Integration/schema.php check
+        if ($LASTEXITCODE -ne 0) { throw 'Schema or fixture isolation check failed.' }
+        php vendor/bin/pest --configuration phpunit.integration.xml --filter ConfigurationVersioningTest
+        $testExit = $LASTEXITCODE
+        php tests/Integration/schema.php check
+        if ($LASTEXITCODE -ne 0) { throw 'Post-test schema or fixture isolation check failed. Do not reset the database.' }
+        if ($testExit -ne 0) { throw 'Configuration versioning tests failed. Review the results above.' }
     }
     if ($Mode -eq 'Smoke') {
         php vendor/bin/pest --configuration phpunit.integration.xml --filter ConnectionSmokeTest
