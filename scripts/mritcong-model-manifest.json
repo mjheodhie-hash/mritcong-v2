@@ -1,0 +1,2571 @@
+{
+  "CongressEdition": {
+    "table": "congress_editions",
+    "columns": [
+      "id",
+      "edition_number",
+      "year",
+      "capacity",
+      "is_current",
+      "start_date",
+      "end_date",
+      "published_at",
+      "archived_at",
+      "title",
+      "slug",
+      "theme",
+      "tagline",
+      "description",
+      "host_institution",
+      "venue",
+      "venue_address",
+      "timezone",
+      "status",
+      "created_at",
+      "updated_at"
+    ],
+    "timestamps": true,
+    "key": "id",
+    "relations": {
+      "editionMemberships": {
+        "type": "HasMany",
+        "table": "edition_memberships",
+        "foreign": "congress_edition_id"
+      },
+      "committeeInvitations": {
+        "type": "HasMany",
+        "table": "committee_invitations",
+        "foreign": "congress_edition_id"
+      },
+      "privacyPolicies": {
+        "type": "HasMany",
+        "table": "privacy_policies",
+        "foreign": "congress_edition_id"
+      },
+      "privacyAcknowledgments": {
+        "type": "HasMany",
+        "table": "privacy_acknowledgments",
+        "foreign": "congress_edition_id"
+      },
+      "auditLogs": {
+        "type": "HasMany",
+        "table": "audit_logs",
+        "foreign": "congress_edition_id"
+      },
+      "brandingVersions": {
+        "type": "HasMany",
+        "table": "branding_versions",
+        "foreign": "congress_edition_id"
+      },
+      "editionSettings": {
+        "type": "HasMany",
+        "table": "edition_settings",
+        "foreign": "congress_edition_id"
+      },
+      "registrations": {
+        "type": "HasMany",
+        "table": "registrations",
+        "foreign": "congress_edition_id"
+      },
+      "paymentTransactions": {
+        "type": "HasMany",
+        "table": "payment_transactions",
+        "foreign": "congress_edition_id"
+      },
+      "paymentAllocations": {
+        "type": "HasMany",
+        "table": "payment_allocations",
+        "foreign": "congress_edition_id"
+      },
+      "evaluationVersions": {
+        "type": "HasMany",
+        "table": "evaluation_versions",
+        "foreign": "congress_edition_id"
+      },
+      "evaluationAccessExtensions": {
+        "type": "HasMany",
+        "table": "evaluation_access_extensions",
+        "foreign": "congress_edition_id"
+      },
+      "evaluationSubmissions": {
+        "type": "HasMany",
+        "table": "evaluation_submissions",
+        "foreign": "congress_edition_id"
+      },
+      "certificateTemplates": {
+        "type": "HasMany",
+        "table": "certificate_templates",
+        "foreign": "congress_edition_id"
+      },
+      "certificates": {
+        "type": "HasMany",
+        "table": "certificates",
+        "foreign": "congress_edition_id"
+      },
+      "emailTemplateVersions": {
+        "type": "HasMany",
+        "table": "email_template_versions",
+        "foreign": "congress_edition_id"
+      },
+      "emailMessages": {
+        "type": "HasMany",
+        "table": "email_messages",
+        "foreign": "congress_edition_id"
+      },
+      "competitions": {
+        "type": "HasMany",
+        "table": "competitions",
+        "foreign": "congress_edition_id"
+      },
+      "competitionVersions": {
+        "type": "HasMany",
+        "table": "competition_versions",
+        "foreign": "congress_edition_id"
+      },
+      "competitionRegistrations": {
+        "type": "HasMany",
+        "table": "competition_registrations",
+        "foreign": "congress_edition_id"
+      },
+      "competitionMembers": {
+        "type": "HasMany",
+        "table": "competition_members",
+        "foreign": "congress_edition_id"
+      },
+      "competitionPaymentAllocations": {
+        "type": "HasMany",
+        "table": "competition_payment_allocations",
+        "foreign": "congress_edition_id"
+      },
+      "qrCredentials": {
+        "type": "HasMany",
+        "table": "qr_credentials",
+        "foreign": "congress_edition_id"
+      },
+      "attendanceScanRequests": {
+        "type": "HasMany",
+        "table": "attendance_scan_requests",
+        "foreign": "congress_edition_id"
+      },
+      "attendanceRecords": {
+        "type": "HasMany",
+        "table": "attendance_records",
+        "foreign": "congress_edition_id"
+      }
+    }
+  },
+  "Institution": {
+    "table": "institutions",
+    "columns": [
+      "id",
+      "is_active",
+      "name",
+      "abbreviation",
+      "type",
+      "province",
+      "city_municipality",
+      "region",
+      "created_at",
+      "updated_at"
+    ],
+    "timestamps": true,
+    "key": "id",
+    "relations": {
+      "editionInstitutions": {
+        "type": "HasMany",
+        "table": "edition_institutions",
+        "foreign": "institution_id"
+      },
+      "registrations": {
+        "type": "HasMany",
+        "table": "registrations",
+        "foreign": "institution_id"
+      },
+      "competitionRegistrations": {
+        "type": "HasMany",
+        "table": "competition_registrations",
+        "foreign": "institution_id"
+      }
+    }
+  },
+  "EditionMembership": {
+    "table": "edition_memberships",
+    "columns": [
+      "id",
+      "is_active",
+      "activated_at",
+      "deactivated_at",
+      "committee_role",
+      "user_id",
+      "congress_edition_id",
+      "assigned_by",
+      "created_at",
+      "updated_at"
+    ],
+    "timestamps": true,
+    "key": "id",
+    "relations": {
+      "user": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "user_id"
+      },
+      "congressEdition": {
+        "type": "BelongsTo",
+        "table": "congress_editions",
+        "foreign": "congress_edition_id"
+      },
+      "assignedBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "assigned_by"
+      }
+    }
+  },
+  "CommitteeInvitation": {
+    "table": "committee_invitations",
+    "columns": [
+      "id",
+      "issued_at",
+      "expires_at",
+      "accepted_at",
+      "revoked_at",
+      "public_id",
+      "full_name",
+      "email",
+      "committee_role",
+      "token_hash",
+      "revocation_reason",
+      "congress_edition_id",
+      "invited_by",
+      "accepted_by",
+      "revoked_by",
+      "created_at",
+      "updated_at"
+    ],
+    "timestamps": true,
+    "key": "id",
+    "relations": {
+      "congressEdition": {
+        "type": "BelongsTo",
+        "table": "congress_editions",
+        "foreign": "congress_edition_id"
+      },
+      "invitedBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "invited_by"
+      },
+      "acceptedBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "accepted_by"
+      },
+      "revokedBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "revoked_by"
+      },
+      "emailMessages": {
+        "type": "HasMany",
+        "table": "email_messages",
+        "foreign": "committee_invitation_id"
+      }
+    }
+  },
+  "PrivacyPolicy": {
+    "table": "privacy_policies",
+    "columns": [
+      "id",
+      "version",
+      "published_at",
+      "retired_at",
+      "audience",
+      "title",
+      "content",
+      "content_hash",
+      "status",
+      "congress_edition_id",
+      "created_by",
+      "published_by",
+      "created_at",
+      "updated_at"
+    ],
+    "timestamps": true,
+    "key": "id",
+    "relations": {
+      "congressEdition": {
+        "type": "BelongsTo",
+        "table": "congress_editions",
+        "foreign": "congress_edition_id"
+      },
+      "createdBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "created_by"
+      },
+      "publishedBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "published_by"
+      },
+      "privacyAcknowledgments": {
+        "type": "HasMany",
+        "table": "privacy_acknowledgments",
+        "foreign": "privacy_policy_id"
+      }
+    }
+  },
+  "PrivacyAcknowledgment": {
+    "table": "privacy_acknowledgments",
+    "columns": [
+      "id",
+      "acknowledged_at",
+      "created_at",
+      "public_id",
+      "subject_reference",
+      "context",
+      "method",
+      "policy_content_hash",
+      "evidence_path",
+      "privacy_policy_id",
+      "user_id",
+      "congress_edition_id",
+      "recorded_by"
+    ],
+    "timestamps": false,
+    "key": "id",
+    "relations": {
+      "privacyPolicy": {
+        "type": "BelongsTo",
+        "table": "privacy_policies",
+        "foreign": "privacy_policy_id"
+      },
+      "user": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "user_id"
+      },
+      "congressEdition": {
+        "type": "BelongsTo",
+        "table": "congress_editions",
+        "foreign": "congress_edition_id"
+      },
+      "recordedBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "recorded_by"
+      }
+    }
+  },
+  "AuditLog": {
+    "table": "audit_logs",
+    "columns": [
+      "id",
+      "occurred_at",
+      "before_values",
+      "after_values",
+      "metadata",
+      "evidence_references",
+      "public_id",
+      "actor_type",
+      "actor_role",
+      "module",
+      "action",
+      "subject_type",
+      "subject_id",
+      "result",
+      "reason",
+      "request_id",
+      "batch_id",
+      "congress_edition_id",
+      "actor_user_id"
+    ],
+    "timestamps": false,
+    "key": "id",
+    "relations": {
+      "congressEdition": {
+        "type": "BelongsTo",
+        "table": "congress_editions",
+        "foreign": "congress_edition_id"
+      },
+      "actorUser": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "actor_user_id"
+      }
+    }
+  },
+  "BrandingVersion": {
+    "table": "branding_versions",
+    "columns": [
+      "id",
+      "version",
+      "published_at",
+      "retired_at",
+      "component_settings",
+      "email_branding",
+      "report_branding",
+      "public_content",
+      "system_name",
+      "system_short_name",
+      "logo_path",
+      "favicon_path",
+      "heading_font",
+      "body_font",
+      "primary_color",
+      "secondary_color",
+      "accent_color",
+      "muted_accent_color",
+      "background_color",
+      "surface_color",
+      "text_color",
+      "status",
+      "congress_edition_id",
+      "created_by",
+      "published_by",
+      "created_at",
+      "updated_at"
+    ],
+    "timestamps": true,
+    "key": "id",
+    "relations": {
+      "congressEdition": {
+        "type": "BelongsTo",
+        "table": "congress_editions",
+        "foreign": "congress_edition_id"
+      },
+      "createdBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "created_by"
+      },
+      "publishedBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "published_by"
+      },
+      "emailMessages": {
+        "type": "HasMany",
+        "table": "email_messages",
+        "foreign": "branding_version_id"
+      }
+    }
+  },
+  "EditionSetting": {
+    "table": "edition_settings",
+    "columns": [
+      "id",
+      "version",
+      "regular_fee_centavos",
+      "early_bird_fee_centavos",
+      "minimum_bulk_size",
+      "maximum_bulk_size",
+      "promo_paid_slots",
+      "promo_free_slots",
+      "roster_max_bytes",
+      "receipt_max_bytes",
+      "supporting_document_max_bytes",
+      "image_max_bytes",
+      "roster_max_rows",
+      "public_individual_enabled",
+      "public_bulk_enabled",
+      "public_competition_enabled",
+      "internal_participant_enabled",
+      "internal_competition_enabled",
+      "walk_in_enabled",
+      "allow_other_institutions",
+      "early_bird_enabled",
+      "bulk_promo_enabled",
+      "early_bird_bulk_promo_stackable",
+      "individual_substitution_enabled",
+      "bulk_substitution_enabled",
+      "payment_resubmission_enabled",
+      "attendance_enabled",
+      "evaluation_enabled",
+      "certificate_generation_enabled",
+      "certificate_delivery_enabled",
+      "approval_email_enabled",
+      "individual_opens_at",
+      "individual_closes_at",
+      "bulk_opens_at",
+      "bulk_closes_at",
+      "competition_opens_at",
+      "competition_closes_at",
+      "early_bird_starts_at",
+      "early_bird_ends_at",
+      "substitution_closes_at",
+      "attendance_opens_at",
+      "attendance_closes_at",
+      "evaluation_opens_at",
+      "evaluation_closes_at",
+      "published_at",
+      "retired_at",
+      "participant_fields",
+      "bulk_registration_options",
+      "competition_options",
+      "attendance_options",
+      "evaluation_options",
+      "certificate_options",
+      "email_options",
+      "currency",
+      "promo_basis",
+      "registration_terms",
+      "no_refund_policy",
+      "substitution_policy",
+      "status",
+      "congress_edition_id",
+      "created_by",
+      "published_by",
+      "created_at",
+      "updated_at"
+    ],
+    "timestamps": true,
+    "key": "id",
+    "relations": {
+      "congressEdition": {
+        "type": "BelongsTo",
+        "table": "congress_editions",
+        "foreign": "congress_edition_id"
+      },
+      "createdBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "created_by"
+      },
+      "publishedBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "published_by"
+      },
+      "editionPaymentMethods": {
+        "type": "HasMany",
+        "table": "edition_payment_methods",
+        "foreign": "edition_setting_id"
+      },
+      "editionScheduleItems": {
+        "type": "HasMany",
+        "table": "edition_schedule_items",
+        "foreign": "edition_setting_id"
+      },
+      "editionInstitutions": {
+        "type": "HasMany",
+        "table": "edition_institutions",
+        "foreign": "edition_setting_id"
+      },
+      "registrations": {
+        "type": "HasMany",
+        "table": "registrations",
+        "foreign": "edition_setting_id"
+      },
+      "registrationPolicyAcknowledgments": {
+        "type": "HasMany",
+        "table": "registration_policy_acknowledgments",
+        "foreign": "edition_setting_id"
+      },
+      "competitionRegistrations": {
+        "type": "HasMany",
+        "table": "competition_registrations",
+        "foreign": "edition_setting_id"
+      }
+    }
+  },
+  "EditionPaymentMethod": {
+    "table": "edition_payment_methods",
+    "columns": [
+      "id",
+      "sort_order",
+      "is_active",
+      "method_type",
+      "provider_name",
+      "account_name",
+      "account_number",
+      "payment_qr_path",
+      "instructions",
+      "edition_setting_id",
+      "created_at",
+      "updated_at"
+    ],
+    "timestamps": true,
+    "key": "id",
+    "relations": {
+      "editionSetting": {
+        "type": "BelongsTo",
+        "table": "edition_settings",
+        "foreign": "edition_setting_id"
+      },
+      "paymentClaims": {
+        "type": "HasMany",
+        "table": "payment_claims",
+        "foreign": "edition_payment_method_id"
+      },
+      "paymentTransactions": {
+        "type": "HasMany",
+        "table": "payment_transactions",
+        "foreign": "edition_payment_method_id"
+      },
+      "competitionPaymentClaims": {
+        "type": "HasMany",
+        "table": "competition_payment_claims",
+        "foreign": "edition_payment_method_id"
+      }
+    }
+  },
+  "EditionScheduleItem": {
+    "table": "edition_schedule_items",
+    "columns": [
+      "id",
+      "sort_order",
+      "is_visible",
+      "starts_at",
+      "ends_at",
+      "title",
+      "description",
+      "speaker_name",
+      "speaker_designation",
+      "venue",
+      "edition_setting_id",
+      "created_at",
+      "updated_at"
+    ],
+    "timestamps": true,
+    "key": "id",
+    "relations": {
+      "editionSetting": {
+        "type": "BelongsTo",
+        "table": "edition_settings",
+        "foreign": "edition_setting_id"
+      }
+    }
+  },
+  "EditionInstitution": {
+    "table": "edition_institutions",
+    "columns": [
+      "id",
+      "is_eligible",
+      "edition_setting_id",
+      "institution_id",
+      "created_at",
+      "updated_at"
+    ],
+    "timestamps": true,
+    "key": "id",
+    "relations": {
+      "editionSetting": {
+        "type": "BelongsTo",
+        "table": "edition_settings",
+        "foreign": "edition_setting_id"
+      },
+      "institution": {
+        "type": "BelongsTo",
+        "table": "institutions",
+        "foreign": "institution_id"
+      }
+    }
+  },
+  "RegistrationCounter": {
+    "table": "registration_counters",
+    "columns": [
+      "kind",
+      "last_number",
+      "created_at",
+      "updated_at"
+    ],
+    "timestamps": true,
+    "key": "kind",
+    "relations": {}
+  },
+  "Registration": {
+    "table": "registrations",
+    "columns": [
+      "id",
+      "public_id",
+      "reference_code",
+      "congress_edition_id",
+      "edition_setting_id",
+      "institution_id",
+      "institution_name_snapshot",
+      "kind",
+      "source",
+      "status",
+      "contact_name",
+      "contact_email",
+      "contact_number",
+      "additional_fields",
+      "representative_is_authorized",
+      "participant_count",
+      "paid_slots",
+      "free_slots",
+      "faculty_count_mode",
+      "declared_faculty_count",
+      "currency",
+      "unit_fee_centavos",
+      "gross_centavos",
+      "discount_centavos",
+      "amount_due_centavos",
+      "pricing_snapshot",
+      "encoded_by",
+      "internal_reason",
+      "submitted_at",
+      "reviewed_by",
+      "reviewed_at",
+      "review_reason",
+      "approved_at",
+      "created_at",
+      "updated_at"
+    ],
+    "timestamps": true,
+    "key": "id",
+    "relations": {
+      "congressEdition": {
+        "type": "BelongsTo",
+        "table": "congress_editions",
+        "foreign": "congress_edition_id"
+      },
+      "institution": {
+        "type": "BelongsTo",
+        "table": "institutions",
+        "foreign": "institution_id"
+      },
+      "encodedBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "encoded_by"
+      },
+      "reviewedBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "reviewed_by"
+      },
+      "editionSetting": {
+        "type": "BelongsTo",
+        "table": "edition_settings",
+        "foreign": "edition_setting_id"
+      },
+      "participants": {
+        "type": "HasMany",
+        "table": "participants",
+        "foreign": "registration_id"
+      },
+      "registrationFiles": {
+        "type": "HasMany",
+        "table": "registration_files",
+        "foreign": "registration_id"
+      },
+      "participantRevisions": {
+        "type": "HasMany",
+        "table": "participant_revisions",
+        "foreign": "registration_id"
+      },
+      "paymentClaims": {
+        "type": "HasMany",
+        "table": "payment_claims",
+        "foreign": "registration_id"
+      },
+      "paymentAllocations": {
+        "type": "HasMany",
+        "table": "payment_allocations",
+        "foreign": "registration_id"
+      },
+      "registrationPolicyAcknowledgments": {
+        "type": "HasMany",
+        "table": "registration_policy_acknowledgments",
+        "foreign": "registration_id"
+      },
+      "evaluationAccessExtensions": {
+        "type": "HasMany",
+        "table": "evaluation_access_extensions",
+        "foreign": "registration_id"
+      },
+      "evaluationSubmissions": {
+        "type": "HasMany",
+        "table": "evaluation_submissions",
+        "foreign": "registration_id"
+      },
+      "certificates": {
+        "type": "HasMany",
+        "table": "certificates",
+        "foreign": "registration_id"
+      },
+      "emailMessages": {
+        "type": "HasMany",
+        "table": "email_messages",
+        "foreign": "registration_id"
+      },
+      "competitionMembers": {
+        "type": "HasMany",
+        "table": "competition_members",
+        "foreign": "registration_id"
+      },
+      "qrCredentials": {
+        "type": "HasMany",
+        "table": "qr_credentials",
+        "foreign": "registration_id"
+      },
+      "participantAccessCredentials": {
+        "type": "HasMany",
+        "table": "participant_access_credentials",
+        "foreign": "registration_id"
+      },
+      "representativeAccessCredentials": {
+        "type": "HasMany",
+        "table": "representative_access_credentials",
+        "foreign": "registration_id"
+      },
+      "attendanceRecords": {
+        "type": "HasMany",
+        "table": "attendance_records",
+        "foreign": "registration_id"
+      }
+    }
+  },
+  "Participant": {
+    "table": "participants",
+    "columns": [
+      "id",
+      "public_id",
+      "participant_code",
+      "registration_id",
+      "slot_number",
+      "occupant_version",
+      "full_name",
+      "normalized_name",
+      "email",
+      "contact_number",
+      "role",
+      "role_detail",
+      "additional_fields",
+      "fee_class",
+      "slot_fee_centavos",
+      "status",
+      "withdrawn_at",
+      "withdrawn_by",
+      "withdrawal_reason",
+      "created_at",
+      "updated_at"
+    ],
+    "timestamps": true,
+    "key": "id",
+    "relations": {
+      "registration": {
+        "type": "BelongsTo",
+        "table": "registrations",
+        "foreign": "registration_id"
+      },
+      "withdrawnBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "withdrawn_by"
+      },
+      "participantRevisions": {
+        "type": "HasMany",
+        "table": "participant_revisions",
+        "foreign": "participant_id"
+      },
+      "evaluationAccessExtensions": {
+        "type": "HasMany",
+        "table": "evaluation_access_extensions",
+        "foreign": "participant_id"
+      },
+      "evaluationSubmissions": {
+        "type": "HasMany",
+        "table": "evaluation_submissions",
+        "foreign": "participant_id"
+      },
+      "certificates": {
+        "type": "HasMany",
+        "table": "certificates",
+        "foreign": "participant_id"
+      },
+      "emailMessages": {
+        "type": "HasMany",
+        "table": "email_messages",
+        "foreign": "participant_id"
+      },
+      "competitionMembers": {
+        "type": "HasMany",
+        "table": "competition_members",
+        "foreign": "participant_id"
+      },
+      "qrCredentials": {
+        "type": "HasMany",
+        "table": "qr_credentials",
+        "foreign": "participant_id"
+      },
+      "participantAccessCredentials": {
+        "type": "HasMany",
+        "table": "participant_access_credentials",
+        "foreign": "participant_id"
+      },
+      "attendanceRecords": {
+        "type": "HasMany",
+        "table": "attendance_records",
+        "foreign": "participant_id"
+      }
+    }
+  },
+  "RegistrationFile": {
+    "table": "registration_files",
+    "columns": [
+      "id",
+      "public_id",
+      "registration_id",
+      "kind",
+      "disk",
+      "storage_path",
+      "original_name",
+      "mime_type",
+      "size_bytes",
+      "sha256",
+      "uploaded_by",
+      "uploaded_at"
+    ],
+    "timestamps": false,
+    "key": "id",
+    "relations": {
+      "registration": {
+        "type": "BelongsTo",
+        "table": "registrations",
+        "foreign": "registration_id"
+      },
+      "uploadedBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "uploaded_by"
+      },
+      "participantRevisions": {
+        "type": "HasMany",
+        "table": "participant_revisions",
+        "foreign": "evidence_file_id"
+      },
+      "paymentClaims": {
+        "type": "HasMany",
+        "table": "payment_claims",
+        "foreign": "receipt_file_id"
+      },
+      "registrationPolicyAcknowledgments": {
+        "type": "HasMany",
+        "table": "registration_policy_acknowledgments",
+        "foreign": "evidence_file_id"
+      }
+    }
+  },
+  "ParticipantRevision": {
+    "table": "participant_revisions",
+    "columns": [
+      "id",
+      "participant_id",
+      "registration_id",
+      "revision_number",
+      "kind",
+      "previous_occupant_version",
+      "new_occupant_version",
+      "before_values",
+      "after_values",
+      "reason",
+      "changed_by",
+      "evidence_file_id",
+      "batch_id",
+      "occurred_at"
+    ],
+    "timestamps": false,
+    "key": "id",
+    "relations": {
+      "changedBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "changed_by"
+      },
+      "participant": {
+        "type": "BelongsTo",
+        "table": "participants",
+        "foreign": "participant_id"
+      },
+      "evidenceFile": {
+        "type": "BelongsTo",
+        "table": "registration_files",
+        "foreign": "evidence_file_id"
+      },
+      "registration": {
+        "type": "BelongsTo",
+        "table": "registrations",
+        "foreign": "registration_id"
+      }
+    }
+  },
+  "PaymentClaim": {
+    "table": "payment_claims",
+    "columns": [
+      "id",
+      "public_id",
+      "registration_id",
+      "edition_payment_method_id",
+      "receipt_file_id",
+      "submitted_reference",
+      "normalized_reference",
+      "submitted_amount_centavos",
+      "reported_paid_at",
+      "status",
+      "previous_claim_id",
+      "reviewed_by",
+      "reviewed_at",
+      "review_reason",
+      "submitted_at",
+      "created_at",
+      "updated_at"
+    ],
+    "timestamps": true,
+    "key": "id",
+    "relations": {
+      "registration": {
+        "type": "BelongsTo",
+        "table": "registrations",
+        "foreign": "registration_id"
+      },
+      "editionPaymentMethod": {
+        "type": "BelongsTo",
+        "table": "edition_payment_methods",
+        "foreign": "edition_payment_method_id"
+      },
+      "reviewedBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "reviewed_by"
+      },
+      "receiptFile": {
+        "type": "BelongsTo",
+        "table": "registration_files",
+        "foreign": "receipt_file_id"
+      },
+      "previousClaim": {
+        "type": "BelongsTo",
+        "table": "payment_claims",
+        "foreign": "previous_claim_id"
+      },
+      "paymentClaims": {
+        "type": "HasMany",
+        "table": "payment_claims",
+        "foreign": "previous_claim_id"
+      },
+      "paymentAllocations": {
+        "type": "HasMany",
+        "table": "payment_allocations",
+        "foreign": "payment_claim_id"
+      }
+    }
+  },
+  "PaymentTransaction": {
+    "table": "payment_transactions",
+    "columns": [
+      "id",
+      "public_id",
+      "congress_edition_id",
+      "edition_payment_method_id",
+      "provider_name",
+      "account_fingerprint",
+      "verified_reference",
+      "normalized_reference",
+      "currency",
+      "verified_amount_centavos",
+      "paid_at",
+      "verified_by",
+      "verified_at",
+      "verification_notes",
+      "evidence_references",
+      "status",
+      "voided_by",
+      "voided_at",
+      "void_reason",
+      "created_at",
+      "updated_at"
+    ],
+    "timestamps": true,
+    "key": "id",
+    "relations": {
+      "congressEdition": {
+        "type": "BelongsTo",
+        "table": "congress_editions",
+        "foreign": "congress_edition_id"
+      },
+      "editionPaymentMethod": {
+        "type": "BelongsTo",
+        "table": "edition_payment_methods",
+        "foreign": "edition_payment_method_id"
+      },
+      "verifiedBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "verified_by"
+      },
+      "voidedBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "voided_by"
+      },
+      "paymentAllocations": {
+        "type": "HasMany",
+        "table": "payment_allocations",
+        "foreign": "payment_transaction_id"
+      },
+      "competitionPaymentAllocations": {
+        "type": "HasMany",
+        "table": "competition_payment_allocations",
+        "foreign": "payment_transaction_id"
+      }
+    }
+  },
+  "PaymentAllocation": {
+    "table": "payment_allocations",
+    "columns": [
+      "id",
+      "payment_transaction_id",
+      "registration_id",
+      "congress_edition_id",
+      "payment_claim_id",
+      "amount_centavos",
+      "allocated_by",
+      "allocated_at",
+      "reversed_by",
+      "reversed_at",
+      "reversal_reason",
+      "created_at",
+      "updated_at"
+    ],
+    "timestamps": true,
+    "key": "id",
+    "relations": {
+      "congressEdition": {
+        "type": "BelongsTo",
+        "table": "congress_editions",
+        "foreign": "congress_edition_id"
+      },
+      "allocatedBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "allocated_by"
+      },
+      "reversedBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "reversed_by"
+      },
+      "paymentTransaction": {
+        "type": "BelongsTo",
+        "table": "payment_transactions",
+        "foreign": "payment_transaction_id"
+      },
+      "registration": {
+        "type": "BelongsTo",
+        "table": "registrations",
+        "foreign": "registration_id"
+      },
+      "paymentClaim": {
+        "type": "BelongsTo",
+        "table": "payment_claims",
+        "foreign": "payment_claim_id"
+      }
+    }
+  },
+  "RegistrationPolicyAcknowledgment": {
+    "table": "registration_policy_acknowledgments",
+    "columns": [
+      "id",
+      "registration_id",
+      "edition_setting_id",
+      "policy_type",
+      "policy_content_hash",
+      "acknowledged_by_name",
+      "signer_capacity",
+      "method",
+      "evidence_file_id",
+      "recorded_by",
+      "acknowledged_at",
+      "created_at"
+    ],
+    "timestamps": false,
+    "key": "id",
+    "relations": {
+      "recordedBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "recorded_by"
+      },
+      "registration": {
+        "type": "BelongsTo",
+        "table": "registrations",
+        "foreign": "registration_id"
+      },
+      "evidenceFile": {
+        "type": "BelongsTo",
+        "table": "registration_files",
+        "foreign": "evidence_file_id"
+      },
+      "editionSetting": {
+        "type": "BelongsTo",
+        "table": "edition_settings",
+        "foreign": "edition_setting_id"
+      }
+    }
+  },
+  "EvaluationVersion": {
+    "table": "evaluation_versions",
+    "columns": [
+      "id",
+      "congress_edition_id",
+      "version",
+      "title",
+      "instructions",
+      "status",
+      "created_by",
+      "published_by",
+      "published_at",
+      "retired_at",
+      "created_at",
+      "updated_at"
+    ],
+    "timestamps": true,
+    "key": "id",
+    "relations": {
+      "congressEdition": {
+        "type": "BelongsTo",
+        "table": "congress_editions",
+        "foreign": "congress_edition_id"
+      },
+      "createdBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "created_by"
+      },
+      "publishedBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "published_by"
+      },
+      "evaluationQuestionGroups": {
+        "type": "HasMany",
+        "table": "evaluation_question_groups",
+        "foreign": "evaluation_version_id"
+      },
+      "evaluationQuestions": {
+        "type": "HasMany",
+        "table": "evaluation_questions",
+        "foreign": "evaluation_version_id"
+      },
+      "evaluationAccessExtensions": {
+        "type": "HasMany",
+        "table": "evaluation_access_extensions",
+        "foreign": "evaluation_version_id"
+      },
+      "evaluationSubmissions": {
+        "type": "HasMany",
+        "table": "evaluation_submissions",
+        "foreign": "evaluation_version_id"
+      },
+      "evaluationAnswers": {
+        "type": "HasMany",
+        "table": "evaluation_answers",
+        "foreign": "evaluation_version_id"
+      }
+    }
+  },
+  "EvaluationQuestionGroup": {
+    "table": "evaluation_question_groups",
+    "columns": [
+      "id",
+      "evaluation_version_id",
+      "title",
+      "description",
+      "sort_order",
+      "created_at",
+      "updated_at"
+    ],
+    "timestamps": true,
+    "key": "id",
+    "relations": {
+      "evaluationVersion": {
+        "type": "BelongsTo",
+        "table": "evaluation_versions",
+        "foreign": "evaluation_version_id"
+      },
+      "evaluationQuestions": {
+        "type": "HasMany",
+        "table": "evaluation_questions",
+        "foreign": "evaluation_question_group_id"
+      }
+    }
+  },
+  "EvaluationQuestion": {
+    "table": "evaluation_questions",
+    "columns": [
+      "id",
+      "evaluation_version_id",
+      "evaluation_question_group_id",
+      "question_key",
+      "prompt",
+      "help_text",
+      "question_type",
+      "is_required",
+      "configuration",
+      "sort_order",
+      "created_at",
+      "updated_at"
+    ],
+    "timestamps": true,
+    "key": "id",
+    "relations": {
+      "evaluationVersion": {
+        "type": "BelongsTo",
+        "table": "evaluation_versions",
+        "foreign": "evaluation_version_id"
+      },
+      "evaluationQuestionGroup": {
+        "type": "BelongsTo",
+        "table": "evaluation_question_groups",
+        "foreign": "evaluation_question_group_id"
+      },
+      "evaluationAnswers": {
+        "type": "HasMany",
+        "table": "evaluation_answers",
+        "foreign": "evaluation_question_id"
+      }
+    }
+  },
+  "EvaluationAccessExtension": {
+    "table": "evaluation_access_extensions",
+    "columns": [
+      "id",
+      "congress_edition_id",
+      "registration_id",
+      "participant_id",
+      "occupant_version",
+      "evaluation_version_id",
+      "granted_by",
+      "granted_at",
+      "expires_at",
+      "reason",
+      "revoked_at",
+      "revoked_by",
+      "revocation_reason"
+    ],
+    "timestamps": false,
+    "key": "id",
+    "relations": {
+      "grantedBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "granted_by"
+      },
+      "revokedBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "revoked_by"
+      },
+      "registration": {
+        "type": "BelongsTo",
+        "table": "registrations",
+        "foreign": "registration_id"
+      },
+      "participant": {
+        "type": "BelongsTo",
+        "table": "participants",
+        "foreign": "participant_id"
+      },
+      "evaluationVersion": {
+        "type": "BelongsTo",
+        "table": "evaluation_versions",
+        "foreign": "evaluation_version_id"
+      },
+      "congressEdition": {
+        "type": "BelongsTo",
+        "table": "congress_editions",
+        "foreign": "congress_edition_id"
+      },
+      "evaluationSubmissions": {
+        "type": "HasMany",
+        "table": "evaluation_submissions",
+        "foreign": "evaluation_access_extension_id"
+      }
+    }
+  },
+  "EvaluationSubmission": {
+    "table": "evaluation_submissions",
+    "columns": [
+      "id",
+      "public_id",
+      "request_id",
+      "congress_edition_id",
+      "registration_id",
+      "participant_id",
+      "occupant_version",
+      "attendance_record_id",
+      "evaluation_version_id",
+      "participant_access_credential_id",
+      "evaluation_access_extension_id",
+      "submitted_at",
+      "voided_at",
+      "voided_by",
+      "void_reason"
+    ],
+    "timestamps": false,
+    "key": "id",
+    "relations": {
+      "voidedBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "voided_by"
+      },
+      "registration": {
+        "type": "BelongsTo",
+        "table": "registrations",
+        "foreign": "registration_id"
+      },
+      "participant": {
+        "type": "BelongsTo",
+        "table": "participants",
+        "foreign": "participant_id"
+      },
+      "attendanceRecord": {
+        "type": "BelongsTo",
+        "table": "attendance_records",
+        "foreign": "attendance_record_id"
+      },
+      "evaluationVersion": {
+        "type": "BelongsTo",
+        "table": "evaluation_versions",
+        "foreign": "evaluation_version_id"
+      },
+      "participantAccessCredential": {
+        "type": "BelongsTo",
+        "table": "participant_access_credentials",
+        "foreign": "participant_access_credential_id"
+      },
+      "evaluationAccessExtension": {
+        "type": "BelongsTo",
+        "table": "evaluation_access_extensions",
+        "foreign": "evaluation_access_extension_id"
+      },
+      "congressEdition": {
+        "type": "BelongsTo",
+        "table": "congress_editions",
+        "foreign": "congress_edition_id"
+      },
+      "evaluationAnswers": {
+        "type": "HasMany",
+        "table": "evaluation_answers",
+        "foreign": "evaluation_submission_id"
+      },
+      "certificates": {
+        "type": "HasMany",
+        "table": "certificates",
+        "foreign": "evaluation_submission_id"
+      }
+    }
+  },
+  "EvaluationAnswer": {
+    "table": "evaluation_answers",
+    "columns": [
+      "id",
+      "evaluation_submission_id",
+      "evaluation_version_id",
+      "evaluation_question_id",
+      "answer"
+    ],
+    "timestamps": false,
+    "key": "id",
+    "relations": {
+      "evaluationSubmission": {
+        "type": "BelongsTo",
+        "table": "evaluation_submissions",
+        "foreign": "evaluation_submission_id"
+      },
+      "evaluationQuestion": {
+        "type": "BelongsTo",
+        "table": "evaluation_questions",
+        "foreign": "evaluation_question_id"
+      },
+      "evaluationVersion": {
+        "type": "BelongsTo",
+        "table": "evaluation_versions",
+        "foreign": "evaluation_version_id"
+      }
+    }
+  },
+  "CertificateTemplate": {
+    "table": "certificate_templates",
+    "columns": [
+      "id",
+      "congress_edition_id",
+      "version",
+      "title",
+      "disk",
+      "artwork_path",
+      "artwork_sha256",
+      "page_width_points",
+      "page_height_points",
+      "layout",
+      "status",
+      "created_by",
+      "published_by",
+      "published_at",
+      "retired_at",
+      "created_at",
+      "updated_at"
+    ],
+    "timestamps": true,
+    "key": "id",
+    "relations": {
+      "congressEdition": {
+        "type": "BelongsTo",
+        "table": "congress_editions",
+        "foreign": "congress_edition_id"
+      },
+      "createdBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "created_by"
+      },
+      "publishedBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "published_by"
+      },
+      "certificates": {
+        "type": "HasMany",
+        "table": "certificates",
+        "foreign": "certificate_template_id"
+      }
+    }
+  },
+  "Certificate": {
+    "table": "certificates",
+    "columns": [
+      "id",
+      "public_id",
+      "reference_code",
+      "congress_edition_id",
+      "registration_id",
+      "participant_id",
+      "occupant_version",
+      "evaluation_submission_id",
+      "certificate_template_id",
+      "version",
+      "recipient_name",
+      "render_snapshot",
+      "verification_token_hash",
+      "verification_token_ciphertext",
+      "status",
+      "disk",
+      "storage_path",
+      "file_sha256",
+      "file_size_bytes",
+      "generation_attempts",
+      "last_attempt_at",
+      "issued_at",
+      "requested_by",
+      "revoked_at",
+      "revoked_by",
+      "revocation_reason",
+      "created_at",
+      "updated_at"
+    ],
+    "timestamps": true,
+    "key": "id",
+    "relations": {
+      "requestedBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "requested_by"
+      },
+      "revokedBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "revoked_by"
+      },
+      "registration": {
+        "type": "BelongsTo",
+        "table": "registrations",
+        "foreign": "registration_id"
+      },
+      "participant": {
+        "type": "BelongsTo",
+        "table": "participants",
+        "foreign": "participant_id"
+      },
+      "evaluationSubmission": {
+        "type": "BelongsTo",
+        "table": "evaluation_submissions",
+        "foreign": "evaluation_submission_id"
+      },
+      "certificateTemplate": {
+        "type": "BelongsTo",
+        "table": "certificate_templates",
+        "foreign": "certificate_template_id"
+      },
+      "congressEdition": {
+        "type": "BelongsTo",
+        "table": "congress_editions",
+        "foreign": "congress_edition_id"
+      },
+      "emailMessages": {
+        "type": "HasMany",
+        "table": "email_messages",
+        "foreign": "certificate_id"
+      }
+    }
+  },
+  "EmailTemplateVersion": {
+    "table": "email_template_versions",
+    "columns": [
+      "id",
+      "congress_edition_id",
+      "template_key",
+      "version",
+      "subject_template",
+      "body_template",
+      "status",
+      "created_by",
+      "published_by",
+      "published_at",
+      "retired_at",
+      "created_at",
+      "updated_at"
+    ],
+    "timestamps": true,
+    "key": "id",
+    "relations": {
+      "congressEdition": {
+        "type": "BelongsTo",
+        "table": "congress_editions",
+        "foreign": "congress_edition_id"
+      },
+      "createdBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "created_by"
+      },
+      "publishedBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "published_by"
+      },
+      "emailMessages": {
+        "type": "HasMany",
+        "table": "email_messages",
+        "foreign": "email_template_version_id"
+      }
+    }
+  },
+  "EmailMessage": {
+    "table": "email_messages",
+    "columns": [
+      "id",
+      "public_id",
+      "idempotency_key",
+      "congress_edition_id",
+      "email_template_version_id",
+      "branding_version_id",
+      "kind",
+      "registration_id",
+      "participant_id",
+      "occupant_version",
+      "competition_registration_id",
+      "committee_invitation_id",
+      "recipient_user_id",
+      "certificate_id",
+      "qr_credential_id",
+      "participant_access_credential_id",
+      "representative_access_credential_id",
+      "recipient_type",
+      "recipient_email",
+      "recipient_name",
+      "sender_email",
+      "sender_name",
+      "payload_ciphertext",
+      "payload_purged_at",
+      "status",
+      "available_at",
+      "expires_at",
+      "lease_token",
+      "lease_expires_at",
+      "attempt_count",
+      "max_attempts",
+      "accepted_at",
+      "delivered_at",
+      "bounced_at",
+      "failed_at",
+      "cancelled_at",
+      "last_error_code",
+      "requested_by",
+      "resend_of_id",
+      "resend_reason",
+      "created_at",
+      "updated_at"
+    ],
+    "timestamps": true,
+    "key": "id",
+    "relations": {
+      "congressEdition": {
+        "type": "BelongsTo",
+        "table": "congress_editions",
+        "foreign": "congress_edition_id"
+      },
+      "emailTemplateVersion": {
+        "type": "BelongsTo",
+        "table": "email_template_versions",
+        "foreign": "email_template_version_id"
+      },
+      "brandingVersion": {
+        "type": "BelongsTo",
+        "table": "branding_versions",
+        "foreign": "branding_version_id"
+      },
+      "committeeInvitation": {
+        "type": "BelongsTo",
+        "table": "committee_invitations",
+        "foreign": "committee_invitation_id"
+      },
+      "recipientUser": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "recipient_user_id"
+      },
+      "certificate": {
+        "type": "BelongsTo",
+        "table": "certificates",
+        "foreign": "certificate_id"
+      },
+      "qrCredential": {
+        "type": "BelongsTo",
+        "table": "qr_credentials",
+        "foreign": "qr_credential_id"
+      },
+      "participantAccessCredential": {
+        "type": "BelongsTo",
+        "table": "participant_access_credentials",
+        "foreign": "participant_access_credential_id"
+      },
+      "representativeAccessCredential": {
+        "type": "BelongsTo",
+        "table": "representative_access_credentials",
+        "foreign": "representative_access_credential_id"
+      },
+      "requestedBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "requested_by"
+      },
+      "resendOf": {
+        "type": "BelongsTo",
+        "table": "email_messages",
+        "foreign": "resend_of_id"
+      },
+      "registration": {
+        "type": "BelongsTo",
+        "table": "registrations",
+        "foreign": "registration_id"
+      },
+      "participant": {
+        "type": "BelongsTo",
+        "table": "participants",
+        "foreign": "participant_id"
+      },
+      "competitionRegistration": {
+        "type": "BelongsTo",
+        "table": "competition_registrations",
+        "foreign": "competition_registration_id"
+      },
+      "emailMessages": {
+        "type": "HasMany",
+        "table": "email_messages",
+        "foreign": "resend_of_id"
+      },
+      "emailAttachments": {
+        "type": "HasMany",
+        "table": "email_attachments",
+        "foreign": "email_message_id"
+      },
+      "emailDeliveryAttempts": {
+        "type": "HasMany",
+        "table": "email_delivery_attempts",
+        "foreign": "email_message_id"
+      }
+    }
+  },
+  "EmailAttachment": {
+    "table": "email_attachments",
+    "columns": [
+      "id",
+      "email_message_id",
+      "kind",
+      "disk",
+      "storage_path",
+      "filename",
+      "mime_type",
+      "file_sha256",
+      "file_size_bytes",
+      "created_at"
+    ],
+    "timestamps": false,
+    "key": "id",
+    "relations": {
+      "emailMessage": {
+        "type": "BelongsTo",
+        "table": "email_messages",
+        "foreign": "email_message_id"
+      }
+    }
+  },
+  "EmailDeliveryAttempt": {
+    "table": "email_delivery_attempts",
+    "columns": [
+      "id",
+      "public_id",
+      "email_message_id",
+      "attempt_number",
+      "provider",
+      "provider_request_key",
+      "provider_message_id",
+      "status",
+      "started_at",
+      "finished_at",
+      "retryable",
+      "error_code",
+      "provider_status_code",
+      "created_at"
+    ],
+    "timestamps": false,
+    "key": "id",
+    "relations": {
+      "emailMessage": {
+        "type": "BelongsTo",
+        "table": "email_messages",
+        "foreign": "email_message_id"
+      }
+    }
+  },
+  "Competition": {
+    "table": "competitions",
+    "columns": [
+      "id",
+      "public_id",
+      "congress_edition_id",
+      "slug",
+      "is_active",
+      "created_at",
+      "updated_at"
+    ],
+    "timestamps": true,
+    "key": "id",
+    "relations": {
+      "congressEdition": {
+        "type": "BelongsTo",
+        "table": "congress_editions",
+        "foreign": "congress_edition_id"
+      },
+      "competitionVersions": {
+        "type": "HasMany",
+        "table": "competition_versions",
+        "foreign": "competition_id"
+      },
+      "competitionRegistrations": {
+        "type": "HasMany",
+        "table": "competition_registrations",
+        "foreign": "competition_id"
+      }
+    }
+  },
+  "CompetitionVersion": {
+    "table": "competition_versions",
+    "columns": [
+      "id",
+      "competition_id",
+      "congress_edition_id",
+      "version",
+      "title",
+      "mechanics",
+      "format",
+      "min_members",
+      "max_members",
+      "coach_mode",
+      "coach_required",
+      "fee_centavos",
+      "fee_basis",
+      "entry_capacity",
+      "registration_opens_at",
+      "registration_closes_at",
+      "starts_at",
+      "ends_at",
+      "venue",
+      "substitution_enabled",
+      "substitution_closes_at",
+      "eligibility_rules",
+      "form_fields",
+      "submission_requirements",
+      "registration_terms",
+      "no_refund_policy",
+      "status",
+      "created_by",
+      "published_by",
+      "published_at",
+      "retired_at",
+      "created_at",
+      "updated_at"
+    ],
+    "timestamps": true,
+    "key": "id",
+    "relations": {
+      "congressEdition": {
+        "type": "BelongsTo",
+        "table": "congress_editions",
+        "foreign": "congress_edition_id"
+      },
+      "createdBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "created_by"
+      },
+      "publishedBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "published_by"
+      },
+      "competition": {
+        "type": "BelongsTo",
+        "table": "competitions",
+        "foreign": "competition_id"
+      },
+      "competitionRegistrations": {
+        "type": "HasMany",
+        "table": "competition_registrations",
+        "foreign": "competition_version_id"
+      },
+      "competitionPolicyAcknowledgments": {
+        "type": "HasMany",
+        "table": "competition_policy_acknowledgments",
+        "foreign": "competition_version_id"
+      }
+    }
+  },
+  "CompetitionRegistration": {
+    "table": "competition_registrations",
+    "columns": [
+      "id",
+      "public_id",
+      "reference_code",
+      "competition_id",
+      "competition_version_id",
+      "congress_edition_id",
+      "edition_setting_id",
+      "institution_id",
+      "institution_name_snapshot",
+      "team_name",
+      "contact_name",
+      "contact_email",
+      "contact_number",
+      "additional_fields",
+      "currency",
+      "amount_due_centavos",
+      "pricing_snapshot",
+      "source",
+      "encoded_by",
+      "internal_reason",
+      "status",
+      "submitted_at",
+      "reviewed_by",
+      "reviewed_at",
+      "review_reason",
+      "approved_at",
+      "created_at",
+      "updated_at"
+    ],
+    "timestamps": true,
+    "key": "id",
+    "relations": {
+      "congressEdition": {
+        "type": "BelongsTo",
+        "table": "congress_editions",
+        "foreign": "congress_edition_id"
+      },
+      "institution": {
+        "type": "BelongsTo",
+        "table": "institutions",
+        "foreign": "institution_id"
+      },
+      "encodedBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "encoded_by"
+      },
+      "reviewedBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "reviewed_by"
+      },
+      "competitionVersion": {
+        "type": "BelongsTo",
+        "table": "competition_versions",
+        "foreign": "competition_version_id"
+      },
+      "editionSetting": {
+        "type": "BelongsTo",
+        "table": "edition_settings",
+        "foreign": "edition_setting_id"
+      },
+      "competition": {
+        "type": "BelongsTo",
+        "table": "competitions",
+        "foreign": "competition_id"
+      },
+      "emailMessages": {
+        "type": "HasMany",
+        "table": "email_messages",
+        "foreign": "competition_registration_id"
+      },
+      "competitionMembers": {
+        "type": "HasMany",
+        "table": "competition_members",
+        "foreign": "competition_registration_id"
+      },
+      "competitionSubmissions": {
+        "type": "HasMany",
+        "table": "competition_submissions",
+        "foreign": "competition_registration_id"
+      },
+      "competitionPaymentClaims": {
+        "type": "HasMany",
+        "table": "competition_payment_claims",
+        "foreign": "competition_registration_id"
+      },
+      "competitionPaymentAllocations": {
+        "type": "HasMany",
+        "table": "competition_payment_allocations",
+        "foreign": "competition_registration_id"
+      },
+      "competitionPolicyAcknowledgments": {
+        "type": "HasMany",
+        "table": "competition_policy_acknowledgments",
+        "foreign": "competition_registration_id"
+      }
+    }
+  },
+  "CompetitionMember": {
+    "table": "competition_members",
+    "columns": [
+      "id",
+      "competition_registration_id",
+      "congress_edition_id",
+      "participant_id",
+      "registration_id",
+      "occupant_version",
+      "full_name_snapshot",
+      "member_role",
+      "position",
+      "added_by",
+      "added_at",
+      "removed_by",
+      "removed_at",
+      "removal_reason",
+      "created_at",
+      "updated_at"
+    ],
+    "timestamps": true,
+    "key": "id",
+    "relations": {
+      "addedBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "added_by"
+      },
+      "removedBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "removed_by"
+      },
+      "competitionRegistration": {
+        "type": "BelongsTo",
+        "table": "competition_registrations",
+        "foreign": "competition_registration_id"
+      },
+      "participant": {
+        "type": "BelongsTo",
+        "table": "participants",
+        "foreign": "participant_id"
+      },
+      "registration": {
+        "type": "BelongsTo",
+        "table": "registrations",
+        "foreign": "registration_id"
+      },
+      "congressEdition": {
+        "type": "BelongsTo",
+        "table": "congress_editions",
+        "foreign": "congress_edition_id"
+      }
+    }
+  },
+  "CompetitionSubmission": {
+    "table": "competition_submissions",
+    "columns": [
+      "id",
+      "public_id",
+      "competition_registration_id",
+      "field_key",
+      "kind",
+      "revision",
+      "disk",
+      "storage_path",
+      "original_name",
+      "mime_type",
+      "size_bytes",
+      "sha256",
+      "external_url",
+      "sharing_confirmed_at",
+      "permissions_confirmed_at",
+      "review_status",
+      "reviewed_by",
+      "reviewed_at",
+      "review_notes",
+      "uploaded_by",
+      "submitted_at",
+      "superseded_at",
+      "created_at",
+      "updated_at"
+    ],
+    "timestamps": true,
+    "key": "id",
+    "relations": {
+      "competitionRegistration": {
+        "type": "BelongsTo",
+        "table": "competition_registrations",
+        "foreign": "competition_registration_id"
+      },
+      "reviewedBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "reviewed_by"
+      },
+      "uploadedBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "uploaded_by"
+      },
+      "competitionPaymentClaims": {
+        "type": "HasMany",
+        "table": "competition_payment_claims",
+        "foreign": "receipt_submission_id"
+      },
+      "competitionPolicyAcknowledgments": {
+        "type": "HasMany",
+        "table": "competition_policy_acknowledgments",
+        "foreign": "evidence_submission_id"
+      }
+    }
+  },
+  "CompetitionPaymentClaim": {
+    "table": "competition_payment_claims",
+    "columns": [
+      "id",
+      "public_id",
+      "competition_registration_id",
+      "edition_payment_method_id",
+      "receipt_submission_id",
+      "submitted_reference",
+      "normalized_reference",
+      "submitted_amount_centavos",
+      "reported_paid_at",
+      "status",
+      "previous_claim_id",
+      "reviewed_by",
+      "reviewed_at",
+      "review_reason",
+      "submitted_at",
+      "created_at",
+      "updated_at"
+    ],
+    "timestamps": true,
+    "key": "id",
+    "relations": {
+      "competitionRegistration": {
+        "type": "BelongsTo",
+        "table": "competition_registrations",
+        "foreign": "competition_registration_id"
+      },
+      "editionPaymentMethod": {
+        "type": "BelongsTo",
+        "table": "edition_payment_methods",
+        "foreign": "edition_payment_method_id"
+      },
+      "reviewedBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "reviewed_by"
+      },
+      "receiptSubmission": {
+        "type": "BelongsTo",
+        "table": "competition_submissions",
+        "foreign": "receipt_submission_id"
+      },
+      "previousClaim": {
+        "type": "BelongsTo",
+        "table": "competition_payment_claims",
+        "foreign": "previous_claim_id"
+      },
+      "competitionPaymentClaims": {
+        "type": "HasMany",
+        "table": "competition_payment_claims",
+        "foreign": "previous_claim_id"
+      },
+      "competitionPaymentAllocations": {
+        "type": "HasMany",
+        "table": "competition_payment_allocations",
+        "foreign": "competition_payment_claim_id"
+      }
+    }
+  },
+  "CompetitionPaymentAllocation": {
+    "table": "competition_payment_allocations",
+    "columns": [
+      "id",
+      "payment_transaction_id",
+      "competition_registration_id",
+      "congress_edition_id",
+      "competition_payment_claim_id",
+      "amount_centavos",
+      "allocated_by",
+      "allocated_at",
+      "reversed_by",
+      "reversed_at",
+      "reversal_reason",
+      "created_at",
+      "updated_at"
+    ],
+    "timestamps": true,
+    "key": "id",
+    "relations": {
+      "congressEdition": {
+        "type": "BelongsTo",
+        "table": "congress_editions",
+        "foreign": "congress_edition_id"
+      },
+      "allocatedBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "allocated_by"
+      },
+      "reversedBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "reversed_by"
+      },
+      "paymentTransaction": {
+        "type": "BelongsTo",
+        "table": "payment_transactions",
+        "foreign": "payment_transaction_id"
+      },
+      "competitionRegistration": {
+        "type": "BelongsTo",
+        "table": "competition_registrations",
+        "foreign": "competition_registration_id"
+      },
+      "competitionPaymentClaim": {
+        "type": "BelongsTo",
+        "table": "competition_payment_claims",
+        "foreign": "competition_payment_claim_id"
+      }
+    }
+  },
+  "CompetitionPolicyAcknowledgment": {
+    "table": "competition_policy_acknowledgments",
+    "columns": [
+      "id",
+      "competition_registration_id",
+      "competition_version_id",
+      "policy_type",
+      "policy_content_hash",
+      "acknowledged_by_name",
+      "signer_capacity",
+      "method",
+      "evidence_submission_id",
+      "recorded_by",
+      "acknowledged_at",
+      "created_at"
+    ],
+    "timestamps": false,
+    "key": "id",
+    "relations": {
+      "recordedBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "recorded_by"
+      },
+      "competitionRegistration": {
+        "type": "BelongsTo",
+        "table": "competition_registrations",
+        "foreign": "competition_registration_id"
+      },
+      "evidenceSubmission": {
+        "type": "BelongsTo",
+        "table": "competition_submissions",
+        "foreign": "evidence_submission_id"
+      },
+      "competitionVersion": {
+        "type": "BelongsTo",
+        "table": "competition_versions",
+        "foreign": "competition_version_id"
+      }
+    }
+  },
+  "QrCredential": {
+    "table": "qr_credentials",
+    "columns": [
+      "id",
+      "public_id",
+      "registration_id",
+      "congress_edition_id",
+      "kind",
+      "participant_id",
+      "occupant_version",
+      "token_hash",
+      "token_ciphertext",
+      "issued_at",
+      "expires_at",
+      "issued_by",
+      "revoked_at",
+      "revoked_by",
+      "revocation_reason"
+    ],
+    "timestamps": false,
+    "key": "id",
+    "relations": {
+      "issuedBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "issued_by"
+      },
+      "revokedBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "revoked_by"
+      },
+      "registration": {
+        "type": "BelongsTo",
+        "table": "registrations",
+        "foreign": "registration_id"
+      },
+      "participant": {
+        "type": "BelongsTo",
+        "table": "participants",
+        "foreign": "participant_id"
+      },
+      "congressEdition": {
+        "type": "BelongsTo",
+        "table": "congress_editions",
+        "foreign": "congress_edition_id"
+      },
+      "emailMessages": {
+        "type": "HasMany",
+        "table": "email_messages",
+        "foreign": "qr_credential_id"
+      },
+      "attendanceRecords": {
+        "type": "HasMany",
+        "table": "attendance_records",
+        "foreign": "qr_credential_id"
+      }
+    }
+  },
+  "ParticipantAccessCredential": {
+    "table": "participant_access_credentials",
+    "columns": [
+      "id",
+      "public_id",
+      "registration_id",
+      "participant_id",
+      "occupant_version",
+      "purpose",
+      "token_hash",
+      "token_ciphertext",
+      "issued_at",
+      "expires_at",
+      "issued_by",
+      "revoked_at",
+      "revoked_by",
+      "revocation_reason"
+    ],
+    "timestamps": false,
+    "key": "id",
+    "relations": {
+      "issuedBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "issued_by"
+      },
+      "revokedBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "revoked_by"
+      },
+      "participant": {
+        "type": "BelongsTo",
+        "table": "participants",
+        "foreign": "participant_id"
+      },
+      "registration": {
+        "type": "BelongsTo",
+        "table": "registrations",
+        "foreign": "registration_id"
+      },
+      "evaluationSubmissions": {
+        "type": "HasMany",
+        "table": "evaluation_submissions",
+        "foreign": "participant_access_credential_id"
+      },
+      "emailMessages": {
+        "type": "HasMany",
+        "table": "email_messages",
+        "foreign": "participant_access_credential_id"
+      }
+    }
+  },
+  "RepresentativeAccessCredential": {
+    "table": "representative_access_credentials",
+    "columns": [
+      "id",
+      "public_id",
+      "registration_id",
+      "purpose",
+      "recipient_email",
+      "token_hash",
+      "token_ciphertext",
+      "issued_at",
+      "expires_at",
+      "issued_by",
+      "revoked_at",
+      "revoked_by",
+      "revocation_reason"
+    ],
+    "timestamps": false,
+    "key": "id",
+    "relations": {
+      "registration": {
+        "type": "BelongsTo",
+        "table": "registrations",
+        "foreign": "registration_id"
+      },
+      "issuedBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "issued_by"
+      },
+      "revokedBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "revoked_by"
+      },
+      "emailMessages": {
+        "type": "HasMany",
+        "table": "email_messages",
+        "foreign": "representative_access_credential_id"
+      }
+    }
+  },
+  "AttendanceScanRequest": {
+    "table": "attendance_scan_requests",
+    "columns": [
+      "id",
+      "request_id",
+      "congress_edition_id",
+      "actor_user_id",
+      "operation",
+      "request_fingerprint",
+      "result",
+      "response_metadata",
+      "created_at",
+      "completed_at"
+    ],
+    "timestamps": false,
+    "key": "id",
+    "relations": {
+      "congressEdition": {
+        "type": "BelongsTo",
+        "table": "congress_editions",
+        "foreign": "congress_edition_id"
+      },
+      "actorUser": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "actor_user_id"
+      },
+      "attendanceRecords": {
+        "type": "HasMany",
+        "table": "attendance_records",
+        "foreign": "scan_request_id"
+      }
+    }
+  },
+  "AttendanceRecord": {
+    "table": "attendance_records",
+    "columns": [
+      "id",
+      "public_id",
+      "congress_edition_id",
+      "registration_id",
+      "participant_id",
+      "occupant_version",
+      "qr_credential_id",
+      "scan_request_id",
+      "source",
+      "recorded_by",
+      "checked_in_at",
+      "recorded_at",
+      "reason",
+      "voided_at",
+      "voided_by",
+      "void_reason"
+    ],
+    "timestamps": false,
+    "key": "id",
+    "relations": {
+      "recordedBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "recorded_by"
+      },
+      "voidedBy": {
+        "type": "BelongsTo",
+        "table": "users",
+        "foreign": "voided_by"
+      },
+      "registration": {
+        "type": "BelongsTo",
+        "table": "registrations",
+        "foreign": "registration_id"
+      },
+      "participant": {
+        "type": "BelongsTo",
+        "table": "participants",
+        "foreign": "participant_id"
+      },
+      "qrCredential": {
+        "type": "BelongsTo",
+        "table": "qr_credentials",
+        "foreign": "qr_credential_id"
+      },
+      "scanRequest": {
+        "type": "BelongsTo",
+        "table": "attendance_scan_requests",
+        "foreign": "scan_request_id"
+      },
+      "congressEdition": {
+        "type": "BelongsTo",
+        "table": "congress_editions",
+        "foreign": "congress_edition_id"
+      },
+      "evaluationSubmissions": {
+        "type": "HasMany",
+        "table": "evaluation_submissions",
+        "foreign": "attendance_record_id"
+      }
+    }
+  }
+}

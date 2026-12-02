@@ -1,0 +1,52 @@
+{
+  "source": "RAFFLE MASTERLIST (8THMRITC).xlsx, Raffle Masterlist column B; DA-NO.183-S.2026-1.pdf, page 1",
+  "institutions": [
+    "AURELIO ARAGO MEMORIAL NATIONAL HIGH SCHOOL",
+    "BACO CATHOLIC SCHOOL, INC.",
+    "COLEGIO DE NAUJAN",
+    "DIVINE WORD COLLEGE OF CALAPAN, INC.",
+    "DIVINE WORD COLLEGE OF CALAPAN, INC. - BASIC EDUCATION",
+    "DIVINE WORD COLLEGE OF SAN JOSE",
+    "DOMINGO YU CHU NATIONAL HIGH SCHOOL",
+    "DOROTEO S. MENDOZA SR. MEMORIAL NATIONAL HIGH SCHOOL",
+    "GOOD SHEPHERD ACADEMY OF VICTORIA INC.",
+    "IMMACULATE HEART OF MARY ACADEMY INC.",
+    "MINDORO STATE UNIVERSITY - BONGABONG CAMPUS",
+    "MINDORO STATE UNIVERSITY - CALAPAN CAMPUS",
+    "MINDORO STATE UNIVERSITY-MAIN CAMPUS",
+    "NAUJAN ACADEMY INC.",
+    "NORTHERN MINDORO ACADEMY INC.",
+    "POLA CATHOLIC SCHOOL, INC.",
+    "POLYTECHNIC UNIVERSITY OF THE PHILIPPINES - BANSUD CAMPUS",
+    "PORFIRIO G. COMIA MEMORIAL NATIONAL HIGH SCHOOL",
+    "SACRED HEART ACADEMY OF GLORIA, MINDORO ORIENTAL INC.",
+    "SOUTHWESTERN INSTITUTE OF BUSINESS AND TECHNOLOGY, INC.",
+    "ST. JOSEPH'S ACADEMY OF BONGABONG, INC."
+  ],
+  "edition": {
+    "edition_number": 8,
+    "year": 2026,
+    "title": "8th MIMAROPA Regional IT Congress",
+    "slug": "8th-mimaropa-regional-it-congress",
+    "theme": "CODE GREEN 2026: Empowering Sustainable Innovation through Information Technology",
+    "host_institution": "Divine Word College of Calapan - School of Information and Technology",
+    "venue": "DWCC Gymnasium",
+    "venue_address": "Calapan City, Oriental Mindoro",
+    "start_date": "2026-11-20",
+    "end_date": "2026-11-20",
+    "timezone": "Asia/Manila",
+    "status": "archived",
+    "is_current": false
+  },
+  "historical_reference_only": {
+    "regular_fee_centavos": 50000,
+    "early_bird_fee_centavos": 45000,
+    "early_bird_valid_until": "2026-10-16",
+    "bulk_promotion_source": "Buy 30 registrations, get 1 free",
+    "competitions": [
+      "Ideathon Regional Pitching Competition 2026",
+      "Regional IT Quiz Bowl 2026",
+      "Mobile Legends Regional Tournament 2026"
+    ]
+  }
+}
