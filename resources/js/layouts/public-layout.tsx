@@ -106,7 +106,7 @@ export default function PublicLayout({ children }: PropsWithChildren) {
                                     <span className="mrit-icon-tile"><UsersRound size={20} aria-hidden="true" /></span>
                                     <span><strong>Bulk Registration</strong><small>Register multiple participants</small></span>
                                 </a>
-                                <a href="/#competition-registration" onClick={closeNavigation}>
+                                <a href="/register/competition" onClick={closeNavigation}>
                                     <span className="mrit-icon-tile"><Trophy size={20} aria-hidden="true" /></span>
                                     <span><strong>Competition Registration</strong><small>Register for an official competition</small></span>
                                 </a>

@@ -22,7 +22,7 @@ class EditionSettingsController extends Controller
         'certificate_delivery_enabled', 'approval_email_enabled',
     ];
     private const UNAVAILABLE = [
-        'public_competition_enabled', 'internal_participant_enabled',
+        'internal_participant_enabled',
         'internal_competition_enabled', 'walk_in_enabled',
         'certificate_delivery_enabled', 'approval_email_enabled',
         'individual_substitution_enabled',
@@ -204,6 +204,9 @@ class EditionSettingsController extends Controller
             }
             if ($draft->public_bulk_enabled && (!$draft->bulk_opens_at || !$draft->bulk_closes_at || $draft->bulk_opens_at >= $draft->bulk_closes_at || $draft->regular_fee_centavos <= 0 || blank($draft->registration_terms) || blank($draft->no_refund_policy) || $draft->minimum_bulk_size>500)) {
                 throw ValidationException::withMessages(['confirmed'=>'Bulk Registration needs valid opening and closing times, a positive fee, terms, a refund policy and a supported group size (maximum 500 rows).']);
+            }
+            if ($draft->public_competition_enabled && (!$draft->competition_opens_at || !$draft->competition_closes_at || $draft->competition_opens_at >= $draft->competition_closes_at || !DB::table('competition_versions')->where('congress_edition_id',$edition)->where('status','published')->where('fee_centavos',0)->exists())) {
+                throw ValidationException::withMessages(['confirmed'=>'Competition Registration requires published no-fee competition mechanics and valid opening and closing times.']);
             }
             if ($draft->attendance_enabled && (!$draft->attendance_opens_at || !$draft->attendance_closes_at || $draft->attendance_opens_at >= $draft->attendance_closes_at)) {
                 throw ValidationException::withMessages(['confirmed'=>'Attendance needs an opening and closing time.']);
