@@ -118,3 +118,19 @@
     .mrit-brand__sub { display: none; }
     .mrit-container { width: calc(100% - 28px); }
 }
+
+/* B1.3: database-driven edition details and published program. */
+.mrit-hero h1.mrit-edition-title { font-size: clamp(34px, 4.5vw, 58px); overflow-wrap: anywhere; }
+.mrit-edition-meta { display: grid; gap: 7px; margin-top: 18px; font-size: 14px; font-weight: 600; color: var(--brand-deep); }
+.mrit-edition-meta span { display: flex; align-items: center; gap: 8px; }
+.mrit-edition-meta svg { flex: none; }
+.mrit-competition-list { margin-bottom: 24px; text-align: left; color: var(--foreground); }
+.mrit-schedule-list { max-width: 900px; display: grid; gap: 14px; margin: auto; }
+.mrit-schedule-item { display: grid; grid-template-columns: minmax(150px, 1fr) 2fr; align-items: start; }
+.mrit-schedule-time { display: grid; gap: 6px; font-size: 13px; color: var(--primary); font-weight: 700; }
+.mrit-registration-info { display: grid; gap: 4px; width: 100%; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); color: var(--foreground); font-size: 13px; }
+.mrit-registration-info small { color: var(--muted-foreground); }
+.mrit-public details { max-width: 100%; }
+.mrit-public summary { cursor: pointer; font-weight: 700; color: var(--primary); }
+.mrit-public .mrit-policy-text { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 12px; }
+@media (max-width: 600px) { .mrit-schedule-item { grid-template-columns: 1fr; } }

@@ -2,8 +2,18 @@ import { Head } from '@inertiajs/react';
 import { ArrowRight, CalendarDays, ClipboardList, GraduationCap, Info, ScanLine, Trophy, UserRound, UsersRound } from 'lucide-react';
 import PublicLayout from '@/layouts/public-layout';
 
-// Interim public content for B1.2. B1.3 will bind the actual published edition,
-// schedule and eligibility data. Do not insert prototype event statistics here.
+type Edition = { number: number; year: number; title: string; theme: string | null; tagline: string | null; description: string | null; host: string | null; venue: string | null; venue_address: string | null; start_date: string | null; end_date: string | null; status: 'published' | 'archived' };
+type RegistrationState = { state: 'archived' | 'closed' | 'not_configured' | 'scheduled' | 'configured_open'; opens_at: string | null; closes_at: string | null };
+type ScheduleItem = { id: number; title: string; description: string | null; speaker_name: string | null; speaker_designation: string | null; venue: string | null; starts_at: string; ends_at: string | null };
+type Competition = { title: string; format: string; mechanics: string | null; venue: string | null };
+type Policy = { audience: string; title: string; version: number; content: string };
+type Props = { edition: Edition | null; registration: Record<'individual' | 'bulk' | 'competition', RegistrationState>; schedule: ScheduleItem[]; competitions: Competition[]; publicPolicies: Policy[] };
+const dateLabel = (value: string) => new Intl.DateTimeFormat('en-PH', { dateStyle: 'long', timeZone: 'Asia/Manila' }).format(new Date(`${value}T12:00:00+08:00`));
+const timeLabel = (value: string) => new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Manila' }).format(new Date(value));
+const registrationLabel = (state: RegistrationState) => ({ archived: 'Past edition · Closed', closed: 'Closed', not_configured: 'Not configured', scheduled: 'Scheduled in settings', configured_open: 'Enabled in settings · Online form unavailable' }[state.state]);
+function RegistrationInfo({ title, state }: { title: string; state: RegistrationState }) {
+    return <div className="mrit-registration-info"><strong>{title}</strong><span>{registrationLabel(state)}</span>{state.opens_at && <small>Opens: {timeLabel(state.opens_at)} PHT</small>}{state.closes_at && <small>Closes: {timeLabel(state.closes_at)} PHT</small>}</div>;
+}
 const steps = [
     { title: 'Choose how to join', description: 'Review the published participant or competition registration requirements.', Icon: UsersRound },
     { title: 'Submit registration', description: 'Provide the required details and payment evidence when registration is enabled.', Icon: ClipboardList },
@@ -11,21 +21,23 @@ const steps = [
     { title: 'Attend and complete evaluation', description: 'Follow the official attendance, evaluation and certificate requirements for the edition.', Icon: GraduationCap },
 ];
 
-export default function Welcome() {
+export default function Welcome({ edition, registration, schedule, competitions, publicPolicies }: Props) {
     return (
         <PublicLayout>
             <Head title="Home" />
             <section id="home" className="mrit-hero">
                 <div className="mrit-container mrit-hero-grid">
                     <div>
-                        <span className="mrit-eyebrow mrit-hero-pill">MIMAROPA Regional IT Congress</span>
-                        <h1>Learn. Compete. <em>Connect.</em></h1>
-                        <p className="mrit-lead">Your central platform for congress information, participant registration, competitions, attendance and evaluation.</p>
+                        <span className="mrit-eyebrow mrit-hero-pill">{edition ? (edition.status === 'archived' ? 'Past congress · Archived' : 'Published congress') : 'MIMAROPA Regional IT Congress'}</span>
+                        <h1 className={edition ? "mrit-edition-title" : undefined}>{edition ? edition.title : <>Learn. Compete. <em>Connect.</em></>}</h1>
+                        <p className="mrit-lead">{edition?.theme || 'Your central platform for congress information, participant registration, competitions, attendance and evaluation.'}</p>
+                        {edition?.tagline && <p className="mrit-lead">{edition.tagline}</p>}
+                        {edition && <div className="mrit-edition-meta"><span><CalendarDays size={18} aria-hidden="true" />{edition.start_date ? dateLabel(edition.start_date) : 'Date not published'}{edition.end_date && edition.end_date !== edition.start_date ? ` – ${dateLabel(edition.end_date)}` : ''}</span>{edition.venue && <span>{edition.venue}</span>}{edition.host && <span>{edition.host}</span>}</div>}
                         <div className="mrit-actions">
                             <a href="#register" className="mrit-button mrit-button--primary">Registration information <ArrowRight size={18} aria-hidden="true" /></a>
                             <a href="#about" className="mrit-button mrit-button--outline">Explore the congress</a>
                         </div>
-                        <p className="mrit-availability"><Info size={17} aria-hidden="true" /> Online registration is not available through this page yet.</p>
+                        <p className="mrit-availability"><Info size={17} aria-hidden="true" /> {edition?.status === 'archived' ? 'This congress has concluded. No upcoming congress is currently published.' : 'Online registration forms are not available yet.'}</p>
                     </div>
                     <div className="mrit-hero-art" aria-hidden="true">
                         <span className="mrit-orbit mrit-orbit--outer" />
@@ -41,7 +53,7 @@ export default function Welcome() {
                     <div className="mrit-section-heading">
                         <span className="mrit-eyebrow">About the congress</span>
                         <h2>A shared space for technology and collaboration</h2>
-                        <p>MRITCONG supports the regional congress experience for students, educators, institutions, participants and authorized organizers.</p>
+                        <p>{edition?.description || 'MRITCONG supports the regional congress experience for students, educators, institutions, participants and authorized organizers.'}</p>{edition?.venue_address && <p>{edition.venue_address}</p>}
                     </div>
                     <div className="mrit-feature-grid">
                         <article className="mrit-public-card"><span className="mrit-icon-tile"><UsersRound size={22} aria-hidden="true" /></span><h3>Participant registration</h3><p>Individual and school delegation pathways, subject to the official edition requirements.</p></article>
@@ -55,15 +67,16 @@ export default function Welcome() {
                     <div className="mrit-section-heading">
                         <span className="mrit-eyebrow">Competitions</span>
                         <h2>Bring a team. Take on a challenge.</h2>
-                        <p>Official competition mechanics, fees, eligibility and deadlines will be displayed when the corresponding public module is available.</p>
+                        <p>{competitions.length ? 'Published competition information for the displayed congress.' : 'No active published competition information is available for the displayed congress.'}</p>
                     </div>
+                    {competitions.length > 0 && <div className="mrit-feature-grid mrit-competition-list">{competitions.map((competition, i) => <article className="mrit-public-card" key={i}><span className="mrit-icon-tile"><Trophy size={22} aria-hidden="true" /></span><h3>{competition.title}</h3><p>{competition.format === 'team' ? 'Team competition' : 'Individual competition'}</p>{competition.venue && <p>{competition.venue}</p>}{competition.mechanics && <details><summary>Published mechanics</summary><p className="mrit-policy-text">{competition.mechanics}</p></details>}</article>)}</div>}
                     <a className="mrit-button mrit-button--lime" href="#competition-registration">Competition registration information <ArrowRight size={18} aria-hidden="true" /></a>
                 </div>
             </section>
             <section id="schedule" className="mrit-section">
                 <div className="mrit-container">
-                    <div className="mrit-section-heading"><span className="mrit-eyebrow">Schedule</span><h2>Congress program</h2><p>Refer to the published edition program once the public schedule is available.</p></div>
-                    <div className="mrit-notice"><span className="mrit-icon-tile"><CalendarDays size={22} aria-hidden="true" /></span><div><strong>Program information</strong><p>This page does not yet display edition-specific dates or activities.</p></div></div>
+                    <div className="mrit-section-heading"><span className="mrit-eyebrow">Schedule</span><h2>Congress program</h2><p>{edition?.status === 'archived' ? 'Historical program · Philippine time (PHT)' : 'Published program · Philippine time (PHT)'}</p></div>
+                    {schedule.length ? <div className="mrit-schedule-list">{schedule.map(item => <article className="mrit-public-card mrit-schedule-item" key={item.id}><div className="mrit-schedule-time"><CalendarDays size={20} aria-hidden="true" /><time dateTime={item.starts_at}>{timeLabel(item.starts_at)}</time>{item.ends_at && <time dateTime={item.ends_at}>to {timeLabel(item.ends_at)}</time>}</div><div><h3>{item.title}</h3>{item.description && <p>{item.description}</p>}{item.speaker_name && <p>{item.speaker_name}{item.speaker_designation ? ` · ${item.speaker_designation}` : ''}</p>}{item.venue && <p>{item.venue}</p>}</div></article>)}</div> : <div className="mrit-notice"><span className="mrit-icon-tile"><CalendarDays size={22} aria-hidden="true" /></span><div><strong>Program information</strong><p>No visible published schedule is available for this congress.</p></div></div>}
                 </div>
             </section>
             <section id="how" className="mrit-section mrit-section--tint">
@@ -76,14 +89,14 @@ export default function Welcome() {
                 <div className="mrit-container">
                     <div className="mrit-section-heading"><span className="mrit-eyebrow">Registration</span><h2>How would you like to register?</h2><p>Choose the pathway that applies to you. Registration submissions are not enabled through this page yet.</p></div>
                     <div className="mrit-path-grid">
-                        <article id="participant-registration" className="mrit-public-card mrit-path--lime" tabIndex={-1}><span className="mrit-icon-tile"><UserRound size={24} aria-hidden="true" /></span><h3>As a Participant</h3><p>For individual participants or authorized school representatives registering a delegation.</p><span className="mrit-unavailable"><Info size={16} aria-hidden="true" /> Online form not available</span></article>
-                        <article id="competition-registration" className="mrit-public-card" tabIndex={-1}><span className="mrit-icon-tile"><UsersRound size={24} aria-hidden="true" /></span><h3>For a Competition</h3><p>For teams meeting the official competition and participant eligibility requirements.</p><span className="mrit-unavailable"><Info size={16} aria-hidden="true" /> Online form not available</span></article>
+                        <article id="participant-registration" className="mrit-public-card mrit-path--lime" tabIndex={-1}><span className="mrit-icon-tile"><UserRound size={24} aria-hidden="true" /></span><h3>As a Participant</h3><p>For individual participants or authorized school representatives registering a delegation.</p><RegistrationInfo title="Individual" state={registration.individual} /><RegistrationInfo title="School delegation" state={registration.bulk} /><span className="mrit-unavailable"><Info size={16} aria-hidden="true" /> Online form not available</span></article>
+                        <article id="competition-registration" className="mrit-public-card" tabIndex={-1}><span className="mrit-icon-tile"><UsersRound size={24} aria-hidden="true" /></span><h3>For a Competition</h3><p>For eligible participants meeting the official competition requirements.</p><RegistrationInfo title="Competition registration" state={registration.competition} /><span className="mrit-unavailable"><Info size={16} aria-hidden="true" /> Online form not available</span></article>
                     </div>
                 </div>
             </section>
             <section className="mrit-section mrit-section--tint">
                 <div className="mrit-container mrit-path-grid">
-                    <article id="privacy" className="mrit-public-card"><h2>Public privacy information</h2><p>The approved participant privacy notice must be available before public registration is enabled. This page does not accept registration submissions.</p></article>
+                    <article id="privacy" className="mrit-public-card"><h2>Public privacy information</h2>{publicPolicies.length ? publicPolicies.map(policy => <details key={policy.audience}><summary>{policy.title} · Version {policy.version} ({policy.audience})</summary><p className="mrit-policy-text">{policy.content}</p></details>) : <p>No published public privacy notice is available for the displayed edition. This page does not accept registration submissions.</p>}</article>
                     <article id="contact" className="mrit-public-card"><h2>Organizer contact</h2><p>Official contact details will be provided through the authorized congress information channels. No unverified contact details are listed here.</p></article>
                 </div>
             </section>

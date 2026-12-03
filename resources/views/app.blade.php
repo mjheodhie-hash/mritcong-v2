@@ -7,8 +7,8 @@
         <meta name="color-scheme" content="light">
         <style>html { color-scheme: light; background-color: #F8FAF6; }</style>
 
-        <link rel="icon" href="/brand/mritc-icon.png" type="image/png">
-        <link rel="apple-touch-icon" href="/brand/mritc-icon.png">
+        <link rel="icon" href="/brand/mritc-icon.png?v=2" type="image/png">
+        <link rel="apple-touch-icon" href="/brand/mritc-icon.png?v=2">
 
         @fonts
 
