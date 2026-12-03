@@ -157,6 +157,21 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         self::assertStringContainsString($r->reference_code,$response->streamedContent());
         $response=$this->get('/manage/reports/csv?status=rejected')->assertOk();
         self::assertStringNotContainsString($r->reference_code,$response->streamedContent());
+        $this->postJson('/manage/certificates/'.$p->id.'/issue',['confirmed'=>true,'reason'=>'TEST ONLY issue'])->assertStatus(409);
+        $this->adminBrowser();
+        $this->post('/manage/certificates/publish',['title'=>'TEST ONLY certificate','artwork'=>UploadedFile::fake()->image('artwork.jpg',1600,900),'expected_version'=>0,'password'=>'Integration-only!42','confirmed'=>true,'reason'=>'TEST ONLY template'])->assertRedirect();
+        DB::table('edition_settings')->where('id',$this->setting)->update(['certificate_generation_enabled'=>true]);
+        $this->postJson('/manage/certificates/'.$p->id.'/issue',['confirmed'=>true,'reason'=>'TEST ONLY issue'])->assertRedirect();
+        $this->postJson('/manage/certificates/'.$p->id.'/issue',['confirmed'=>true,'reason'=>'TEST ONLY repeated'])->assertRedirect();
+        $this->assertDatabaseCount('certificates',1);
+        $cert=DB::table('certificates')->sole();self::assertSame('issued',$cert->status);
+        $pdf=$this->get('/manage/certificates/'.$cert->id.'/download')->assertOk()->getContent();self::assertStringStartsWith('%PDF-1.4',$pdf);self::assertSame($cert->file_sha256,hash('sha256',$pdf));
+        $verification=\Illuminate\Support\Facades\Crypt::decryptString($cert->verification_token_ciphertext);
+        $this->post('/certificate/verify',['code'=>$verification])->assertOk()->assertSee('Valid certificate')->assertDontSee($cert->recipient_name);
+        $this->get('/certificate/download')->assertForbidden();
+        $this->postJson('/manage/certificates/'.$cert->id.'/revoke',['password'=>'Integration-only!42','confirmed'=>true,'reason'=>'TEST ONLY revocation'])->assertRedirect();
+        $this->post('/certificate/verify',['code'=>$verification])->assertOk()->assertSee('Not verified');
+        $this->get('/manage/certificates/'.$cert->id.'/download')->assertNotFound();
     }
 
 }

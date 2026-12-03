@@ -22,6 +22,33 @@ Route::middleware(['auth','verified','can:mritcong.admin'])->prefix('admin/regis
     Route::post('/',[ParticipantPrivacyController::class,'publish'])->middleware('throttle:6,1')->name('registration-privacy.publish');
 });
 
+Route::match(['get','post'],'/certificate/verify',[\App\Http\Controllers\CertificateController::class,'verify'])
+    ->middleware('throttle:20,1,certificate-verify:');
+
+Route::get('/certificate/download',[\App\Http\Controllers\CertificateController::class,'personal'])
+    ->middleware('throttle:20,1,certificate-personal:');
+
+Route::middleware(['auth','verified','can:mritcong.workspace'])
+    ->prefix('manage/certificates')
+    ->group(function(){
+
+    Route::get('/',[\App\Http\Controllers\CertificateController::class,'index']);
+
+    Route::post('/publish',[\App\Http\Controllers\CertificateController::class,'publish'])
+        ->middleware(['can:mritcong.admin','throttle:6,1,certificate-publish:']);
+
+    Route::post('/{participant}/issue',[\App\Http\Controllers\CertificateController::class,'issue'])
+        ->whereNumber('participant')
+        ->middleware('throttle:30,1,certificate-issue:');
+
+    Route::get('/{certificate}/download',[\App\Http\Controllers\CertificateController::class,'download'])
+        ->whereNumber('certificate')
+        ->middleware('throttle:30,1,certificate-download:');
+
+    Route::post('/{certificate}/revoke',[\App\Http\Controllers\CertificateController::class,'revoke'])
+        ->whereNumber('certificate')
+        ->middleware(['can:mritcong.admin','throttle:10,1,certificate-revoke:']);
+});
 Route::get('/evaluation',[\App\Http\Controllers\EvaluationController::class,'show'])->name('evaluation.show');
 Route::post('/evaluation/access',[\App\Http\Controllers\EvaluationController::class,'access'])->middleware('throttle:10,1');
 Route::post('/evaluation/submit',[\App\Http\Controllers\EvaluationController::class,'submit'])->middleware('throttle:10,1');
