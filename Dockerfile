@@ -6,7 +6,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates git unzip libpq-dev libicu-dev libzip-dev libpng-dev \
     libjpeg62-turbo-dev libfreetype6-dev apache2-utils util-linux \
     && docker-php-ext-configure gd --with-freetype --with-jpeg \
-    && docker-php-ext-install -j"$(nproc)" pdo_pgsql intl zip gd pcntl opcache \
+    && docker-php-ext-install -j"$(nproc)" pdo_pgsql intl zip gd pcntl \
     && a2enmod rewrite headers remoteip \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=node_runtime /usr/local/bin/node /usr/local/bin/node
