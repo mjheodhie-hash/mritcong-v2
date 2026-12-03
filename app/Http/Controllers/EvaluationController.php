@@ -1,0 +1,98 @@
+<?php
+namespace App\Http\Controllers;
+
+use App\Services\IndividualAttendance;
+use Carbon\CarbonImmutable;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Inertia\Inertia;
+
+final class EvaluationController extends Controller
+{
+    private function current(bool $lock=false): ?object { return app(IndividualAttendance::class)->current($lock); }
+    private function version(int $edition): ?object { return DB::table('evaluation_versions')->where('congress_edition_id',$edition)->where('status','published')->first(); }
+    private function open(object $edition): bool {
+        $s=DB::table('edition_settings')->where('congress_edition_id',$edition->id)->where('status','published')->first();
+        return $s && $s->evaluation_enabled && $s->evaluation_opens_at && $s->evaluation_closes_at && now()->gte(CarbonImmutable::parse($s->evaluation_opens_at)) && now()->lt(CarbonImmutable::parse($s->evaluation_closes_at));
+    }
+    private function staff(Request $r,?object $e,string $ability): void {
+        abort_unless($e ? $r->user()->can('mritcong.'.$ability,$e->id) : $r->user()->can('mritcong.admin'),403);
+    }
+    private function lockActor(Request $r): void {
+        abort_unless(DB::table('users')->where('id',$r->user()->id)->where('is_active',true)->whereNotNull('email_verified_at')->lockForUpdate()->first(),403);
+    }
+    private function noStore($response) {return $response->header('Cache-Control','private, no-store')->header('Referrer-Policy','no-referrer')->header('X-Robots-Tag','noindex, nofollow');}
+    private function audit(Request $r,int $edition,string $action,string $subject,int $id,string $reason): void {
+        DB::table('audit_logs')->insert(['public_id'=>(string)Str::uuid(),'congress_edition_id'=>$edition,'actor_user_id'=>$r->user()->id,'actor_type'=>'personnel','actor_role'=>$r->user()->account_type,'module'=>'evaluation','action'=>$action,'subject_type'=>$subject,'subject_id'=>(string)$id,'result'=>'success','reason'=>$reason,'occurred_at'=>now()]);
+    }
+    public function index(Request $r) {
+        $e=$this->current();$this->staff($r,$e,'evaluation.view');$v=$e?$this->version($e->id):null;
+        $questions=$v?DB::table('evaluation_questions')->where('evaluation_version_id',$v->id)->orderBy('sort_order')->get(['id','prompt','question_type']):[];
+        $rows=$e?DB::table('attendance_records as a')->join('participants as p','p.id','=','a.participant_id')->join('registrations as r','r.id','=','a.registration_id')
+            ->where('a.congress_edition_id',$e->id)->whereNull('a.voided_at')->where('r.status','approved')->where('p.status','active')->whereColumn('p.occupant_version','a.occupant_version')
+            ->select(['p.id','p.full_name','r.reference_code'])->selectSub(DB::table('evaluation_submissions as s')->whereColumn('s.participant_id','p.id')->whereColumn('s.occupant_version','p.occupant_version')->whereNull('s.voided_at')->select('s.submitted_at')->limit(1),'submitted_at')->orderBy('p.id')->paginate(25):null;
+        return Inertia::render('admin/evaluation',['edition'=>$e?->title,'version'=>$v?->version,'title'=>$v?->title,'instructions'=>$v?->instructions,'questions'=>$questions,'rows'=>$rows,'open'=>$e?$this->open($e):false,'admin'=>$r->user()->can('mritcong.admin'),'csrf'=>csrf_token()]);
+    }
+    public function publish(Request $r) {
+        $v=$r->validate(['title'=>'required|string|max:200','instructions'=>'nullable|string|max:4000','questions'=>'required|array|min:1|max:30','questions.*.prompt'=>'required|string|max:500','questions.*.type'=>'required|in:scale,long_text','expected_version'=>'required|integer|min:0','password'=>'required|current_password','confirmed'=>'accepted','reason'=>'required|string|max:1000']);
+        DB::transaction(function()use($r,$v){
+            $this->lockActor($r);abort_unless($r->user()->can('mritcong.admin'),403);$e=$this->current(true);abort_unless($e,409);
+            $old=$this->version($e->id);abort_unless((int)($old?->version??0)===(int)$v['expected_version'],409,'Questionnaire changed. Reload.');
+            $next=(int)DB::table('evaluation_versions')->where('congress_edition_id',$e->id)->max('version')+1;
+            if($old)DB::table('evaluation_versions')->where('id',$old->id)->update(['status'=>'retired','retired_at'=>now(),'updated_at'=>now()]);
+            $id=DB::table('evaluation_versions')->insertGetId(['congress_edition_id'=>$e->id,'version'=>$next,'title'=>$v['title'],'instructions'=>$v['instructions']??null,'status'=>'published','created_by'=>$r->user()->id,'published_by'=>$r->user()->id,'published_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);
+            foreach($v['questions'] as $i=>$q)DB::table('evaluation_questions')->insert(['evaluation_version_id'=>$id,'question_key'=>'q'.($i+1),'prompt'=>$q['prompt'],'question_type'=>$q['type'],'is_required'=>true,'configuration'=>json_encode($q['type']==='scale'?['min'=>1,'max'=>5]:['max_length'=>2000]),'sort_order'=>$i,'created_at'=>now(),'updated_at'=>now()]);
+            $this->audit($r,$e->id,'evaluation.publish','evaluation_version',$id,$v['reason']);
+        });return back(303);
+    }
+    public function issue(Request $r,int $participant) {
+        $v=$r->validate(['confirmed'=>'accepted','reason'=>'required|string|max:1000']);
+        $token=DB::transaction(function()use($r,$participant,$v){
+            $this->lockActor($r);$e=$this->current(true);abort_unless($e&&($r->user()->can('mritcong.admin')||$r->user()->can('mritcong.evaluation.support',$e->id)),403);
+            abort_unless($this->version($e->id),409,'Publish a questionnaire first.');
+            $p=DB::table('participants')->where('id',$participant)->where('status','active')->lockForUpdate()->first();abort_unless($p,404);
+            $reg=DB::table('registrations')->where('id',$p->registration_id)->where('congress_edition_id',$e->id)->where('status','approved')->first();abort_unless($reg,404);
+            abort_unless(DB::table('attendance_records')->where('participant_id',$p->id)->where('registration_id',$reg->id)->where('occupant_version',$p->occupant_version)->whereNull('voided_at')->exists(),409,'Attendance required.');
+            abort_if(DB::table('evaluation_submissions')->where('participant_id',$p->id)->whereNull('voided_at')->exists(),409,'Evaluation already completed.');
+            DB::table('participant_access_credentials')->where('participant_id',$p->id)->where('purpose','evaluation')->whereNull('revoked_at')->update(['revoked_at'=>now(),'revoked_by'=>$r->user()->id,'revocation_reason'=>'Replaced by authorized staff']);
+            $token=bin2hex(random_bytes(32));$id=DB::table('participant_access_credentials')->insertGetId(['public_id'=>(string)Str::uuid(),'registration_id'=>$reg->id,'participant_id'=>$p->id,'occupant_version'=>$p->occupant_version,'purpose'=>'evaluation','token_hash'=>hash('sha256',$token),'token_ciphertext'=>Crypt::encryptString($token),'issued_at'=>now(),'expires_at'=>now()->addDays(7),'issued_by'=>$r->user()->id]);
+            $this->audit($r,$e->id,'evaluation.access_issued','participant_access_credential',$id,$v['reason']);return $token;
+        });return $this->noStore(response()->json(['code'=>$token]));
+    }
+    private function eligibility(Request $r,object $e): ?array {
+        $id=$r->session()->get('evaluation.access_id');if(!$id)return null;
+        $c=DB::table('participant_access_credentials')->where('id',$id)->where('purpose','evaluation')->whereNull('revoked_at')->where('expires_at','>',now())->first();if(!$c)return null;
+        $reg=DB::table('registrations')->where('id',$c->registration_id)->where('congress_edition_id',$e->id)->where('status','approved')->first();if(!$reg)return null;
+        $p=DB::table('participants')->where('id',$c->participant_id)->where('registration_id',$reg->id)->where('occupant_version',$c->occupant_version)->where('status','active')->first();if(!$p)return null;
+        $a=DB::table('attendance_records')->where('participant_id',$p->id)->where('registration_id',$reg->id)->where('occupant_version',$p->occupant_version)->whereNull('voided_at')->first();if(!$a)return null;
+        return [$c,$p,$a];
+    }
+    public function show(Request $r) {
+        $e=$this->current();$eligible=$e?$this->eligibility($r,$e):null;$v=$e?$this->version($e->id):null;
+        $done=$eligible&&DB::table('evaluation_submissions')->where('participant_id',$eligible[1]->id)->whereNull('voided_at')->exists();
+        $ready=$eligible&&$v&&$this->open($e)&&!$done;
+        return $this->noStore(response()->view('public.evaluation',['edition'=>$e?->title,'version'=>$ready?$v:null,'questions'=>$ready?DB::table('evaluation_questions')->where('evaluation_version_id',$v->id)->orderBy('sort_order')->get():[],'done'=>$done,'authorized'=>(bool)$eligible]));
+    }
+    public function access(Request $r) {
+        $r->session()->forget('evaluation.access_id');$code=$r->input('code');
+        abort_unless(is_string($code)&&preg_match('/\A[a-f0-9]{64}\z/D',$code),422,'Invalid access code.');
+        $c=DB::table('participant_access_credentials')->where('token_hash',hash('sha256',$code))->where('purpose','evaluation')->whereNull('revoked_at')->where('expires_at','>',now())->first();abort_unless($c,403,'Invalid or expired access code.');
+        $r->session()->put('evaluation.access_id',$c->id);$e=$this->current();if(!$e||!$this->eligibility($r,$e)){$r->session()->forget('evaluation.access_id');abort(403,'Evaluation access is unavailable.');}
+        $r->session()->regenerate();return $this->noStore(redirect('/evaluation',303));
+    }
+    public function submit(Request $r) {
+        $data=$r->validate(['version_id'=>'required|integer','answers'=>'required|array|max:30','answers.*'=>'required|string|max:2000']);
+        DB::transaction(function()use($r,$data){
+            $e=$this->current(true);abort_unless($e&&$this->open($e),403,'Evaluation is closed.');$eligible=$this->eligibility($r,$e);abort_unless($eligible,403);[$c,$p,$a]=$eligible;
+            abort_if(DB::table('evaluation_submissions')->where('participant_id',$p->id)->whereNull('voided_at')->exists(),409,'Evaluation already completed.');
+            $v=$this->version($e->id);abort_unless($v&&(int)$v->id===(int)$data['version_id'],409,'Questionnaire changed. Reload.');
+            $questions=DB::table('evaluation_questions')->where('evaluation_version_id',$v->id)->get();$answers=[];
+            abort_unless(count($data['answers'])===$questions->count(),422,'Answer every question.');
+            foreach($questions as $q){$answer=$data['answers'][$q->id]??null;abort_unless(is_string($answer)&&trim($answer)!=='',422,'Answer every question.');if($q->question_type==='scale'){abort_unless(in_array($answer,['1','2','3','4','5'],true),422,'Choose a rating from 1 to 5.');$answer=(int)$answer;}else abort_unless($q->question_type==='long_text',422,'Unsupported question type.');$answers[$q->id]=$answer;}
+            $id=DB::table('evaluation_submissions')->insertGetId(['public_id'=>(string)Str::uuid(),'request_id'=>(string)Str::uuid(),'congress_edition_id'=>$e->id,'registration_id'=>$p->registration_id,'participant_id'=>$p->id,'occupant_version'=>$p->occupant_version,'attendance_record_id'=>$a->id,'evaluation_version_id'=>$v->id,'participant_access_credential_id'=>$c->id,'submitted_at'=>now()]);
+            foreach($answers as $qid=>$answer)DB::table('evaluation_answers')->insert(['evaluation_submission_id'=>$id,'evaluation_version_id'=>$v->id,'evaluation_question_id'=>$qid,'answer'=>json_encode($answer,JSON_THROW_ON_ERROR)]);
+        });return $this->noStore(redirect('/evaluation',303));
+    }
+}

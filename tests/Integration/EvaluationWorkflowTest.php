@@ -1,0 +1,162 @@
+<?php
+
+namespace Tests\Integration;
+
+use App\Models\User;
+use App\Services\IndividualRegistration;
+use App\Services\PersonnelPrivacy;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
+
+final class EvaluationWorkflowTest extends IntegrationTestCase
+{
+    use DatabaseTransactions;
+    private int $admin;
+    private int $edition;
+    private int $setting;
+    private int $institution;
+    private int $method;
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->withoutVite();
+        $this->travelTo(\Carbon\Carbon::parse('2035-01-10 10:00:00','Asia/Manila'));
+        Storage::fake('local');
+        Mail::fake();
+        Queue::fake();
+        $now=now();
+        $this->admin=DB::table('users')->insertGetId(['name'=>'TEST ONLY admin','email'=>'individual-admin@example.invalid',
+            'password'=>Hash::make('Integration-only!42'),'email_verified_at'=>$now,'account_type'=>'super_admin','is_active'=>true,'created_at'=>$now,'updated_at'=>$now]);
+        $this->edition=DB::table('congress_editions')->insertGetId(['edition_number'=>501,'year'=>$now->year,'title'=>'TEST ONLY congress',
+            'slug'=>'test-only-individual','start_date'=>$now->addDay()->toDateString(),'end_date'=>$now->addDays(2)->toDateString(),
+            'capacity'=>1,'status'=>'published','is_current'=>true,'published_at'=>$now,'created_at'=>$now,'updated_at'=>$now]);
+        $this->setting=DB::table('edition_settings')->insertGetId(['congress_edition_id'=>$this->edition,'version'=>1,'status'=>'published',
+            'created_by'=>$this->admin,'published_by'=>$this->admin,'published_at'=>$now,'public_individual_enabled'=>true,
+            'individual_opens_at'=>$now->subHour(),'individual_closes_at'=>$now->addHours(3),'regular_fee_centavos'=>50000,
+            'registration_terms'=>'TEST ONLY terms','no_refund_policy'=>'TEST ONLY refund policy','created_at'=>$now,'updated_at'=>$now]);
+        foreach (['personnel','participant'] as $audience) {
+            $content='TEST ONLY privacy notice for '.$audience;
+            DB::table('privacy_policies')->insert(['audience'=>$audience,'version'=>1,'title'=>'TEST ONLY notice',
+                'content'=>$content,'content_hash'=>hash('sha256',$content),'status'=>'published','created_by'=>$this->admin,
+                'published_by'=>$this->admin,'published_at'=>$now,'created_at'=>$now,'updated_at'=>$now]);
+        }
+        $this->institution=DB::table('institutions')->insertGetId(['name'=>'TEST ONLY institution','is_active'=>true,'created_at'=>$now,'updated_at'=>$now]);
+        DB::table('edition_institutions')->insert(['edition_setting_id'=>$this->setting,'institution_id'=>$this->institution,
+            'is_eligible'=>true,'created_at'=>$now,'updated_at'=>$now]);
+        $this->method=DB::table('edition_payment_methods')->insertGetId(['edition_setting_id'=>$this->setting,'method_type'=>'bank_transfer',
+            'provider_name'=>'TEST ONLY provider','account_name'=>'TEST ONLY account','account_number'=>'0000000000',
+            'instructions'=>'TEST ONLY instructions','is_active'=>true,'created_at'=>$now,'updated_at'=>$now]);
+    }
+
+    private function details(array $extra=[]): array
+    {
+        return array_replace(['full_name'=>'TEST ONLY José Dela Cruz','email'=>'individual-test@example.invalid','contact_number'=>'09170000000',
+            'institution_id'=>$this->institution,'role'=>'student','role_detail'=>'TEST ONLY course','payment_method_id'=>$this->method,
+            'payment_reference'=>'TESTONLY001','payment_amount'=>'500.00'],$extra);
+    }
+
+    private function receipt(): UploadedFile
+    {
+        return UploadedFile::fake()->image('test-only.png',128,128);
+    }
+
+    private function submit(): object
+    {
+        $service=app(IndividualRegistration::class);
+        $config=$service->configuration();
+        self::assertNotNull($config);
+        return $service->submit($this->details(),$service->ticket($config),$this->receipt());
+    }
+
+    private function adminBrowser(?int $actorId=null): void
+    {
+        $user=User::findOrFail($actorId??$this->admin);
+        $privacy=app(PersonnelPrivacy::class);
+        self::assertTrue($privacy->record($user->id,$privacy->ticket($privacy->current())));
+        $guard=$this->app['auth']->guard('web');
+        $guard->forgetUser();
+        $session=$this->app['session']->driver();
+        $session->invalidate();
+        $session->regenerateToken();
+        $this->actingAs($user,'web');
+        $session->put($guard->getName(),$user->id);
+        if ($user->account_type === \App\Enums\AccountType::Committee) {
+            $session->put(\App\Services\PersonnelManagement::SESSION_GENERATION,(int)$user->session_generation);
+        }
+        $session->save();
+        $this->withCookie($session->getName(),$session->getId())->withCredentials();
+    }
+
+    public function test_evaluation_access_submission_and_report_are_scoped(): void
+    {
+        $r=$this->submit();
+        $claim=DB::table('payment_claims')->where('registration_id',$r->id)->sole();
+        $this->adminBrowser();
+        $this->postJson('/manage/registrations/'.$r->id.'/review',['claim_id'=>$claim->id,'decision'=>'approved','reason'=>'TEST ONLY verified',
+            'verified_reference'=>'TESTONLY001','verified_amount'=>'500.00','verified_paid_at'=>now()->setTimezone('Asia/Manila')->subMinute()->format('Y-m-d\TH:i'),'confirmed'=>true])->assertRedirect();
+        $q=DB::table('qr_credentials')->where('registration_id',$r->id)->sole();
+        $token=\Illuminate\Support\Facades\Crypt::decryptString($q->token_ciphertext);
+        self::assertSame(hash('sha256',$token),$q->token_hash);
+        self::assertNotSame($token,$q->token_ciphertext);
+        $data=['token'=>$token,'source'=>'keyboard_scanner','request_id'=>(string)\Illuminate\Support\Str::uuid()];
+        $url='/manage/attendance/scan';
+        $this->postJson($url,$data)->assertForbidden();
+        $committee=DB::table('users')->insertGetId(['name'=>'TEST ONLY committee','email'=>'scan-test@example.invalid','password'=>Hash::make('Integration-only!42'),'email_verified_at'=>now(),'account_type'=>'committee','is_active'=>true,'created_at'=>now(),'updated_at'=>now()]);
+        DB::table('edition_memberships')->insert(['user_id'=>$committee,'congress_edition_id'=>$this->edition,'committee_role'=>'competition_committee','is_active'=>true,'assigned_by'=>$this->admin,'activated_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);
+        $this->adminBrowser($committee);
+        $this->postJson($url,$data)->assertForbidden();
+        DB::table('edition_memberships')->where('user_id',$committee)->update(['is_active'=>false,'deactivated_at'=>now()]);
+        DB::table('edition_memberships')->insert(['user_id'=>$committee,'congress_edition_id'=>$this->edition,'committee_role'=>'registration_committee','is_active'=>true,'assigned_by'=>$this->admin,'activated_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);
+        $this->adminBrowser($committee);
+        $this->postJson($url,$data)->assertOk()->assertJsonPath('result','blocked');
+        $this->travel(1)->days();
+        DB::table('edition_settings')->where('id',$this->setting)->update(['attendance_enabled'=>true,'attendance_opens_at'=>now()->subHour(),'attendance_closes_at'=>now()->addHour()]);
+        $this->adminBrowser($committee);
+        $data['request_id']=(string)\Illuminate\Support\Str::uuid();
+        $first=$this->postJson($url,$data)->assertOk()->assertJsonPath('result','success')->json();
+        $this->postJson($url,$data)->assertOk()->assertJsonPath('result','success')->assertJsonPath('time',$first['time']);
+        $data['request_id']=(string)\Illuminate\Support\Str::uuid();
+        $this->postJson($url,$data)->assertOk()->assertJsonPath('result','already_scanned')->assertJsonPath('time',$first['time']);
+        $this->assertDatabaseCount('attendance_records',1);
+        $data['request_id']=(string)\Illuminate\Support\Str::uuid();$data['token']=str_repeat('a',64);
+        $this->postJson($url,$data)->assertOk()->assertJsonPath('result','invalid');
+        $this->assertDatabaseCount('attendance_records',1);
+
+        $p=DB::table('participants')->where('registration_id',$r->id)->sole();
+        $this->postJson('/manage/evaluation/publish',[])->assertForbidden();
+        $this->adminBrowser();
+        $this->postJson('/manage/evaluation/publish',['title'=>'TEST ONLY evaluation','instructions'=>'TEST ONLY instructions','questions'=>[['prompt'=>'TEST ONLY rating','type'=>'scale']],'expected_version'=>0,'password'=>'Integration-only!42','confirmed'=>true,'reason'=>'TEST ONLY approved'])->assertRedirect();
+        $version=DB::table('evaluation_versions')->where('congress_edition_id',$this->edition)->sole();
+        $question=DB::table('evaluation_questions')->where('evaluation_version_id',$version->id)->sole();
+        $access='/manage/evaluation/'.$p->id.'/access';
+        $code=$this->postJson($access,['confirmed'=>true,'reason'=>'TEST ONLY identity verified'])->assertOk()->json('code');
+        $this->assertDatabaseHas('participant_access_credentials',['participant_id'=>$p->id,'token_hash'=>hash('sha256',$code)]);
+        $newCode=$this->postJson($access,['confirmed'=>true,'reason'=>'TEST ONLY replacement'])->assertOk()->json('code');
+        $this->postJson('/evaluation/access',['code'=>$code])->assertForbidden();
+        $answers=['version_id'=>$version->id,'answers'=>[$question->id=>'5']];
+        $this->postJson('/evaluation/submit',$answers)->assertForbidden();
+        $this->postJson('/evaluation/access',['code'=>$newCode])->assertRedirect('/evaluation');
+        $session=$this->app['session']->driver();
+        $this->withCookie($session->getName(),$session->getId());
+        $this->postJson('/evaluation/submit',$answers)->assertForbidden();
+        DB::table('edition_settings')->where('id',$this->setting)->update(['evaluation_enabled'=>true,'evaluation_opens_at'=>now()->subHour(),'evaluation_closes_at'=>now()->addHour()]);
+        $this->get('/evaluation')->assertOk()->assertSee('TEST ONLY rating');
+        $this->postJson('/evaluation/submit',['version_id'=>$version->id,'answers'=>[$question->id=>'6']])->assertUnprocessable();
+        $this->postJson('/evaluation/submit',$answers)->assertRedirect('/evaluation');
+        $this->assertDatabaseCount('evaluation_submissions',1);
+        $this->assertDatabaseCount('evaluation_answers',1);
+        $this->postJson('/evaluation/submit',$answers)->assertStatus(409);
+        $this->get('/evaluation')->assertOk()->assertSee('Your evaluation has been recorded');
+        $response=$this->get('/manage/reports/csv?status=approved')->assertOk();
+        self::assertStringContainsString($r->reference_code,$response->streamedContent());
+        $response=$this->get('/manage/reports/csv?status=rejected')->assertOk();
+        self::assertStringNotContainsString($r->reference_code,$response->streamedContent());
+    }
+
+}

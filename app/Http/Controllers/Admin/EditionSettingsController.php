@@ -23,7 +23,7 @@ class EditionSettingsController extends Controller
     ];
     private const UNAVAILABLE = [
         'public_bulk_enabled', 'public_competition_enabled', 'internal_participant_enabled',
-        'internal_competition_enabled', 'walk_in_enabled', 'evaluation_enabled',
+        'internal_competition_enabled', 'walk_in_enabled',
         'certificate_generation_enabled', 'certificate_delivery_enabled', 'approval_email_enabled',
         'bulk_promo_enabled', 'early_bird_bulk_promo_stackable', 'individual_substitution_enabled',
         'bulk_substitution_enabled', 'payment_resubmission_enabled', 'allow_other_institutions',
@@ -204,6 +204,9 @@ class EditionSettingsController extends Controller
             }
             if ($draft->attendance_enabled && (!$draft->attendance_opens_at || !$draft->attendance_closes_at || $draft->attendance_opens_at >= $draft->attendance_closes_at)) {
                 throw ValidationException::withMessages(['confirmed'=>'Attendance needs an opening and closing time.']);
+            }
+            if ($draft->evaluation_enabled && (!$draft->evaluation_opens_at || !$draft->evaluation_closes_at || $draft->evaluation_opens_at >= $draft->evaluation_closes_at || !DB::table('evaluation_versions')->where('congress_edition_id',$edition)->where('status','published')->exists())) {
+                throw ValidationException::withMessages(['confirmed'=>'Evaluation needs a published questionnaire and valid opening and closing times.']);
             }
             $previous = $rows->first(fn ($r) => $r->status->value === 'published');
             if ($previous) {
