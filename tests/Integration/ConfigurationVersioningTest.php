@@ -394,4 +394,17 @@ final class ConfigurationVersioningTest extends IntegrationTestCase
         $this->assertDatabaseCount('edition_payment_methods', 0);
         $this->assertDatabaseCount('edition_schedule_items', 0);
     }
+    public function test_supported_individual_and_attendance_settings_can_publish_but_unfinished_modules_cannot(): void
+    {
+        $this->actingAs($this->admin);
+        $id=$this->createDraft();
+        $this->saveSettings($id,['public_individual_enabled'=>true,'regular_fee'=>'500.00','registration_terms'=>'TEST ONLY terms','no_refund_policy'=>'TEST ONLY refund',
+            'individual_opens_at'=>'2035-01-20T09:00','individual_closes_at'=>'2035-01-20T10:00',
+            'attendance_enabled'=>true,'attendance_opens_at'=>'2035-01-20T10:00','attendance_closes_at'=>'2035-01-20T11:00', 'public_bulk_enabled'=>true]);
+        $this->postJson(self::URL.'/'.$id.'/settings/publish',$this->confirm($this->settings($id)))->assertUnprocessable()->assertJsonValidationErrors('confirmed');
+        $this->saveSettings($id,['public_bulk_enabled'=>false]);
+        $this->publishSettings($id);
+        $this->assertDatabaseHas('edition_settings',['congress_edition_id'=>$id,'status'=>'published','public_individual_enabled'=>true,'attendance_enabled'=>true]);
+    }
+
 }

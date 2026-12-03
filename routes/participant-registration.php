@@ -21,3 +21,9 @@ Route::middleware(['auth','verified','can:mritcong.admin'])->prefix('admin/regis
     Route::get('/',[ParticipantPrivacyController::class,'index'])->name('registration-privacy.index');
     Route::post('/',[ParticipantPrivacyController::class,'publish'])->middleware('throttle:6,1')->name('registration-privacy.publish');
 });
+
+Route::middleware(['auth','verified','can:mritcong.workspace'])->group(function(){
+    Route::get('/manage/attendance',[\App\Http\Controllers\AttendanceController::class,'index'])->name('attendance.index');
+    Route::post('/manage/attendance/scan',[\App\Http\Controllers\AttendanceController::class,'scan'])->middleware('throttle:180,1')->name('attendance.scan');
+    Route::get('/manage/registrations/{registration}/ticket',[\App\Http\Controllers\AttendanceController::class,'ticket'])->whereNumber('registration')->middleware('throttle:60,1')->name('registrations.ticket');
+});

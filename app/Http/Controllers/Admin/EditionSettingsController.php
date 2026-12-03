@@ -21,11 +21,12 @@ class EditionSettingsController extends Controller
         'attendance_enabled', 'evaluation_enabled', 'certificate_generation_enabled',
         'certificate_delivery_enabled', 'approval_email_enabled',
     ];
-    private const OPERATIONAL = [
-        'public_individual_enabled', 'public_bulk_enabled', 'public_competition_enabled',
-        'internal_participant_enabled', 'internal_competition_enabled', 'walk_in_enabled',
-        'attendance_enabled', 'evaluation_enabled', 'certificate_generation_enabled',
-        'certificate_delivery_enabled', 'approval_email_enabled',
+    private const UNAVAILABLE = [
+        'public_bulk_enabled', 'public_competition_enabled', 'internal_participant_enabled',
+        'internal_competition_enabled', 'walk_in_enabled', 'evaluation_enabled',
+        'certificate_generation_enabled', 'certificate_delivery_enabled', 'approval_email_enabled',
+        'bulk_promo_enabled', 'early_bird_bulk_promo_stackable', 'individual_substitution_enabled',
+        'bulk_substitution_enabled', 'payment_resubmission_enabled', 'allow_other_institutions',
     ];
     private const PERIODS = ['individual', 'bulk', 'competition', 'early_bird', 'attendance', 'evaluation'];
     private const POLICIES = ['registration_terms', 'no_refund_policy', 'substitution_policy'];
@@ -195,8 +196,14 @@ class EditionSettingsController extends Controller
             [, $rows] = $this->locked($request, $edition);
             $draft = $rows->first(fn ($r) => $r->status->value === 'draft');
             abort_unless($draft, 409, 'Save a draft first.');
-            foreach (self::OPERATIONAL as $key) {
-                if ($draft->$key) throw ValidationException::withMessages(['confirmed' => 'Operational workflows are not yet installed. Close all registration, attendance, evaluation, certificate and approval email switches before publishing.']);
+            foreach (self::UNAVAILABLE as $key) {
+                if ($draft->$key) throw ValidationException::withMessages(['confirmed' => 'Turn off features that are not yet available before publishing.']);
+            }
+            if ($draft->public_individual_enabled && (!$draft->individual_opens_at || !$draft->individual_closes_at || $draft->individual_opens_at >= $draft->individual_closes_at || $draft->regular_fee_centavos <= 0 || blank($draft->registration_terms) || blank($draft->no_refund_policy))) {
+                throw ValidationException::withMessages(['confirmed'=>'Individual Registration needs an opening and closing time, a positive fee, registration terms and a refund policy.']);
+            }
+            if ($draft->attendance_enabled && (!$draft->attendance_opens_at || !$draft->attendance_closes_at || $draft->attendance_opens_at >= $draft->attendance_closes_at)) {
+                throw ValidationException::withMessages(['confirmed'=>'Attendance needs an opening and closing time.']);
             }
             $previous = $rows->first(fn ($r) => $r->status->value === 'published');
             if ($previous) {

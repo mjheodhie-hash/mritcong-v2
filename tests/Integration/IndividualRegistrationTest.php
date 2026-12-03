@@ -26,6 +26,7 @@ final class IndividualRegistrationTest extends IntegrationTestCase
     {
         parent::setUp();
         $this->withoutVite();
+        $this->travelTo(\Carbon\Carbon::parse('2035-01-10 10:00:00','Asia/Manila'));
         Storage::fake('local');
         Mail::fake();
         Queue::fake();
@@ -73,17 +74,26 @@ final class IndividualRegistrationTest extends IntegrationTestCase
         return $service->submit($this->details(),$service->ticket($config),$this->receipt());
     }
 
-    private function adminBrowser(): void
+    private function adminBrowser(?int $actorId=null): void
     {
-        $user=User::findOrFail($this->admin);
+        $user=User::findOrFail($actorId??$this->admin);
         $privacy=app(PersonnelPrivacy::class);
         self::assertTrue($privacy->record($user->id,$privacy->ticket($privacy->current())));
         $guard=$this->app['auth']->guard('web');
+        $guard->forgetUser();
         $session=$this->app['session']->driver();
         $session->invalidate();
         $session->regenerateToken();
         $this->actingAs($user,'web');
         $session->put($guard->getName(),$user->id);
+
+        if ($user->account_type === \App\Enums\AccountType::Committee) {
+            $session->put(
+                \App\Services\PersonnelManagement::SESSION_GENERATION,
+                (int) $user->session_generation
+            );
+        }
+
         $session->save();
         $this->withCookie($session->getName(),$session->getId())->withCredentials();
     }
@@ -149,5 +159,43 @@ final class IndividualRegistrationTest extends IntegrationTestCase
         $this->assertDatabaseHas('payment_allocations',['registration_id'=>$r->id,'amount_centavos'=>50000]);
         $this->postJson($url,$data)->assertUnprocessable();
         self::assertSame(1,DB::table('payment_transactions')->count());
+        $this->assertDatabaseHas('qr_credentials',['registration_id'=>$r->id,'kind'=>'individual']);
+        $this->get('/manage/registrations/'.$r->id.'/ticket')->assertOk()->assertSee('<svg',false);
     }
+    public function test_individual_ticket_and_scan_are_scoped_idempotent_and_preserve_first_time(): void
+    {
+        $r=$this->submit();
+        $claim=DB::table('payment_claims')->where('registration_id',$r->id)->sole();
+        $this->adminBrowser();
+        $this->postJson('/manage/registrations/'.$r->id.'/review',['claim_id'=>$claim->id,'decision'=>'approved','reason'=>'TEST ONLY verified',
+            'verified_reference'=>'TESTONLY001','verified_amount'=>'500.00','verified_paid_at'=>now()->setTimezone('Asia/Manila')->subMinute()->format('Y-m-d\TH:i'),'confirmed'=>true])->assertRedirect();
+        $q=DB::table('qr_credentials')->where('registration_id',$r->id)->sole();
+        $token=\Illuminate\Support\Facades\Crypt::decryptString($q->token_ciphertext);
+        self::assertSame(hash('sha256',$token),$q->token_hash);
+        self::assertNotSame($token,$q->token_ciphertext);
+        $data=['token'=>$token,'source'=>'keyboard_scanner','request_id'=>(string)\Illuminate\Support\Str::uuid()];
+        $url='/manage/attendance/scan';
+        $this->postJson($url,$data)->assertForbidden();
+        $committee=DB::table('users')->insertGetId(['name'=>'TEST ONLY committee','email'=>'scan-test@example.invalid','password'=>Hash::make('Integration-only!42'),'email_verified_at'=>now(),'account_type'=>'committee','is_active'=>true,'created_at'=>now(),'updated_at'=>now()]);
+        DB::table('edition_memberships')->insert(['user_id'=>$committee,'congress_edition_id'=>$this->edition,'committee_role'=>'competition_committee','is_active'=>true,'assigned_by'=>$this->admin,'activated_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);
+        $this->adminBrowser($committee);
+        $this->postJson($url,$data)->assertForbidden();
+        DB::table('edition_memberships')->where('user_id',$committee)->update(['is_active'=>false,'deactivated_at'=>now()]);
+        DB::table('edition_memberships')->insert(['user_id'=>$committee,'congress_edition_id'=>$this->edition,'committee_role'=>'registration_committee','is_active'=>true,'assigned_by'=>$this->admin,'activated_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);
+        $this->adminBrowser($committee);
+        $this->postJson($url,$data)->assertOk()->assertJsonPath('result','blocked');
+        $this->travel(1)->days();
+        DB::table('edition_settings')->where('id',$this->setting)->update(['attendance_enabled'=>true,'attendance_opens_at'=>now()->subHour(),'attendance_closes_at'=>now()->addHour()]);
+        $this->adminBrowser($committee);
+        $data['request_id']=(string)\Illuminate\Support\Str::uuid();
+        $first=$this->postJson($url,$data)->assertOk()->assertJsonPath('result','success')->json();
+        $this->postJson($url,$data)->assertOk()->assertJsonPath('result','success')->assertJsonPath('time',$first['time']);
+        $data['request_id']=(string)\Illuminate\Support\Str::uuid();
+        $this->postJson($url,$data)->assertOk()->assertJsonPath('result','already_scanned')->assertJsonPath('time',$first['time']);
+        $this->assertDatabaseCount('attendance_records',1);
+        $data['request_id']=(string)\Illuminate\Support\Str::uuid();$data['token']=str_repeat('a',64);
+        $this->postJson($url,$data)->assertOk()->assertJsonPath('result','invalid');
+        $this->assertDatabaseCount('attendance_records',1);
+    }
+
 }

@@ -39,7 +39,7 @@ class RegistrationReviewController extends Controller
             }))
             ->orderByDesc('r.id')->paginate(25,['r.id','r.reference_code','r.contact_name','r.contact_email','r.contact_number',
                 'r.institution_name_snapshot','r.status','r.amount_due_centavos','r.review_reason','c.submitted_reference','c.submitted_amount_centavos',
-                'c.id as claim_id','c.receipt_file_id','m.provider_name','m.account_name','m.account_number'])->withQueryString() : null;
+                'c.id as claim_id','c.receipt_file_id','m.provider_name','m.account_name','m.account_number',DB::raw("EXISTS (SELECT 1 FROM qr_credentials q WHERE q.registration_id = r.id AND q.revoked_at IS NULL AND (q.expires_at IS NULL OR q.expires_at > CURRENT_TIMESTAMP)) AS has_ticket")])->withQueryString() : null;
         $canReview=$e && ($request->user()->can('mritcong.registration.manage',$e->id)||$request->user()->can('mritcong.finance.reconcile',$e->id));
         return Inertia::render('admin/registration-review',[
             'edition'=>$e?->title,'rows'=>$rows,'search'=>$search,'status'=>$status,'canReview'=>(bool)$canReview,
@@ -79,7 +79,7 @@ class RegistrationReviewController extends Controller
             $setting=DB::table('edition_settings')->where('id',$r->edition_setting_id)->first();
             $now=now(); $decision=$v['decision'];
             if ($decision==='approved') {
-                // The next delivery implements the required automatic QR/email outbox.
+                // The automatic approval email outbox is not yet implemented.
                 // Do not silently approve with a promised email that cannot be sent.
                 $current=DB::table('edition_settings')->where('congress_edition_id',$e->id)->where('status','published')->first();
                 if (!$current || $current->approval_email_enabled || $setting->approval_email_enabled)
@@ -108,6 +108,7 @@ class RegistrationReviewController extends Controller
                 'reviewed_by'=>$actor->id,'reviewed_at'=>$now,'review_reason'=>$v['reason'],'updated_at'=>$now]);
             DB::table('registrations')->where('id',$r->id)->update(['status'=>$decision,'reviewed_by'=>$actor->id,'reviewed_at'=>$now,
                 'review_reason'=>$v['reason'],'approved_at'=>$decision==='approved'?$now:null,'updated_at'=>$now]);
+            if ($decision==='approved') app(\App\Services\IndividualAttendance::class)->issue($r,(int)$actor->id);
             DB::table('audit_logs')->insert(['public_id'=>(string)Str::uuid(),'congress_edition_id'=>$e->id,'actor_user_id'=>$actor->id,
                 'actor_type'=>'personnel','actor_role'=>$actor->account_type,'module'=>'registration','action'=>'registration.'.$decision,
                 'subject_type'=>'registration','subject_id'=>(string)$r->id,'result'=>'success','reason'=>$v['reason'],
