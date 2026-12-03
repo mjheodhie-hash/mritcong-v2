@@ -155,8 +155,8 @@ final class PersonnelSecurityTest extends IntegrationTestCase
 
     private function login(bool $twoFactor = false): void
     {
-        $this->browser(null, true);
-        $this->postJson('/login', ['email' => $this->committee->email, 'password' => self::PASSWORD, 'remember' => true])
+        $this->browser();
+        $this->postJson('/login', ['email' => $this->committee->email, 'password' => self::PASSWORD, 'remember' => true, 'acknowledge' => true, 'policy_id' => $this->policy, 'policy_hash' => $this->policyHash])
             ->assertOk()->assertJsonPath('two_factor', $twoFactor);
         $session = $this->app['session']->driver();
         $this->withCookie($session->getName(), $session->getId())->withCredentials();
@@ -261,7 +261,7 @@ final class PersonnelSecurityTest extends IntegrationTestCase
         self::assertFalse(Gate::forUser($this->committee)->allows('mritcong.workspace'));
         $this->action('assign')->assertUnprocessable()->assertJsonValidationErrors('personnel');
         $this->browser(null, true);
-        $this->postJson('/login', ['email' => $this->committee->email, 'password' => self::PASSWORD])->assertUnprocessable()->assertJsonValidationErrors('email');
+        $this->postJson('/login', ['email' => $this->committee->email, 'password' => self::PASSWORD, 'acknowledge' => true, 'policy_id' => $this->policy, 'policy_hash' => $this->policyHash])->assertUnprocessable()->assertJsonValidationErrors('email');
         $this->assertGuest('web');
         $this->browser($this->admin);
         $this->change('restore');

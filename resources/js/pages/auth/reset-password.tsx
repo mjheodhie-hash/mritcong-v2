@@ -1,4 +1,5 @@
 import { Form, Head } from '@inertiajs/react';
+import { useState } from 'react';
 import InputError from '@/components/input-error';
 import PasswordInput from '@/components/password-input';
 import { Button } from '@/components/ui/button';
@@ -14,6 +15,15 @@ type Props = {
 };
 
 export default function ResetPassword({ token, email, passwordRules }: Props) {
+    const [password, setPassword] = useState('');
+    const [confirmation, setConfirmation] = useState('');
+    const requirements = [
+        ['8–128 characters', Array.from(password).length >= 8 && Array.from(password).length <= 128],
+        ['Uppercase and lowercase letters', /\p{Lu}/u.test(password) && /\p{Ll}/u.test(password)],
+        ['A number', /\p{N}/u.test(password)],
+        ['A special character', /[\p{P}\p{S}\p{Z}]/u.test(password)],
+        ['Matching passwords', password.length > 0 && password === confirmation],
+    ] as const;
     return (
         <>
             <Head title="Reset password" />
@@ -22,6 +32,7 @@ export default function ResetPassword({ token, email, passwordRules }: Props) {
                 {...update.form()}
                 transform={(data) => ({ ...data, token, email })}
                 resetOnSuccess={['password', 'password_confirmation']}
+                onSuccess={() => { setPassword(''); setConfirmation(''); }}
             >
                 {({ processing, errors }) => (
                     <div className="grid gap-6">
@@ -47,6 +58,10 @@ export default function ResetPassword({ token, email, passwordRules }: Props) {
                             <PasswordInput
                                 id="password"
                                 name="password"
+                                required
+                                value={password}
+                                onChange={(event) => setPassword(event.target.value)}
+                                aria-describedby="reset-password-requirements"
                                 autoComplete="new-password"
                                 className="mt-1 block w-full"
                                 autoFocus
@@ -63,6 +78,9 @@ export default function ResetPassword({ token, email, passwordRules }: Props) {
                             <PasswordInput
                                 id="password_confirmation"
                                 name="password_confirmation"
+                                required
+                                value={confirmation}
+                                onChange={(event) => setConfirmation(event.target.value)}
                                 autoComplete="new-password"
                                 className="mt-1 block w-full"
                                 placeholder="Confirm password"
@@ -72,6 +90,13 @@ export default function ResetPassword({ token, email, passwordRules }: Props) {
                                 message={errors.password_confirmation}
                                 className="mt-2"
                             />
+                        </div>
+
+                        <div id="reset-password-requirements" className="mrit-auth-requirements">
+                            <p>Password requirements (12+ characters recommended)</p>
+                            <ul aria-live="polite">
+                                {requirements.map(([label, met]) => <li key={label} data-met={met}>{met ? '✓' : '○'} {label}</li>)}
+                            </ul>
                         </div>
 
                         <Button

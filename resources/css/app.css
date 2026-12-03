@@ -6,6 +6,8 @@
 
 @import './mritcong-public.css';
 
+@import './mritcong-auth.css';
+
 @source '../views';
 @source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
 

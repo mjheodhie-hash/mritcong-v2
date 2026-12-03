@@ -1,0 +1,70 @@
+/* Shared authentication presentation; security is enforced by existing server routes. */
+.mrit-auth { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); min-height:100svh; background:var(--card); }
+.mrit-auth-brand { position:relative; isolation:isolate; overflow:hidden; display:flex; flex-direction:column; justify-content:space-between; align-items:flex-start; gap:3rem; padding:clamp(2rem,5vw,5rem); color:white; background:radial-gradient(ellipse at 85% 35%,rgb(164 209 64 / .22),transparent 58%),linear-gradient(155deg,var(--brand-deep),#14570b); }
+.mrit-auth-brand > a:focus-visible { outline-color:var(--brand-lime); }
+.mrit-auth-story { position:relative; z-index:1; margin-block:auto; }
+.mrit-auth-pill { display:inline-flex; align-items:center; gap:.5rem; border:1px solid rgb(255 255 255 / .24); background:rgb(255 255 255 / .09); border-radius:999px; padding:.6rem .9rem; font-size:.75rem; font-weight:700; text-transform:uppercase; letter-spacing:.09em; }
+.mrit-auth-pill::before { content:''; width:.5rem; height:.5rem; background:var(--brand-lime); border-radius:50%; }
+.mrit-auth-display { font-family:var(--mritcong-font-heading); font-size:clamp(2.25rem,4.05vw,4rem); font-weight:800; letter-spacing:-.045em; line-height:1.09; margin-top:1.75rem; }
+.mrit-auth-display em { color:var(--brand-tint); font-style:normal; }
+.mrit-auth-lead { color:#e5f1dc; max-width:29rem; margin-top:1.4rem; line-height:1.75; font-size:1rem; }
+.mrit-auth-glyph { position:absolute; z-index:-1; width: min(26rem,65%); height:auto; right:-3rem; bottom:5rem; color:var(--brand-lime); opacity:.12; }
+.mrit-auth-brand-end { display:flex; align-items:center; gap:.6rem; border-top:1px solid rgb(255 255 255 / .22); width:100%; padding-top:1.4rem; color:#e5f1dc; font-size:.85rem; }
+.mrit-auth-brand-end svg { flex:none; width:1.2rem; height:1.2rem; }
+.mrit-auth-panel { min-width:0; display:flex; flex-direction:column; align-items:center; padding:2rem clamp(1.5rem,4vw,4rem); gap:2.25rem; }
+.mrit-auth-back { display:inline-flex; align-self:flex-start; align-items:center; gap:.5rem; color:var(--muted-foreground); font-size:.875rem; font-weight:600; }
+.mrit-auth-back:hover { color:var(--primary); text-decoration:underline; }
+.mrit-auth-form-wrap { width:min(100%,27rem); margin-block:auto; }
+.mrit-auth-mobile-brand { display:none; }
+.mrit-auth-icon { width:3.5rem; height:3.5rem; display:grid; place-items:center; color:var(--brand-deep); background:var(--brand-tint); border-radius:1rem; margin-bottom:1.25rem; }
+.mrit-auth-eyebrow { text-transform:uppercase; color:var(--primary); font-weight:700; letter-spacing:.1em; font-size:.75rem; }
+.mrit-auth-form-wrap h1 { color:var(--brand-deep); font-size:clamp(1.75rem,3vw,2.35rem); line-height:1.17; font-weight:800; margin:.45rem 0; letter-spacing:-.035em; overflow-wrap:anywhere; }
+.mrit-auth-description { color:var(--muted-foreground); line-height:1.55; margin-bottom:1.8rem; }
+.mrit-auth-form-wrap [data-slot=input] { min-height:3rem; background:var(--card); font-size:1rem; }
+.mrit-auth-form-wrap [data-slot=button] { min-height:2.8rem; font-size:.9rem; }
+.mrit-auth-form-wrap label { line-height:1.4; }
+.mrit-auth-input-icon { position:relative; }
+.mrit-auth-input-icon > svg { position:absolute; left:.8rem; top:50%; transform:translateY(-50%); color:var(--muted-foreground); pointer-events:none; }
+.mrit-auth-input-icon input { padding-left:2.5rem; }
+.mrit-auth-security { display:flex; align-items:center; justify-content:center; gap:.4rem; color:var(--muted-foreground); font-size:.8rem; margin-top:1.4rem; text-align:center; }
+.mrit-auth-security svg { flex:none; color:var(--primary); }
+.mrit-auth-help { font-size:.8rem; color:var(--muted-foreground); text-align:center; }
+.mrit-auth-requirements { background:var(--muted); color:var(--muted-foreground); border:1px solid var(--border); border-radius:var(--radius); padding:.85rem; font-size:.85rem; line-height:1.65; }
+.mrit-auth-requirements p { font-weight:600; }
+.mrit-auth-requirements li[data-met=true] { color:var(--success-foreground); }
+/* Native forms for privacy and invitation activation share these same tokens. */
+.mrit-personnel-document { min-height:100svh; padding:clamp(1rem,4vw,3rem); background:radial-gradient(ellipse at top right,var(--brand-tint),transparent 60%),var(--brand-ice); color:var(--foreground); line-height:1.65; }
+.mrit-personnel-card { max-width:52rem; margin:0 auto; padding:clamp(1.25rem,4vw,2.75rem); background:var(--card); border:1px solid var(--border); border-radius:1.25rem; box-shadow:0 12px 45px rgb(3 41 2 / .08); overflow-wrap:anywhere; }
+.mrit-personnel-card h1 { font-size:clamp(1.65rem,4vw,2.25rem); font-weight:800; color:var(--brand-deep); line-height:1.2; margin:1.5rem 0 1rem; letter-spacing:-.03em; }
+.mrit-personnel-card h2 { font-size:1.2rem; font-weight:700; margin:1.25rem 0 .4rem; }
+.mrit-personnel-card p { margin-block:.65rem; }
+.mrit-personnel-card .notice { white-space:pre-wrap; overflow-wrap:anywhere; border:1px solid var(--border); border-radius:var(--radius); background:var(--background); padding:1rem; max-height:55svh; overflow:auto; margin:1rem 0; }
+.mrit-personnel-card label { display:block; font-weight:600; margin:1rem 0 .4rem; }
+.mrit-personnel-card label:has(input[type=checkbox]) { display:flex; align-items:flex-start; gap:.7rem; }
+.mrit-personnel-card input[type=checkbox] { appearance:auto; accent-color:var(--primary); width:1.25rem; height:1.25rem; flex:none; margin-top:.2rem; }
+.mrit-personnel-card input[type=password], .mrit-personnel-card input[type=text] { width:100%; border:1px solid var(--input); border-radius:var(--radius); padding:.75rem; background:var(--card); font:inherit; }
+.mrit-personnel-card button { min-height:2.75rem; padding:.6rem 1.3rem; border-radius:var(--radius); background:var(--primary); color:var(--primary-foreground); font-weight:700; cursor:pointer; }
+.mrit-personnel-card button:disabled { opacity:.55; cursor:not-allowed; }
+.mrit-personnel-card a:not(.mrit-brand) { color:var(--primary); text-decoration:underline; text-underline-offset:3px; }
+.mrit-personnel-card .error { color:var(--destructive); font-weight:600; }
+.mrit-personnel-card .actions { display:flex; align-items:center; gap:1rem; flex-wrap:wrap; margin-top:1.25rem; }
+.mrit-personnel-signout { margin-top:1.25rem; }
+@media(max-width:900px) { .mrit-auth { grid-template-columns:minmax(0,1fr); } .mrit-auth-brand { display:none; } .mrit-auth-mobile-brand { display:block; margin-bottom:1.5rem; } .mrit-auth-panel { min-height:100svh; padding:1.5rem; } }
+@media(max-width:380px) { .mrit-auth-panel { padding:1rem; } .mrit-personnel-document { padding:.75rem; } }
+
+/* Inline login agreement: the dialog does not submit or reset the login form. */
+.mrit-login-agreement { display:flex; align-items:flex-start; gap:.65rem; font-size:.875rem; line-height:1.6; }
+.mrit-login-agreement input { appearance:auto; accent-color:var(--primary); flex:none; width:1.15rem; height:1.15rem; margin-top:.2rem; cursor:pointer; }
+.mrit-login-agreement label { cursor:pointer; }
+.mrit-login-policy-link { display:inline; color:var(--primary); font-weight:600; text-decoration:underline; text-underline-offset:3px; cursor:pointer; }
+.mrit-login-policy-link:focus-visible,.mrit-login-policy-close:focus-visible,.mrit-login-agreement input:focus-visible,.mrit-login-policy-content:focus-visible { outline:2px solid var(--ring); outline-offset:3px; }
+.mrit-login-policy-unavailable { color:var(--destructive); font-size:.875rem; }
+.mrit-login-policy-dialog { position:fixed; inset:0; margin:auto; width:min(46rem,calc(100% - 2rem)); max-height:90vh; max-height:90dvh; background:var(--card); color:var(--foreground); border:1px solid var(--border); border-radius:1rem; padding:0; box-shadow:0 16px 64px rgb(3 41 2 / .22); overflow:hidden; }
+.mrit-login-policy-dialog[open] { display:flex; flex-direction:column; }
+.mrit-login-policy-dialog::backdrop { background:rgb(3 41 2 / .5); }
+.mrit-login-policy-dialog header { display:flex; align-items:flex-start; justify-content:space-between; gap:1rem; padding:1.25rem; border-bottom:1px solid var(--border); }
+.mrit-login-policy-dialog h2 { font-weight:700; font-size:1.25rem; color:var(--brand-deep); overflow-wrap:anywhere; }
+.mrit-login-policy-dialog header p { color:var(--muted-foreground); font-size:.8rem; }
+.mrit-login-policy-close { flex:none; cursor:pointer; padding:.35rem; border-radius:.4rem; }
+.mrit-login-policy-content { min-height:0; overflow:auto; overscroll-behavior:contain; padding:1.25rem; white-space:pre-wrap; overflow-wrap:anywhere; font-size:.9rem; line-height:1.7; }
+.mrit-login-policy-dialog footer { display:flex; justify-content:flex-end; padding:1rem 1.25rem; border-top:1px solid var(--border); }

@@ -1,44 +1,35 @@
-import { Link, usePage } from '@inertiajs/react';
-import AppLogoIcon from '@/components/app-logo-icon';
+import { Link } from '@inertiajs/react';
+import { ArrowLeft, CodeXml, ShieldCheck } from 'lucide-react';
+import MritcongBrand from '@/components/mritcong-brand';
 import { home } from '@/routes';
 import type { AuthLayoutProps } from '@/types';
 
-export default function AuthSplitLayout({
-    children,
-    title,
-    description,
-}: AuthLayoutProps) {
-    const { name } = usePage().props;
-
+export default function AuthSplitLayout({ children, title, description }: AuthLayoutProps) {
     return (
-        <div className="relative grid h-dvh flex-col items-center justify-center px-8 sm:px-0 lg:max-w-none lg:grid-cols-2 lg:px-0">
-            <div className="relative hidden h-full flex-col bg-muted p-10 text-white lg:flex dark:border-r">
-                <div className="absolute inset-0 bg-zinc-900" />
-                <Link
-                    href={home()}
-                    className="relative z-20 flex items-center text-lg font-medium"
-                >
-                    <AppLogoIcon className="mr-2 size-8 fill-current text-white" />
-                    {name}
-                </Link>
-            </div>
-            <div className="w-full lg:p-8">
-                <div className="mx-auto flex w-full flex-col justify-center space-y-6 sm:w-[350px]">
-                    <Link
-                        href={home()}
-                        className="relative z-20 flex items-center justify-center lg:hidden"
-                    >
-                        <AppLogoIcon className="h-10 fill-current text-black sm:h-12" />
-                    </Link>
-                    <div className="flex flex-col items-start gap-2 text-left sm:items-center sm:text-center">
-                        <h1 className="text-xl font-medium">{title}</h1>
-                        <p className="text-sm text-balance text-muted-foreground">
-                            {description}
-                        </p>
-                    </div>
-                    {children}
+        <div className="mrit-auth">
+            <aside className="mrit-auth-brand">
+                <Link href={home()} aria-label="MRITCONG home"><MritcongBrand inverse /></Link>
+                <div className="mrit-auth-story">
+                    <span className="mrit-auth-pill">Personnel workspace</span>
+                    <p className="mrit-auth-display">One platform.<br />Every committee.<br /><em>One seamless event.</em></p>
+                    <p className="mrit-auth-lead">Securely manage registrations, competitions, attendance and certificates in one unified workspace.</p>
                 </div>
-            </div>
+                <CodeXml className="mrit-auth-glyph" aria-hidden="true" />
+                <div className="mrit-auth-brand-end"><ShieldCheck aria-hidden="true" /> Role-based access · Authorized personnel only</div>
+            </aside>
+            <main className="mrit-auth-panel">
+                <Link href={home()} className="mrit-auth-back"><ArrowLeft size={17} aria-hidden="true" /> Back to home</Link>
+                <div className="mrit-auth-form-wrap">
+                    <div className="mrit-auth-mobile-brand"><Link href={home()} aria-label="MRITCONG home"><MritcongBrand /></Link></div>
+                    <div className="mrit-auth-icon"><ShieldCheck size={27} aria-hidden="true" /></div>
+                    <p className="mrit-auth-eyebrow">Personnel access</p>
+                    <h1>{title}</h1>
+                    <p className="mrit-auth-description">{description}</p>
+                    {children}
+                    <p className="mrit-auth-security"><ShieldCheck size={15} aria-hidden="true" /> Authorized personnel only</p>
+                </div>
+                <p className="mrit-auth-help">Having trouble signing in? Contact your system administrator.</p>
+            </main>
         </div>
     );
 }
