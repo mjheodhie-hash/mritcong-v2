@@ -102,7 +102,7 @@ export default function PublicLayout({ children }: PropsWithChildren) {
                                     <span className="mrit-icon-tile"><UserRound size={20} aria-hidden="true" /></span>
                                     <span><strong>Individual Registration</strong><small>Register yourself for the congress</small></span>
                                 </a>
-                                <a href="/#bulk-registration" onClick={closeNavigation}>
+                                <a href="/register/bulk" onClick={closeNavigation}>
                                     <span className="mrit-icon-tile"><UsersRound size={20} aria-hidden="true" /></span>
                                     <span><strong>Bulk Registration</strong><small>Register multiple participants</small></span>
                                 </a>

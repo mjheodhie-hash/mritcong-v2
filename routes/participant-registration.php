@@ -59,6 +59,21 @@ Route::middleware(['auth','verified','can:mritcong.workspace'])->group(function(
     Route::get('/manage/reports',[\App\Http\Controllers\CongressReportController::class,'index'])->name('reports.index');
     Route::get('/manage/reports/csv',[\App\Http\Controllers\CongressReportController::class,'csv'])->name('reports.csv');
     Route::get('/manage/attendance',[\App\Http\Controllers\AttendanceController::class,'index'])->name('attendance.index');
+    Route::post('/manage/attendance/group-roster',[\App\Http\Controllers\AttendanceController::class,'groupRoster'])->middleware('throttle:60,1,group-roster:');
     Route::post('/manage/attendance/scan',[\App\Http\Controllers\AttendanceController::class,'scan'])->middleware('throttle:180,1')->name('attendance.scan');
     Route::get('/manage/registrations/{registration}/ticket',[\App\Http\Controllers\AttendanceController::class,'ticket'])->whereNumber('registration')->middleware('throttle:60,1')->name('registrations.ticket');
+});
+
+Route::prefix('register/bulk')->group(function(){
+    Route::get('/',[\App\Http\Controllers\BulkRegistrationController::class,'show']);
+    Route::post('/acknowledge',[\App\Http\Controllers\BulkRegistrationController::class,'acknowledge'])->middleware('throttle:10,1,bulk-agree:');
+    Route::post('/preview',[\App\Http\Controllers\BulkRegistrationController::class,'preview'])->middleware('throttle:20,1,bulk-preview:');
+    Route::post('/',[\App\Http\Controllers\BulkRegistrationController::class,'store'])->middleware('throttle:10,1,bulk-submit:');
+    Route::post('/restart',[\App\Http\Controllers\BulkRegistrationController::class,'restart'])->middleware('throttle:10,1,bulk-restart:');
+    Route::get('/template/{type}',[\App\Http\Controllers\BulkRegistrationController::class,'template'])->middleware('throttle:30,1,bulk-template:');
+    Route::get('/payment-qr/{method}',[\App\Http\Controllers\BulkRegistrationController::class,'qr'])->whereNumber('method')->middleware('throttle:30,1,bulk-qr:');
+});
+Route::middleware(['auth','verified','can:mritcong.workspace'])->prefix('manage/registrations')->group(function(){
+    Route::get('/{registration}/roster',[RegistrationReviewController::class,'roster'])->whereNumber('registration')->middleware('throttle:30,1,bulk-roster:');
+    Route::get('/{registration}/roster-file',[RegistrationReviewController::class,'rosterFile'])->whereNumber('registration')->middleware('throttle:30,1,bulk-roster-file:');
 });

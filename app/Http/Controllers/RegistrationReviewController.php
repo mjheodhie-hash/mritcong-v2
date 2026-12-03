@@ -30,7 +30,7 @@ class RegistrationReviewController extends Controller
         abort_unless(mb_strlen($search)<=100 && in_array($status,['all','pending','on_hold','approved','rejected','cancelled'],true),422);
         $rows=$e ? DB::table('registrations as r')->join('payment_claims as c','c.registration_id','=','r.id')
             ->leftJoin('edition_payment_methods as m','m.id','=','c.edition_payment_method_id')
-            ->where('r.congress_edition_id',$e->id)->where('r.kind','individual')
+            ->where('r.congress_edition_id',$e->id)
             ->whereNotIn('c.status',['superseded'])
             ->when($status!=='all',fn($q)=>$q->where('r.status',$status))
             ->when($search!=='',fn($q)=>$q->where(function($q)use($search){
@@ -38,12 +38,27 @@ class RegistrationReviewController extends Controller
                   ->orWhere('r.contact_email','ilike','%'.$search.'%');
             }))
             ->orderByDesc('r.id')->paginate(25,['r.id','r.reference_code','r.contact_name','r.contact_email','r.contact_number',
-                'r.institution_name_snapshot','r.status','r.amount_due_centavos','r.review_reason','c.submitted_reference','c.submitted_amount_centavos',
+                'r.kind','r.participant_count','r.paid_slots','r.free_slots','r.declared_faculty_count','r.institution_name_snapshot','r.status','r.amount_due_centavos','r.review_reason','c.submitted_reference','c.submitted_amount_centavos',
                 'c.id as claim_id','c.receipt_file_id','m.provider_name','m.account_name','m.account_number',DB::raw("EXISTS (SELECT 1 FROM qr_credentials q WHERE q.registration_id = r.id AND q.revoked_at IS NULL AND (q.expires_at IS NULL OR q.expires_at > CURRENT_TIMESTAMP)) AS has_ticket")])->withQueryString() : null;
         $canReview=$e && ($request->user()->can('mritcong.registration.manage',$e->id)||$request->user()->can('mritcong.finance.reconcile',$e->id));
         return Inertia::render('admin/registration-review',[
             'edition'=>$e?->title,'rows'=>$rows,'search'=>$search,'status'=>$status,'canReview'=>(bool)$canReview,
         ]);
+    }
+
+    public function roster(Request $request,int $registration)
+    {
+        $e=$this->edition($request);abort_unless($e,404);
+        $r=DB::table('registrations')->where('id',$registration)->where('congress_edition_id',$e->id)->where('kind','bulk')->first();abort_unless($r,404);
+        return response()->json(DB::table('participants')->where('registration_id',$r->id)->orderBy('slot_number')->get(['id','full_name','email','contact_number','role','fee_class','status']))->header('Cache-Control','private, no-store');
+    }
+
+    public function rosterFile(Request $request,int $registration)
+    {
+        $e=$this->edition($request);abort_unless($e,404);
+        $f=DB::table('registration_files as f')->join('registrations as r','r.id','=','f.registration_id')->where('r.congress_edition_id',$e->id)->where('r.id',$registration)->where('f.kind','roster')->first(['f.storage_path','f.disk','f.sha256']);
+        abort_unless($f&&$f->disk==='local'&&preg_match('/\Aregistration-rosters\/[a-f0-9-]{36}\.csv\z/D',$f->storage_path)&&Storage::disk('local')->exists($f->storage_path),404);
+        return Storage::disk('local')->download($f->storage_path,'original-roster.csv',['Content-Type'=>'application/octet-stream','Cache-Control'=>'private, no-store','X-Content-Type-Options'=>'nosniff']);
     }
 
     public function receipt(Request $request, int $registration, int $file)
@@ -71,7 +86,7 @@ class RegistrationReviewController extends Controller
             abort_unless($actor,403);
             $e=$this->edition($request,true); abort_unless($e,404);
             abort_unless($request->user()->can('mritcong.registration.manage',$e->id)||$request->user()->can('mritcong.finance.reconcile',$e->id),403);
-            $r=DB::table('registrations')->where('id',$registration)->where('congress_edition_id',$e->id)->where('kind','individual')->lockForUpdate()->first();
+            $r=DB::table('registrations')->where('id',$registration)->where('congress_edition_id',$e->id)->lockForUpdate()->first();
             abort_unless($r,404);
             $c=DB::table('payment_claims')->where('id',$v['claim_id'])->where('registration_id',$r->id)->lockForUpdate()->first();
             if (!$c || !in_array($c->status,['pending','on_hold'],true)||!in_array($r->status,['pending','on_hold'],true))
@@ -79,6 +94,18 @@ class RegistrationReviewController extends Controller
             $setting=DB::table('edition_settings')->where('id',$r->edition_setting_id)->first();
             $now=now(); $decision=$v['decision'];
             if ($decision==='approved') {
+                if ($r->kind==='bulk') {
+                    $f=DB::table('registration_files')->where('registration_id',$r->id)->where('kind','roster')->sole();
+                    if($f->disk!=='local'||!preg_match('/\Aregistration-rosters\/[a-f0-9-]{36}\.csv\z/D',$f->storage_path)||!Storage::disk('local')->exists($f->storage_path))throw ValidationException::withMessages(['decision'=>'Original roster is missing.']);
+                    $bytes=Storage::disk('local')->get($f->storage_path);
+                    if(!hash_equals($f->sha256,hash('sha256',$bytes)))throw ValidationException::withMessages(['decision'=>'Original roster failed integrity verification.']);
+                    $setting=\App\Models\EditionSetting::findOrFail($r->edition_setting_id);
+                    $members=\App\Services\BulkRoster::parseBytes($bytes,['s'=>$setting]);
+                    $saved=DB::table('participants')->where('registration_id',$r->id)->orderBy('slot_number')->get();
+                    if(count($members)!==(int)$r->participant_count||$saved->count()!==count($members))throw ValidationException::withMessages(['decision'=>'Roster count changed.']);
+                    foreach($members as $i=>$member)if($saved[$i]->full_name!==$member['full_name']||$saved[$i]->role!==$member['role']||$saved[$i]->email!==($member['email']?mb_strtolower($member['email']):null)||$saved[$i]->contact_number!==$member['contact_number'])throw ValidationException::withMessages(['decision'=>'Roster no longer matches the original evidence.']);
+                }
+
                 // The automatic approval email outbox is not yet implemented.
                 // Do not silently approve with a promised email that cannot be sent.
                 $current=DB::table('edition_settings')->where('congress_edition_id',$e->id)->where('status','published')->first();

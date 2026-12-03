@@ -16,22 +16,28 @@ final class IndividualRegistration
     public const TICKET = 'mritcong.individual.agreement';
     public const DONE = 'mritcong.individual.completed';
 
-    public function configuration(bool $lock = false): ?array
+    public function configuration(bool $lock = false, string $kind = 'individual'): ?array
     {
         $q = DB::table('congress_editions')->where('status','published')->where('is_current',true);
         $edition = ($lock ? $q->lockForUpdate() : $q)->first();
         $now = CarbonImmutable::now('Asia/Manila');
         if (!$edition || !$edition->end_date || $edition->end_date < $now->toDateString()) return null;
         $s = EditionSetting::forEdition($edition->id)->published()->first();
-        if (!$s || !$s->public_individual_enabled || !$s->individual_opens_at || !$s->individual_closes_at
-            || $now->lt($s->individual_opens_at) || $now->gte($s->individual_closes_at)
+        if (!$s || !$s->{'public_'.$kind.'_enabled'} || !$s->{$kind.'_opens_at'} || !$s->{$kind.'_closes_at'}
+            || $now->lt($s->{$kind.'_opens_at'}) || $now->gte($s->{$kind.'_closes_at'})
             || blank($s->registration_terms) || blank($s->no_refund_policy)) return null;
         // Unsupported custom requirements must not be silently bypassed.
-        if (!empty($s->participant_fields)) return null;
+        if (!empty($s->participant_fields) || ($kind==='bulk' && !empty($s->bulk_registration_options))) return null;
         $privacy = DB::table('privacy_policies')->where('audience','participant')->where('status','published')
             ->where('congress_edition_id',$edition->id)->first()
             ?? DB::table('privacy_policies')->where('audience','participant')->where('status','published')->whereNull('congress_edition_id')->first();
         if (!$privacy || blank($privacy->content) || !hash_equals($privacy->content_hash,hash('sha256',$privacy->content))) return null;
+        $representative = null;
+        if ($kind==='bulk') {
+            $representative = DB::table('privacy_policies')->where('audience','representative')->where('status','published')->where('congress_edition_id',$edition->id)->first()
+                ?? DB::table('privacy_policies')->where('audience','representative')->where('status','published')->whereNull('congress_edition_id')->first();
+            if (!$representative || blank($representative->content) || !hash_equals($representative->content_hash,hash('sha256',$representative->content))) return null;
+        }
         $early = $s->early_bird_enabled && $s->early_bird_ends_at && $now->lt($s->early_bird_ends_at)
             && (!$s->early_bird_starts_at || $now->gte($s->early_bird_starts_at));
         $fee = $early ? $s->early_bird_fee_centavos : $s->regular_fee_centavos;
@@ -46,8 +52,8 @@ final class IndividualRegistration
             ->orderBy('name')->get(['id','name','abbreviation']);
         if ($methods->isEmpty() || $institutions->isEmpty()) return null;
         $revision = hash('sha256',json_encode([$edition->id,$s->id,$privacy->id,$privacy->content_hash,
-            hash('sha256',$s->registration_terms),hash('sha256',$s->no_refund_policy),$fee],JSON_THROW_ON_ERROR));
-        return compact('edition','s','privacy','fee','early','methods','institutions','revision');
+            hash('sha256',$s->registration_terms),hash('sha256',$s->no_refund_policy),$fee,$early,$kind,$representative?->id,$representative?->content_hash],JSON_THROW_ON_ERROR));
+        return compact('edition','s','privacy','fee','early','methods','institutions','revision','kind','representative');
     }
 
     public function ticket(array $c): array
@@ -84,13 +90,14 @@ final class IndividualRegistration
         throw ValidationException::withMessages([$field=>$message]);
     }
 
-    public function submit(array $data, array $ticket, UploadedFile $receipt): object
+    public function submit(array $data, array $ticket, UploadedFile $receipt, ?UploadedFile $roster = null): object
     {
-        $path = null;
+        $path = null; $rosterPath = null;
         try {
-            return DB::transaction(function () use ($data,$ticket,$receipt,&$path) {
+            return DB::transaction(function () use ($data,$ticket,$receipt,$roster,&$path,&$rosterPath) {
                 // Serializes submissions and configuration changes for the current edition.
-                $c = $this->configuration(true);
+                $kind=$roster?'bulk':'individual';
+                $c = $this->configuration(true,$kind);
                 if (!$c || !$this->validTicket($ticket,$c)) $this->fail('Registration or the agreement changed. Please start again.');
                 $e = $c['edition']; $s = $c['s']; $fee = $c['fee'];
                 $existing = DB::table('registrations')->where('public_id',$ticket['key'])->first();
@@ -100,13 +107,23 @@ final class IndividualRegistration
                 if (!$institution || !$method) $this->fail('Select an available school and payment method.');
                 $reserved = (int)DB::table('registrations')->where('congress_edition_id',$e->id)
                     ->whereIn('status',['pending','on_hold','approved'])->sum('participant_count');
-                if ($reserved >= (int)$e->capacity) $this->fail('All available places have been reserved.');
+                $members=$roster ? BulkRoster::parse($roster,$c) : [['full_name'=>$data['full_name'],'email'=>$data['email'],'contact_number'=>$data['contact_number'],'role'=>$data['role'],'role_detail'=>$data['role_detail']]];
+                if ($roster && (!isset($data['roster_hash'],$ticket['roster_hash']) || !hash_equals($ticket['roster_hash'],$data['roster_hash']) || !hash_equals(hash_file('sha256',$roster->getRealPath()),$data['roster_hash']))) $this->fail('Preview the current roster before submitting.','roster');
+                $count=count($members);
+                $quote=BulkRoster::quote($c,$count); $fee=$quote['fee']; $free=$quote['free']; $due=$quote['due'];
+                if ($reserved+$count > (int)$e->capacity) $this->fail('All available places have been reserved.');
                 $name = self::normalize($data['full_name']);
                 $email = mb_strtolower(trim($data['email']));
-                if (DB::table('registrations as r')->join('participants as p','p.registration_id','=','r.id')
+                if (!$roster && DB::table('registrations as r')->join('participants as p','p.registration_id','=','r.id')
                     ->where('r.congress_edition_id',$e->id)->whereIn('r.status',['pending','on_hold','approved'])
-                    ->where('p.status','active')->where('p.normalized_name',$name)->whereRaw('lower(p.email) = ?',[$email])->exists())
+                    ->where('p.status','active')->where('p.normalized_name',$name)->where(fn($q)=>$q->whereRaw('lower(p.email) = ?',[$email])->orWhere(fn($q)=>$q->whereNull('p.email')->where('r.institution_id',$institution->id)))->exists())
                     $this->fail('A registration with this name and email already exists. Contact the organizer for help.');
+                if ($roster) foreach ($members as $member) {
+                    $duplicate=DB::table('registrations as r')->join('participants as p','p.registration_id','=','r.id')->where('r.congress_edition_id',$e->id)->whereIn('r.status',['pending','on_hold','approved'])->where('p.status','active')->where('p.normalized_name',self::normalize($member['full_name']));
+                    if ($member['email']) $duplicate->where(fn($q)=>$q->whereRaw('lower(p.email) = ?',[mb_strtolower($member['email'])])->orWhere(fn($q)=>$q->whereNull('p.email')->where('r.institution_id',$institution->id)));
+                    else $duplicate->where('r.institution_id',$institution->id);
+                    if ($duplicate->exists()) $this->fail('Possible duplicate attendee: '.$member['full_name'].'. Contact the organizer.','roster');
+                }
                 $ref = self::reference($data['payment_reference']);
                 if ($ref === '') $this->fail('Enter a payment reference.','payment_reference');
                 // Retain original evidence; allow only a validated image or PDF, never executable files.
@@ -131,25 +148,35 @@ final class IndividualRegistration
                     $ext=$info[2]===IMAGETYPE_PNG?'png':'jpg';
                 }
                 $amount=self::centavos($data['payment_amount']);
-                if ($amount < $fee) $this->fail('The reported amount is less than the registration fee.','payment_amount');
+                if ($amount < $due) $this->fail('The reported amount is less than the registration fee.','payment_amount');
                 $now=now();
-                DB::table('registration_counters')->insertOrIgnore(['kind'=>'individual','last_number'=>0,'created_at'=>$now,'updated_at'=>$now]);
-                $counter=DB::table('registration_counters')->where('kind','individual')->lockForUpdate()->first();
+                DB::table('registration_counters')->insertOrIgnore(['kind'=>$kind,'last_number'=>0,'created_at'=>$now,'updated_at'=>$now]);
+                $counter=DB::table('registration_counters')->where('kind',$kind)->lockForUpdate()->first();
                 $number=(int)$counter->last_number+1;
-                DB::table('registration_counters')->where('kind','individual')->update(['last_number'=>$number,'updated_at'=>$now]);
-                $code='ATT-IND-'.str_pad((string)$number,6,'0',STR_PAD_LEFT);
+                DB::table('registration_counters')->where('kind',$kind)->update(['last_number'=>$number,'updated_at'=>$now]);
+                $code=($roster?'ATT-BLK-':'ATT-IND-').str_pad((string)$number,6,'0',STR_PAD_LEFT);
                 $id=DB::table('registrations')->insertGetId([
                     'public_id'=>$ticket['key'],'reference_code'=>$code,'congress_edition_id'=>$e->id,'edition_setting_id'=>$s->id,
-                    'institution_id'=>$institution->id,'institution_name_snapshot'=>$institution->name,'kind'=>'individual','source'=>'public','status'=>'pending',
+                    'institution_id'=>$institution->id,'institution_name_snapshot'=>$institution->name,'kind'=>$kind,'source'=>'public','status'=>'pending',
                     'contact_name'=>$data['full_name'],'contact_email'=>$email,'contact_number'=>$data['contact_number'],
-                    'participant_count'=>1,'paid_slots'=>1,'free_slots'=>0,'faculty_count_mode'=>'member_roles','declared_faculty_count'=>$data['role']==='faculty'?1:0,
-                    'unit_fee_centavos'=>$fee,'gross_centavos'=>$fee,'discount_centavos'=>0,'amount_due_centavos'=>$fee,
-                    'pricing_snapshot'=>json_encode(['setting_id'=>$s->id,'version'=>$s->version,'early_bird'=>$c['early'],'fee_centavos'=>$fee],JSON_THROW_ON_ERROR),
+                    'representative_is_authorized'=>(bool)$roster,'additional_fields'=>$roster?json_encode(['participant_notice_id'=>$c['privacy']->id,'participant_notice_hash'=>$c['privacy']->content_hash,'representative_confirmed_notice_distribution'=>true],JSON_THROW_ON_ERROR):null,'participant_count'=>$count,'paid_slots'=>$count-$free,'free_slots'=>$free,
+                    'faculty_count_mode'=>$roster?(isset($data['faculty_count'])?'count_only':(in_array('unknown',array_column($members,'role'),true)?'unknown':'member_roles')):'member_roles',
+                    'declared_faculty_count'=>$roster?BulkRoster::faculty($members,$data['faculty_count']??null):($data['role']==='faculty'?1:0),
+                    'unit_fee_centavos'=>$fee,'gross_centavos'=>$count*$fee,'discount_centavos'=>$free*$fee,'amount_due_centavos'=>$due,
+                    'pricing_snapshot'=>json_encode(['setting_id'=>$s->id,'version'=>$s->version,'early_bird'=>$quote['early'],'fee_centavos'=>$fee,'free_slots'=>$free,'promotion_basis'=>$s->promo_basis],JSON_THROW_ON_ERROR),
                     'submitted_at'=>$now,'created_at'=>$now,'updated_at'=>$now,
                 ]);
-                DB::table('participants')->insert(['public_id'=>(string)Str::uuid(),'participant_code'=>$code.'-01','registration_id'=>$id,'slot_number'=>1,
-                    'full_name'=>$data['full_name'],'normalized_name'=>$name,'email'=>$email,'contact_number'=>$data['contact_number'],
-                    'role'=>$data['role'],'role_detail'=>$data['role_detail'],'fee_class'=>'paid','slot_fee_centavos'=>$fee,'created_at'=>$now,'updated_at'=>$now]);
+                foreach ($members as $i=>$member) {
+                    $slot=$i+1;$isFree=$slot>$count-$free;
+                    DB::table('participants')->insert(['public_id'=>(string)Str::uuid(),'participant_code'=>$code.'-'.str_pad((string)$slot,2,'0',STR_PAD_LEFT),'registration_id'=>$id,'slot_number'=>$slot,
+                        'full_name'=>$member['full_name'],'normalized_name'=>self::normalize($member['full_name']),'email'=>$member['email']?mb_strtolower($member['email']):null,'contact_number'=>$member['contact_number'],
+                        'role'=>$member['role'],'role_detail'=>$member['role_detail']??null,'fee_class'=>$isFree?'free':'paid','slot_fee_centavos'=>$isFree?0:$fee,'created_at'=>$now,'updated_at'=>$now]);
+                }
+                if ($roster) {
+                    $rosterBytes=file_get_contents($roster->getRealPath());$rosterPath='registration-rosters/'.Str::uuid().'.csv';
+                    if (!Storage::disk('local')->put($rosterPath,$rosterBytes)) $this->fail('Roster storage failed.','roster');
+                    DB::table('registration_files')->insert(['public_id'=>(string)Str::uuid(),'registration_id'=>$id,'kind'=>'roster','disk'=>'local','storage_path'=>$rosterPath,'original_name'=>Str::limit(basename($roster->getClientOriginalName()),200,''),'mime_type'=>'text/csv','size_bytes'=>strlen($rosterBytes),'sha256'=>hash('sha256',$rosterBytes),'uploaded_at'=>$now]);
+                }
                 $path='registration-receipts/'.Str::uuid().'.'.$ext;
                 if (!Storage::disk('local')->put($path,$bytes)) $this->fail('Receipt storage failed. Please try again.','receipt');
                 $file=DB::table('registration_files')->insertGetId(['public_id'=>(string)Str::uuid(),'registration_id'=>$id,'kind'=>'receipt',
@@ -158,13 +185,13 @@ final class IndividualRegistration
                 DB::table('payment_claims')->insert(['public_id'=>(string)Str::uuid(),'registration_id'=>$id,'edition_payment_method_id'=>$method->id,
                     'receipt_file_id'=>$file,'submitted_reference'=>$data['payment_reference'],'normalized_reference'=>$ref,
                     'submitted_amount_centavos'=>$amount,'status'=>'pending','submitted_at'=>$now,'created_at'=>$now,'updated_at'=>$now]);
-                DB::table('privacy_acknowledgments')->insert(['public_id'=>(string)Str::uuid(),'privacy_policy_id'=>$c['privacy']->id,
-                    'subject_reference'=>$ticket['key'],'congress_edition_id'=>$e->id,'context'=>'individual_registration','method'=>'online',
-                    'policy_content_hash'=>$c['privacy']->content_hash,'acknowledged_at'=>$now->setTimestamp($ticket['at']),'created_at'=>$now]);
+                DB::table('privacy_acknowledgments')->insert(['public_id'=>(string)Str::uuid(),'privacy_policy_id'=>($roster?$c['representative']:$c['privacy'])->id,
+                    'subject_reference'=>$ticket['key'],'congress_edition_id'=>$e->id,'context'=>$kind.'_registration','method'=>'online',
+                    'policy_content_hash'=>($roster?$c['representative']:$c['privacy'])->content_hash,'acknowledged_at'=>$now->setTimestamp($ticket['at']),'created_at'=>$now]);
                 foreach (['registration_terms'=>$s->registration_terms,'no_refund'=>$s->no_refund_policy] as $kind=>$content) {
                     DB::table('registration_policy_acknowledgments')->insert(['registration_id'=>$id,'edition_setting_id'=>$s->id,
                         'policy_type'=>$kind,'policy_content_hash'=>hash('sha256',$content),'acknowledged_by_name'=>$data['full_name'],
-                        'signer_capacity'=>'participant','method'=>'online','acknowledged_at'=>$now->setTimestamp($ticket['at']),'created_at'=>$now]);
+                        'signer_capacity'=>$roster?'authorized_representative':'participant','method'=>'online','acknowledged_at'=>$now->setTimestamp($ticket['at']),'created_at'=>$now]);
                 }
                 DB::table('audit_logs')->insert(['public_id'=>(string)Str::uuid(),'congress_edition_id'=>$e->id,'actor_type'=>'public',
                     'module'=>'registration','action'=>'registration.submitted','subject_type'=>'registration','subject_id'=>(string)$id,'result'=>'success','occurred_at'=>$now]);
@@ -172,6 +199,7 @@ final class IndividualRegistration
             });
         } catch (Throwable $ex) {
             if ($path) Storage::disk('local')->delete($path);
+            if ($rosterPath) Storage::disk('local')->delete($rosterPath);
             throw $ex;
         }
     }

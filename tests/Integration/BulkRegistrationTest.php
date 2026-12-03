@@ -1,0 +1,137 @@
+<?php
+
+namespace Tests\Integration;
+
+use App\Models\User;
+use App\Services\IndividualRegistration;
+use App\Services\PersonnelPrivacy;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
+
+final class BulkRegistrationTest extends IntegrationTestCase
+{
+    use DatabaseTransactions;
+    private int $admin;
+    private int $edition;
+    private int $setting;
+    private int $institution;
+    private int $method;
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->withoutVite();
+        $this->travelTo(\Carbon\Carbon::parse('2035-01-10 10:00:00','Asia/Manila'));
+        Storage::fake('local');
+        Mail::fake();
+        Queue::fake();
+        $now=now();
+        $this->admin=DB::table('users')->insertGetId(['name'=>'TEST ONLY admin','email'=>'individual-admin@example.invalid',
+            'password'=>Hash::make('Integration-only!42'),'email_verified_at'=>$now,'account_type'=>'super_admin','is_active'=>true,'created_at'=>$now,'updated_at'=>$now]);
+        $this->edition=DB::table('congress_editions')->insertGetId(['edition_number'=>501,'year'=>$now->year,'title'=>'TEST ONLY congress',
+            'slug'=>'test-only-individual','start_date'=>$now->addDay()->toDateString(),'end_date'=>$now->addDays(2)->toDateString(),
+            'capacity'=>1,'status'=>'published','is_current'=>true,'published_at'=>$now,'created_at'=>$now,'updated_at'=>$now]);
+        $this->setting=DB::table('edition_settings')->insertGetId(['congress_edition_id'=>$this->edition,'version'=>1,'status'=>'published',
+            'created_by'=>$this->admin,'published_by'=>$this->admin,'published_at'=>$now,'public_individual_enabled'=>true,
+            'individual_opens_at'=>$now->subHour(),'individual_closes_at'=>$now->addHours(3),'regular_fee_centavos'=>50000,
+            'registration_terms'=>'TEST ONLY terms','no_refund_policy'=>'TEST ONLY refund policy','created_at'=>$now,'updated_at'=>$now]);
+        foreach (['personnel','participant'] as $audience) {
+            $content='TEST ONLY privacy notice for '.$audience;
+            DB::table('privacy_policies')->insert(['audience'=>$audience,'version'=>1,'title'=>'TEST ONLY notice',
+                'content'=>$content,'content_hash'=>hash('sha256',$content),'status'=>'published','created_by'=>$this->admin,
+                'published_by'=>$this->admin,'published_at'=>$now,'created_at'=>$now,'updated_at'=>$now]);
+        }
+        $this->institution=DB::table('institutions')->insertGetId(['name'=>'TEST ONLY institution','is_active'=>true,'created_at'=>$now,'updated_at'=>$now]);
+        DB::table('edition_institutions')->insert(['edition_setting_id'=>$this->setting,'institution_id'=>$this->institution,
+            'is_eligible'=>true,'created_at'=>$now,'updated_at'=>$now]);
+        $this->method=DB::table('edition_payment_methods')->insertGetId(['edition_setting_id'=>$this->setting,'method_type'=>'bank_transfer',
+            'provider_name'=>'TEST ONLY provider','account_name'=>'TEST ONLY account','account_number'=>'0000000000',
+            'instructions'=>'TEST ONLY instructions','is_active'=>true,'created_at'=>$now,'updated_at'=>$now]);
+    }
+
+    private function details(array $extra=[]): array
+    {
+        return array_replace(['full_name'=>'TEST ONLY José Dela Cruz','email'=>'individual-test@example.invalid','contact_number'=>'09170000000',
+            'institution_id'=>$this->institution,'role'=>'student','role_detail'=>'TEST ONLY course','payment_method_id'=>$this->method,
+            'payment_reference'=>'TESTONLY001','payment_amount'=>'500.00'],$extra);
+    }
+
+    private function receipt(): UploadedFile
+    {
+        return UploadedFile::fake()->image('test-only.png',128,128);
+    }
+
+    private function submit(): object
+    {
+        $service=app(IndividualRegistration::class);
+        $config=$service->configuration();
+        self::assertNotNull($config);
+        return $service->submit($this->details(),$service->ticket($config),$this->receipt());
+    }
+
+    private function adminBrowser(?int $actorId=null): void
+    {
+        $user=User::findOrFail($actorId??$this->admin);
+        $privacy=app(PersonnelPrivacy::class);
+        self::assertTrue($privacy->record($user->id,$privacy->ticket($privacy->current())));
+        $guard=$this->app['auth']->guard('web');
+        $guard->forgetUser();
+        $session=$this->app['session']->driver();
+        $session->invalidate();
+        $session->regenerateToken();
+        $this->actingAs($user,'web');
+        $session->put($guard->getName(),$user->id);
+        if ($user->account_type === \App\Enums\AccountType::Committee) {
+            $session->put(\App\Services\PersonnelManagement::SESSION_GENERATION,(int)$user->session_generation);
+        }
+        $session->save();
+        $this->withCookie($session->getName(),$session->getId())->withCredentials();
+    }
+
+    public function test_bulk_roster_policy_price_review_and_partial_attendance(): void
+    {
+        DB::table('congress_editions')->where('id',$this->edition)->update(['capacity'=>70]);
+        DB::table('edition_settings')->where('id',$this->setting)->update(['public_bulk_enabled'=>true,'bulk_opens_at'=>now()->subHour(),'bulk_closes_at'=>now()->addHours(3),'bulk_promo_enabled'=>true]);
+        $service=app(IndividualRegistration::class);
+        self::assertNull($service->configuration(false,'bulk'));
+        $content='TEST ONLY representative privacy notice';
+        DB::table('privacy_policies')->insert(['audience'=>'representative','version'=>1,'title'=>'TEST ONLY representative','content'=>$content,'content_hash'=>hash('sha256',$content),'status'=>'published','created_by'=>$this->admin,'published_by'=>$this->admin,'published_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);
+        $c=$service->configuration(false,'bulk');self::assertNotNull($c);
+        foreach([4=>0,30=>0,31=>1,62=>2] as $total=>$free)self::assertSame($free,\App\Services\BulkRoster::quote($c,$total)['free']);
+        self::assertCount(4,\App\Services\BulkRoster::parseBytes("full_name\nTEST ONLY One\nTEST ONLY Two\nTEST ONLY Three\nTEST ONLY Four\n",$c));
+        try {\App\Services\BulkRoster::parseBytes("full_name\n=BAD()\nTEST ONLY Name\n",$c);self::fail('Formula-like row accepted.');}catch(ValidationException $ex){self::assertArrayHasKey('roster',$ex->errors());}
+        $this->postJson('/register/bulk/preview',[])->assertUnprocessable();
+        $this->postJson('/register/bulk/acknowledge',['revision'=>$c['revision'],'privacy'=>true,'participant_notice'=>true,'terms'=>true,'refund'=>true,'authority'=>true])->assertRedirect('/register/bulk');
+        $session=$this->app['session']->driver();$ticket=$session->get('mritcong.bulk.agreement');self::assertIsArray($ticket);$this->withCookie($session->getName(),$session->getId())->withCredentials();
+        $csv="full_name,participant_role,email,contact_number\nTEST ONLY Alpha,Faculty,,\nTEST ONLY Beta,Student,,\nTEST ONLY Gamma,Unspecified,,\nTEST ONLY Delta,Other,,\n";
+        $file=fn()=>UploadedFile::fake()->createWithContent('roster.csv',$csv);
+        $preview=$this->post('/register/bulk/preview',['ticket_key'=>$ticket['key'],'roster'=>$file()],['Accept'=>'application/json'])->assertOk()->assertJsonCount(4,'members')->assertJsonPath('quote.due',200000)->json();
+        $data=$this->details(['full_name'=>'TEST ONLY Representative','payment_reference'=>'BULKTEST001','payment_amount'=>'2000.00','ticket_key'=>$ticket['key'],'roster_hash'=>$preview['hash'],'roster'=>$file(),'receipt'=>$this->receipt(),'authority'=>true,'faculty_count'=>1]);
+        $this->withCookie($session->getName(),$session->getId());$this->post('/register/bulk',$data)->assertRedirect('/register/bulk');
+        $r=DB::table('registrations')->where('kind','bulk')->sole();self::assertSame(4,(int)$r->participant_count);self::assertSame(1,(int)$r->declared_faculty_count);
+        $this->assertDatabaseCount('participants',4);$this->assertDatabaseCount('qr_credentials',0);$this->assertDatabaseHas('participants',['registration_id'=>$r->id,'full_name'=>'TEST ONLY Gamma','role'=>'unknown','email'=>null,'contact_number'=>null]);
+        $this->assertDatabaseHas('privacy_acknowledgments',['context'=>'bulk_registration','subject_reference'=>$r->public_id]);
+        $claim=DB::table('payment_claims')->where('registration_id',$r->id)->sole();
+        $this->adminBrowser();$this->getJson('/manage/registrations/'.$r->id.'/roster')->assertOk()->assertJsonCount(4);
+        $this->postJson('/manage/registrations/'.$r->id.'/review',['claim_id'=>$claim->id,'decision'=>'approved','reason'=>'TEST ONLY verified','verified_reference'=>'BULKTEST001','verified_amount'=>'2000.00','verified_paid_at'=>now()->setTimezone('Asia/Manila')->subMinute()->format('Y-m-d\TH:i'),'confirmed'=>true])->assertRedirect();
+        $q=DB::table('qr_credentials')->where('registration_id',$r->id)->sole();self::assertSame('bulk',$q->kind);self::assertNull($q->participant_id);
+        $token=\Illuminate\Support\Facades\Crypt::decryptString($q->token_ciphertext);
+        $this->get('/manage/registrations/'.$r->id.'/ticket')->assertOk()->assertSee('Approved Bulk Registration');
+        $committee=DB::table('users')->insertGetId(['name'=>'TEST ONLY committee','email'=>'bulk-scan@example.invalid','password'=>Hash::make('Integration-only!42'),'email_verified_at'=>now(),'account_type'=>'committee','is_active'=>true,'created_at'=>now(),'updated_at'=>now()]);
+        DB::table('edition_memberships')->insert(['user_id'=>$committee,'congress_edition_id'=>$this->edition,'committee_role'=>'registration_committee','is_active'=>true,'assigned_by'=>$this->admin,'activated_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);
+        $this->travel(1)->days();DB::table('edition_settings')->where('id',$this->setting)->update(['attendance_enabled'=>true,'attendance_opens_at'=>now()->subHour(),'attendance_closes_at'=>now()->addHour()]);$this->adminBrowser($committee);
+        $scan=['token'=>$token,'source'=>'keyboard_scanner','request_id'=>(string)\Illuminate\Support\Str::uuid()];
+        $this->postJson('/manage/attendance/scan',$scan)->assertOk()->assertJsonPath('result','selection_required');$this->assertDatabaseCount('attendance_records',0);
+        $roster=$this->postJson('/manage/attendance/group-roster',['token'=>$token])->assertOk()->assertJsonCount(4,'members')->json('members');
+        $scan['request_id']=(string)\Illuminate\Support\Str::uuid();$scan['selected']=[['id'=>$roster[0]['id'],'version'=>$roster[0]['occupant_version']],['id'=>$roster[1]['id'],'version'=>$roster[1]['occupant_version']]];
+        $this->postJson('/manage/attendance/scan',$scan)->assertOk()->assertJsonPath('added',2);$this->assertDatabaseCount('attendance_records',2);
+        $this->postJson('/manage/attendance/scan',$scan)->assertOk()->assertJsonPath('added',2);$this->assertDatabaseCount('attendance_records',2);
+        $scan['request_id']=(string)\Illuminate\Support\Str::uuid();$this->postJson('/manage/attendance/scan',$scan)->assertOk()->assertJsonPath('result','already_scanned');
+        $scan['request_id']=(string)\Illuminate\Support\Str::uuid();$scan['selected']=[['id'=>$roster[2]['id'],'version'=>99]];$this->postJson('/manage/attendance/scan',$scan)->assertOk()->assertJsonPath('result','blocked');$this->assertDatabaseCount('attendance_records',2);
+    }
+}

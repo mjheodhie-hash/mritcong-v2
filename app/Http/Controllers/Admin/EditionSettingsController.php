@@ -22,10 +22,10 @@ class EditionSettingsController extends Controller
         'certificate_delivery_enabled', 'approval_email_enabled',
     ];
     private const UNAVAILABLE = [
-        'public_bulk_enabled', 'public_competition_enabled', 'internal_participant_enabled',
+        'public_competition_enabled', 'internal_participant_enabled',
         'internal_competition_enabled', 'walk_in_enabled',
         'certificate_delivery_enabled', 'approval_email_enabled',
-        'bulk_promo_enabled', 'early_bird_bulk_promo_stackable', 'individual_substitution_enabled',
+        'individual_substitution_enabled',
         'bulk_substitution_enabled', 'payment_resubmission_enabled', 'allow_other_institutions',
     ];
     private const PERIODS = ['individual', 'bulk', 'competition', 'early_bird', 'attendance', 'evaluation'];
@@ -201,6 +201,9 @@ class EditionSettingsController extends Controller
             }
             if ($draft->public_individual_enabled && (!$draft->individual_opens_at || !$draft->individual_closes_at || $draft->individual_opens_at >= $draft->individual_closes_at || $draft->regular_fee_centavos <= 0 || blank($draft->registration_terms) || blank($draft->no_refund_policy))) {
                 throw ValidationException::withMessages(['confirmed'=>'Individual Registration needs an opening and closing time, a positive fee, registration terms and a refund policy.']);
+            }
+            if ($draft->public_bulk_enabled && (!$draft->bulk_opens_at || !$draft->bulk_closes_at || $draft->bulk_opens_at >= $draft->bulk_closes_at || $draft->regular_fee_centavos <= 0 || blank($draft->registration_terms) || blank($draft->no_refund_policy) || $draft->minimum_bulk_size>500)) {
+                throw ValidationException::withMessages(['confirmed'=>'Bulk Registration needs valid opening and closing times, a positive fee, terms, a refund policy and a supported group size (maximum 500 rows).']);
             }
             if ($draft->attendance_enabled && (!$draft->attendance_opens_at || !$draft->attendance_closes_at || $draft->attendance_opens_at >= $draft->attendance_closes_at)) {
                 throw ValidationException::withMessages(['confirmed'=>'Attendance needs an opening and closing time.']);

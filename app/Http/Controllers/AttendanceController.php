@@ -18,8 +18,12 @@ final class AttendanceController extends Controller
         return Inertia::render('admin/attendance',['edition'=>$e?->title,'open'=>$e?$service->open($e):false,'canScan'=>$e?$user->can('mritcong.attendance.manage',$e->id):false,'rows'=>$rows,'csrf'=>csrf_token()]);
     }
     public function scan(Request $request,IndividualAttendance $service){
-        $v=$request->validate(['token'=>['required','string','regex:/\A[a-f0-9]{64}\z/D'],'request_id'=>'required|uuid','source'=>'required|in:camera,qr_image,keyboard_scanner']);
-        return response()->json($service->scan($request->user(),$v['token'],$v['request_id'],$v['source']))->header('Cache-Control','private, no-store');
+        $v=$request->validate(['token'=>['required','string','regex:/\A[a-f0-9]{64}\z/D'],'request_id'=>'required|uuid','source'=>'required|in:camera,qr_image,keyboard_scanner','selected'=>'sometimes|required|array|min:1|max:500','selected.*.id'=>'required|integer|distinct|min:1','selected.*.version'=>'required|integer|min:1']);
+        return response()->json($service->scan($request->user(),$v['token'],$v['request_id'],$v['source'],$v['selected']??null))->header('Cache-Control','private, no-store');
+    }
+    public function groupRoster(Request $request,IndividualAttendance $service){
+        $v=$request->validate(['token'=>['required','string','regex:/\A[a-f0-9]{64}\z/D']]);
+        return response()->json($service->groupRoster($request->user(),$v['token']))->header('Cache-Control','private, no-store');
     }
     public function ticket(Request $request,int $registration,IndividualAttendance $service){
         $e=$service->current();abort_unless($e&&$request->user()->can('mritcong.registration.view',$e->id),403);
