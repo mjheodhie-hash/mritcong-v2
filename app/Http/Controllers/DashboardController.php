@@ -30,6 +30,24 @@ final class DashboardController extends Controller
                     'start_date' => $edition->start_date, 'end_date' => $edition->end_date, 'venue' => $edition->venue,
                 ])->values();
         }
-        return Inertia::render('dashboard', ['workspace' => $workspace, 'stats' => $stats, 'recentCongresses' => $recent]);
+        $registrationMetrics = $competitionMetrics = null;
+        if ($edition = $workspace['currentCongress']) {
+            $id=$edition['id'];
+            if ($request->user()->can('mritcong.registration.reports',$id)) {
+                $r=DB::table('registrations')->where('congress_edition_id',$id);
+                $p=DB::table('participants as p')->join('registrations as r','r.id','=','p.registration_id')->where('r.congress_edition_id',$id)->where('r.status','approved')->where('p.status','active');
+                $present=(clone $p)->whereExists(fn($q)=>$q->selectRaw('1')->from('attendance_records as a')->whereColumn('a.participant_id','p.id')->whereColumn('a.occupant_version','p.occupant_version')->whereNull('a.voided_at'));
+                $evaluated=(clone $present)->whereExists(fn($q)=>$q->selectRaw('1')->from('evaluation_submissions as s')->whereColumn('s.participant_id','p.id')->whereColumn('s.occupant_version','p.occupant_version')->whereNull('s.voided_at'));
+                $registrationMetrics=['registrations'=>(clone $r)->count(),'pending'=>(clone $r)->whereIn('status',['pending','on_hold'])->count(),
+                    'approvedAttendees'=>$p->count(),'present'=>$present->count(),'evaluated'=>$evaluated->count(),
+                    'certificates'=>(clone $evaluated)->whereExists(fn($q)=>$q->selectRaw('1')->from('certificates as c')->whereColumn('c.participant_id','p.id')->whereColumn('c.occupant_version','p.occupant_version')->where('c.status','issued')->whereNull('c.revoked_at')->whereExists(fn($s)=>$s->selectRaw('1')->from('evaluation_submissions as es')->join('attendance_records as ar','ar.id','=','es.attendance_record_id')->whereColumn('es.id','c.evaluation_submission_id')->whereColumn('es.participant_id','p.id')->whereColumn('es.occupant_version','p.occupant_version')->whereColumn('ar.occupant_version','p.occupant_version')->whereNull('es.voided_at')->whereNull('ar.voided_at')))->count(),
+                    'verifiedCentavos'=>(int)DB::table('payment_transactions')->where('congress_edition_id',$id)->where('status','verified')->sum('verified_amount_centavos')];
+            }
+            if ($request->user()->can('mritcong.competition.reports',$id)) {
+                $c=DB::table('competition_registrations')->where('congress_edition_id',$id);
+                $competitionMetrics=['entries'=>(clone $c)->count(),'pending'=>(clone $c)->whereIn('status',['pending','on_hold'])->count(),'approved'=>(clone $c)->where('status','approved')->count()];
+            }
+        }
+        return Inertia::render('dashboard', ['workspace' => $workspace, 'stats' => $stats, 'recentCongresses' => $recent,'registrationMetrics'=>$registrationMetrics,'competitionMetrics'=>$competitionMetrics]);
     }
 }

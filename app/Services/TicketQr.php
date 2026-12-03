@@ -31,6 +31,12 @@ final class TicketQr
         $k=0;$up=true;for($right=$n-1;$right>=1;$right-=2){if($right===6)$right=5;for($v=0;$v<$n;$v++){ $y=$up?$n-1-$v:$v;for($j=0;$j<2;$j++){ $x=$right-$j;if($m[$y][$x]!==null)continue;$b=($bits[$k++]??'0')==='1';$put($x,$y,$b!== (($x+$y)%2===0));}}$up=!$up;}
         if($k!==807)throw new \LogicException('Unexpected QR layout.');return $m;
     }
+    public static function png(string $token): string {
+        $matrix=self::matrix($token);$scale=10;$size=410;$pixels='';
+        for($y=0;$y<$size;$y++){$row="\0";for($x=0;$x<$size;$x++){$my=intdiv($y,$scale)-4;$mx=intdiv($x,$scale)-4;$row.=($matrix[$my][$mx]??false)?"\0":"\xff";}$pixels.=$row;}
+        $chunk=static fn($type,$data)=>pack('N',strlen($data)).$type.$data.pack('N',crc32($type.$data));
+        return "\x89PNG\r\n\x1a\n".$chunk('IHDR',pack('NNCCCCC',$size,$size,8,0,0,0,0)).$chunk('IDAT',gzcompress($pixels,9)).$chunk('IEND','');
+    }
     public static function svg(string $token): string {
         $path='';foreach(self::matrix($token) as $y=>$row)foreach($row as $x=>$dark)if($dark)$path.='M'.($x+4).' '.($y+4).'h1v1h-1z';
         return '<svg xmlns="http://www.w3.org/2000/svg" width="410" height="410" viewBox="0 0 41 41" shape-rendering="crispEdges"><rect width="41" height="41" fill="white"/><path fill="black" d="'.$path.'"/></svg>';

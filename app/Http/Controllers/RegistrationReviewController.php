@@ -38,7 +38,7 @@ class RegistrationReviewController extends Controller
                   ->orWhere('r.contact_email','ilike','%'.$search.'%');
             }))
             ->orderByDesc('r.id')->paginate(25,['r.id','r.reference_code','r.contact_name','r.contact_email','r.contact_number',
-                'r.kind','r.participant_count','r.paid_slots','r.free_slots','r.declared_faculty_count','r.institution_name_snapshot','r.status','r.amount_due_centavos','r.review_reason','c.submitted_reference','c.submitted_amount_centavos',
+                DB::raw("(SELECT status FROM email_messages em WHERE em.registration_id=r.id AND em.kind='registration_approved' ORDER BY em.id DESC LIMIT 1) AS email_status"),'r.kind','r.participant_count' ,'r.paid_slots','r.free_slots','r.declared_faculty_count','r.institution_name_snapshot','r.status','r.amount_due_centavos','r.review_reason','c.submitted_reference','c.submitted_amount_centavos',
                 'c.id as claim_id','c.receipt_file_id','m.provider_name','m.account_name','m.account_number',DB::raw("EXISTS (SELECT 1 FROM qr_credentials q WHERE q.registration_id = r.id AND q.revoked_at IS NULL AND (q.expires_at IS NULL OR q.expires_at > CURRENT_TIMESTAMP)) AS has_ticket")])->withQueryString() : null;
         $canReview=$e && ($request->user()->can('mritcong.registration.manage',$e->id)||$request->user()->can('mritcong.finance.reconcile',$e->id));
         return Inertia::render('admin/registration-review',[
@@ -106,11 +106,9 @@ class RegistrationReviewController extends Controller
                     foreach($members as $i=>$member)if($saved[$i]->full_name!==$member['full_name']||$saved[$i]->role!==$member['role']||$saved[$i]->email!==($member['email']?mb_strtolower($member['email']):null)||$saved[$i]->contact_number!==$member['contact_number'])throw ValidationException::withMessages(['decision'=>'Roster no longer matches the original evidence.']);
                 }
 
-                // The automatic approval email outbox is not yet implemented.
-                // Do not silently approve with a promised email that cannot be sent.
                 $current=DB::table('edition_settings')->where('congress_edition_id',$e->id)->where('status','published')->first();
-                if (!$current || $current->approval_email_enabled || $setting->approval_email_enabled)
-                    throw ValidationException::withMessages(['decision'=>'Automatic approval email is not available in this release. Approval requires an approved configuration with automatic email off.']);
+                if (!$current || ($current->approval_email_enabled && !app(\App\Services\CongressDelivery::class)->ready()))
+                    throw ValidationException::withMessages(['decision'=>'Automatic approval email is enabled but delivery is not ready. Restore delivery readiness or publish a version with email disabled.']);
                 $method=DB::table('edition_payment_methods')->where('id',$c->edition_payment_method_id)->where('edition_setting_id',$r->edition_setting_id)->first();
                 $file=DB::table('registration_files')->where('id',$c->receipt_file_id)->where('registration_id',$r->id)->first();
                 if (!$method || !$file || $file->disk!=='local' || !Storage::disk('local')->exists($file->storage_path)
@@ -135,7 +133,7 @@ class RegistrationReviewController extends Controller
                 'reviewed_by'=>$actor->id,'reviewed_at'=>$now,'review_reason'=>$v['reason'],'updated_at'=>$now]);
             DB::table('registrations')->where('id',$r->id)->update(['status'=>$decision,'reviewed_by'=>$actor->id,'reviewed_at'=>$now,
                 'review_reason'=>$v['reason'],'approved_at'=>$decision==='approved'?$now:null,'updated_at'=>$now]);
-            if ($decision==='approved') app(\App\Services\IndividualAttendance::class)->issue($r,(int)$actor->id);
+            if ($decision==='approved') { app(\App\Services\IndividualAttendance::class)->issue($r,(int)$actor->id); if($current->approval_email_enabled)app(\App\Services\CongressDelivery::class)->ticket($r,(int)$actor->id); }
             DB::table('audit_logs')->insert(['public_id'=>(string)Str::uuid(),'congress_edition_id'=>$e->id,'actor_user_id'=>$actor->id,
                 'actor_type'=>'personnel','actor_role'=>$actor->account_type,'module'=>'registration','action'=>'registration.'.$decision,
                 'subject_type'=>'registration','subject_id'=>(string)$r->id,'result'=>'success','reason'=>$v['reason'],

@@ -24,7 +24,6 @@ class EditionSettingsController extends Controller
     private const UNAVAILABLE = [
         'internal_participant_enabled',
         'internal_competition_enabled', 'walk_in_enabled',
-        'certificate_delivery_enabled', 'approval_email_enabled',
         'individual_substitution_enabled',
         'bulk_substitution_enabled', 'payment_resubmission_enabled', 'allow_other_institutions',
     ];
@@ -216,6 +215,9 @@ class EditionSettingsController extends Controller
             }
             if ($draft->certificate_generation_enabled && !DB::table('certificate_templates')->where('congress_edition_id',$edition)->where('status','published')->exists()) {
                 throw ValidationException::withMessages(['confirmed'=>'Certificate generation requires published artwork.']);
+            }
+            if (($draft->approval_email_enabled || $draft->certificate_delivery_enabled) && !app(\App\Services\CongressDelivery::class)->ready()) {
+                throw ValidationException::withMessages(['confirmed'=>'Email delivery requires an enabled, secure HTTPS deployment with configured SMTP and database queue.']);
             }
             $previous = $rows->first(fn ($r) => $r->status->value === 'published');
             if ($previous) {

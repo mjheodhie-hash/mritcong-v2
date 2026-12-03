@@ -28,7 +28,14 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         $this->withoutVite();
         $this->travelTo(\Carbon\Carbon::parse('2035-01-10 10:00:00','Asia/Manila'));
         Storage::fake('local');
-        Mail::fake();
+
+        self::assertSame('array', config('mail.default'));
+
+        self::assertInstanceOf(
+            \Illuminate\Mail\Transport\ArrayTransport::class,
+            Mail::mailer('array')->getSymfonyTransport()
+        );
+
         Queue::fake();
         $now=now();
         $this->admin=DB::table('users')->insertGetId(['name'=>'TEST ONLY admin','email'=>'individual-admin@example.invalid',
@@ -98,9 +105,23 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         $r=$this->submit();
         $claim=DB::table('payment_claims')->where('registration_id',$r->id)->sole();
         $this->adminBrowser();
+        self::assertFalse(app(\App\Services\CongressDelivery::class)->ready());
+        self::assertSame('array',config('mail.default'));
+        config(['app.url'=>'https://mritcong.example.com','app.debug'=>false,'mritcong-delivery.enabled'=>true,'mail.default'=>'smtp','mail.mailers'=>['smtp'=>['transport'=>'array','host'=>'smtp.example.invalid','username'=>'sender@example.invalid','password'=>'TEST ONLY']],'mail.from.address'=>'sender@example.invalid','mail.from.name'=>'TEST ONLY']);
+        \Illuminate\Support\Facades\Mail::purge('smtp');
+        $transport=\Illuminate\Support\Facades\Mail::mailer('smtp')->getSymfonyTransport();
+        self::assertInstanceOf(\Illuminate\Mail\Transport\ArrayTransport::class,$transport);
+        self::assertTrue(app(\App\Services\CongressDelivery::class)->ready());
+        DB::table('edition_settings')->where('id',$this->setting)->update(['approval_email_enabled'=>true]);
         $this->postJson('/manage/registrations/'.$r->id.'/review',['claim_id'=>$claim->id,'decision'=>'approved','reason'=>'TEST ONLY verified',
             'verified_reference'=>'TESTONLY001','verified_amount'=>'500.00','verified_paid_at'=>now()->setTimezone('Asia/Manila')->subMinute()->format('Y-m-d\TH:i'),'confirmed'=>true])->assertRedirect();
         $q=DB::table('qr_credentials')->where('registration_id',$r->id)->sole();
+        $ticketMail=DB::table('email_messages')->where('kind','registration_approved')->sole();
+        self::assertSame($r->contact_email,$ticketMail->recipient_email);
+        $job=new \App\Jobs\SendCongressDelivery($ticketMail->id);config(['mritcong-delivery.enabled'=>false]);$job->handle(app(\App\Services\CongressDelivery::class));$this->assertDatabaseHas('email_messages',['id'=>$ticketMail->id,'status'=>'pending']);self::assertCount(0,$transport->messages());config(['mritcong-delivery.enabled'=>true]);$job->handle(app(\App\Services\CongressDelivery::class));$job->handle(app(\App\Services\CongressDelivery::class));
+        $this->assertDatabaseHas('email_messages',['id'=>$ticketMail->id,'status'=>'accepted','payload_ciphertext'=>null]);
+        self::assertCount(1,$transport->messages());
+        $message=$transport->messages()->first()->getOriginalMessage();self::assertSame('image/png',$message->getAttachments()[0]->getMediaType().'/'.$message->getAttachments()[0]->getMediaSubtype());
         $token=\Illuminate\Support\Facades\Crypt::decryptString($q->token_ciphertext);
         self::assertSame(hash('sha256',$token),$q->token_hash);
         self::assertNotSame($token,$q->token_ciphertext);
@@ -160,12 +181,18 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         $this->postJson('/manage/certificates/'.$p->id.'/issue',['confirmed'=>true,'reason'=>'TEST ONLY issue'])->assertStatus(409);
         $this->adminBrowser();
         $this->post('/manage/certificates/publish',['title'=>'TEST ONLY certificate','artwork'=>UploadedFile::fake()->image('artwork.jpg',1600,900),'expected_version'=>0,'password'=>'Integration-only!42','confirmed'=>true,'reason'=>'TEST ONLY template'])->assertRedirect();
-        DB::table('edition_settings')->where('id',$this->setting)->update(['certificate_generation_enabled'=>true]);
+        DB::table('edition_settings')->where('id',$this->setting)->update(['certificate_generation_enabled'=>true,'certificate_delivery_enabled'=>true]);
         $this->postJson('/manage/certificates/'.$p->id.'/issue',['confirmed'=>true,'reason'=>'TEST ONLY issue'])->assertRedirect();
         $this->postJson('/manage/certificates/'.$p->id.'/issue',['confirmed'=>true,'reason'=>'TEST ONLY repeated'])->assertRedirect();
         $this->assertDatabaseCount('certificates',1);
         $cert=DB::table('certificates')->sole();self::assertSame('issued',$cert->status);
         $pdf=$this->get('/manage/certificates/'.$cert->id.'/download')->assertOk()->getContent();self::assertStringStartsWith('%PDF-1.4',$pdf);self::assertSame($cert->file_sha256,hash('sha256',$pdf));
+        $certificateMail=DB::table('email_messages')->where('kind','certificate_issued')->sole();
+        self::assertSame($p->email,$certificateMail->recipient_email);
+        $job=new \App\Jobs\SendCongressDelivery($certificateMail->id);$job->handle(app(\App\Services\CongressDelivery::class));$job->handle(app(\App\Services\CongressDelivery::class));
+        self::assertCount(2,$transport->messages());$message=$transport->messages()->last()->getOriginalMessage();self::assertSame('application/pdf',$message->getAttachments()[0]->getMediaType().'/'.$message->getAttachments()[0]->getMediaSubtype());
+        $this->assertDatabaseHas('email_messages',['id'=>$certificateMail->id,'status'=>'accepted','payload_ciphertext'=>null]);
+        $this->assertDatabaseCount('email_delivery_attempts',2);
         $verification=\Illuminate\Support\Facades\Crypt::decryptString($cert->verification_token_ciphertext);
         $this->post('/certificate/verify',['code'=>$verification])->assertOk()->assertSee('Valid certificate')->assertDontSee($cert->recipient_name);
         $this->get('/certificate/download')->assertForbidden();

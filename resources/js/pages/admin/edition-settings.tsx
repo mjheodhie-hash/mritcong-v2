@@ -50,7 +50,7 @@ function SettingsForm({ edition, revision, values, draftVersion, selectedVersion
 
 function PublishForm({ edition, revision, values, draftVersion }: Props) {
     const form = useForm({revision, reason: '', confirmed: false, password: ''});
-    const unavailable: SwitchKey[] = ['internal_participant_enabled','internal_competition_enabled','walk_in_enabled','certificate_delivery_enabled','approval_email_enabled','individual_substitution_enabled','bulk_substitution_enabled','payment_resubmission_enabled','allow_other_institutions'];
+    const unavailable: SwitchKey[] = ['internal_participant_enabled','internal_competition_enabled','walk_in_enabled','individual_substitution_enabled','bulk_substitution_enabled','payment_resubmission_enabled','allow_other_institutions'];
     const open = unavailable.some(key => values[key]);
     if (edition.status === 'archived' || !draftVersion) return null;
     return <form className={panel} onSubmit={e => {e.preventDefault(); form.post(`${base}/${edition.id}/settings/publish`, {preserveScroll:true, onFinish: () => form.reset('password')});}}>

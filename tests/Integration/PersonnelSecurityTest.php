@@ -370,10 +370,11 @@ final class PersonnelSecurityTest extends IntegrationTestCase
             ->assertJsonPath('props.stats.pastCongresses', 1)
             ->assertJsonPath('props.stats.activeCongresses', 1)
             ->assertJsonPath('props.stats.committeeAccounts', 1)
+            ->assertJsonPath('props.registrationMetrics.approvedAttendees',0)->assertJsonPath('props.competitionMetrics.entries',0)
             ->assertJsonPath('props.recentCongresses.0.id', $this->archived);
         DB::table('congress_editions')->where('id', $this->edition)->update(['status' => 'archived', 'is_current' => false, 'archived_at' => now()]);
         $this->get('/dashboard', $headers)->assertOk()->assertJsonPath('props.workspace.currentCongress', null)
-            ->assertJsonPath('props.stats.activeCongresses', 0)->assertJsonPath('props.stats.pastCongresses', 2);
+            ->assertJsonPath('props.stats.activeCongresses', 0)->assertJsonPath('props.stats.pastCongresses', 2)->assertJsonPath('props.registrationMetrics',null)->assertJsonPath('props.competitionMetrics',null);
     }
 
     public function test_dashboard_committee_is_scoped_to_its_current_role(): void
@@ -384,11 +385,11 @@ final class PersonnelSecurityTest extends IntegrationTestCase
         $membership = $this->membership($this->edition, self::REG);
         $this->get('/dashboard', $headers)->assertOk()->assertJsonPath('props.workspace.role', self::REG)
             ->assertJsonPath('props.workspace.currentCongress.id', $this->edition)
-            ->assertJsonPath('props.stats', null)->assertJsonPath('props.recentCongresses', []);
+            ->assertJsonPath('props.stats', null)->assertJsonPath('props.recentCongresses', [])->assertJsonPath('props.registrationMetrics.present',0)->assertJsonPath('props.competitionMetrics',null);
         DB::table('edition_memberships')->where('id', $membership)->update(['is_active' => false, 'deactivated_at' => now()]);
         $this->membership($this->edition, self::COMP);
         $this->get('/dashboard', $headers)->assertOk()->assertJsonPath('props.workspace.role', self::COMP)
-            ->assertJsonPath('props.stats', null)->assertJsonPath('props.recentCongresses', []);
+            ->assertJsonPath('props.stats', null)->assertJsonPath('props.recentCongresses', [])->assertJsonPath('props.registrationMetrics',null)->assertJsonPath('props.competitionMetrics.entries',0);
         $this->getJson('/admin/congress-editions')->assertForbidden();
     }
 }
