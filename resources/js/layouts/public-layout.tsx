@@ -1,5 +1,5 @@
 import { Link, usePage } from '@inertiajs/react';
-import { ChevronDown, Menu, UserRound, UsersRound, X } from 'lucide-react';
+import { ChevronDown, Menu, Trophy, UserRound, UsersRound, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { PropsWithChildren } from 'react';
 import MritcongBrand from '@/components/mritcong-brand';
@@ -98,13 +98,17 @@ export default function PublicLayout({ children }: PropsWithChildren) {
                                 Register <ChevronDown size={15} aria-hidden="true" />
                             </button>
                             <div className="mrit-register-menu" id="mrit-register-options" hidden={!registerOpen}>
-                                <a href="/#participant-registration" onClick={closeNavigation}>
+                                <a href="/#individual-registration" onClick={closeNavigation}>
                                     <span className="mrit-icon-tile"><UserRound size={20} aria-hidden="true" /></span>
-                                    <span><strong>As a Participant</strong><small>Individual or school bulk registration</small></span>
+                                    <span><strong>Individual Registration</strong><small>Register yourself for the congress</small></span>
+                                </a>
+                                <a href="/#bulk-registration" onClick={closeNavigation}>
+                                    <span className="mrit-icon-tile"><UsersRound size={20} aria-hidden="true" /></span>
+                                    <span><strong>Bulk Registration</strong><small>Register multiple participants</small></span>
                                 </a>
                                 <a href="/#competition-registration" onClick={closeNavigation}>
-                                    <span className="mrit-icon-tile"><UsersRound size={20} aria-hidden="true" /></span>
-                                    <span><strong>For a Competition</strong><small>Verified participants and teams</small></span>
+                                    <span className="mrit-icon-tile"><Trophy size={20} aria-hidden="true" /></span>
+                                    <span><strong>Competition Registration</strong><small>Register for an official competition</small></span>
                                 </a>
                             </div>
                         </div>

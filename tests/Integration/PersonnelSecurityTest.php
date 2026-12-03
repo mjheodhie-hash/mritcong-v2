@@ -359,4 +359,36 @@ final class PersonnelSecurityTest extends IntegrationTestCase
         $this->withCookie($session->getName(), $session->getId())->withCredentials();
         $this->get('/dashboard')->assertOk();
     }
+    public function test_dashboard_admin_counts_and_past_congress_are_real(): void
+    {
+        $this->browser($this->admin);
+        $headers = ['X-Inertia' => 'true', 'X-Inertia-Version' => (string) app(\App\Http\Middleware\HandleInertiaRequests::class)->version(request())];
+        $this->get('/dashboard', $headers)->assertOk()->assertJsonPath('component', 'dashboard')
+            ->assertJsonPath('props.workspace.role', 'system_administrator')
+            ->assertJsonPath('props.workspace.currentCongress.id', $this->edition)
+            ->assertJsonPath('props.stats.totalCongresses', 2)
+            ->assertJsonPath('props.stats.pastCongresses', 1)
+            ->assertJsonPath('props.stats.activeCongresses', 1)
+            ->assertJsonPath('props.stats.committeeAccounts', 1)
+            ->assertJsonPath('props.recentCongresses.0.id', $this->archived);
+        DB::table('congress_editions')->where('id', $this->edition)->update(['status' => 'archived', 'is_current' => false, 'archived_at' => now()]);
+        $this->get('/dashboard', $headers)->assertOk()->assertJsonPath('props.workspace.currentCongress', null)
+            ->assertJsonPath('props.stats.activeCongresses', 0)->assertJsonPath('props.stats.pastCongresses', 2);
+    }
+
+    public function test_dashboard_committee_is_scoped_to_its_current_role(): void
+    {
+        $headers = ['X-Inertia' => 'true', 'X-Inertia-Version' => (string) app(\App\Http\Middleware\HandleInertiaRequests::class)->version(request())];
+        $this->browser($this->committee);
+        $this->getJson('/dashboard')->assertForbidden();
+        $membership = $this->membership($this->edition, self::REG);
+        $this->get('/dashboard', $headers)->assertOk()->assertJsonPath('props.workspace.role', self::REG)
+            ->assertJsonPath('props.workspace.currentCongress.id', $this->edition)
+            ->assertJsonPath('props.stats', null)->assertJsonPath('props.recentCongresses', []);
+        DB::table('edition_memberships')->where('id', $membership)->update(['is_active' => false, 'deactivated_at' => now()]);
+        $this->membership($this->edition, self::COMP);
+        $this->get('/dashboard', $headers)->assertOk()->assertJsonPath('props.workspace.role', self::COMP)
+            ->assertJsonPath('props.stats', null)->assertJsonPath('props.recentCongresses', []);
+        $this->getJson('/admin/congress-editions')->assertForbidden();
+    }
 }

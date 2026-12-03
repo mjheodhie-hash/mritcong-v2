@@ -10,7 +10,7 @@ type Policy = { audience: string; title: string; version: number; content: strin
 type Props = { edition: Edition | null; registration: Record<'individual' | 'bulk' | 'competition', RegistrationState>; schedule: ScheduleItem[]; competitions: Competition[]; publicPolicies: Policy[] };
 const dateLabel = (value: string) => new Intl.DateTimeFormat('en-PH', { dateStyle: 'long', timeZone: 'Asia/Manila' }).format(new Date(`${value}T12:00:00+08:00`));
 const timeLabel = (value: string) => new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Manila' }).format(new Date(value));
-const registrationLabel = (state: RegistrationState) => ({ archived: 'Past edition · Closed', closed: 'Closed', not_configured: 'Not configured', scheduled: 'Scheduled in settings', configured_open: 'Enabled in settings · Online form unavailable' }[state.state]);
+const registrationLabel = (state: RegistrationState) => ({ archived: 'Past Congress · Closed', closed: 'Closed', not_configured: 'Not available yet', scheduled: 'Scheduled', configured_open: 'Online form not available yet' }[state.state]);
 function RegistrationInfo({ title, state }: { title: string; state: RegistrationState }) {
     return <div className="mrit-registration-info"><strong>{title}</strong><span>{registrationLabel(state)}</span>{state.opens_at && <small>Opens: {timeLabel(state.opens_at)} PHT</small>}{state.closes_at && <small>Closes: {timeLabel(state.closes_at)} PHT</small>}</div>;
 }
@@ -28,7 +28,7 @@ export default function Welcome({ edition, registration, schedule, competitions,
             <section id="home" className="mrit-hero">
                 <div className="mrit-container mrit-hero-grid">
                     <div>
-                        <span className="mrit-eyebrow mrit-hero-pill">{edition ? (edition.status === 'archived' ? 'Past congress · Archived' : 'Published congress') : 'MIMAROPA Regional IT Congress'}</span>
+                        <span className="mrit-eyebrow mrit-hero-pill">{edition ? (edition.status === 'archived' ? 'Past Congress' : 'Current Congress') : 'MIMAROPA Regional IT Congress'}</span>
                         <h1 className={edition ? "mrit-edition-title" : undefined}>{edition ? edition.title : <>Learn. Compete. <em>Connect.</em></>}</h1>
                         <p className="mrit-lead">{edition?.theme || 'Your central platform for congress information, participant registration, competitions, attendance and evaluation.'}</p>
                         {edition?.tagline && <p className="mrit-lead">{edition.tagline}</p>}
@@ -67,16 +67,16 @@ export default function Welcome({ edition, registration, schedule, competitions,
                     <div className="mrit-section-heading">
                         <span className="mrit-eyebrow">Competitions</span>
                         <h2>Bring a team. Take on a challenge.</h2>
-                        <p>{competitions.length ? 'Published competition information for the displayed congress.' : 'No active published competition information is available for the displayed congress.'}</p>
+                        <p>{competitions.length ? 'Published competition information for the displayed congress.' : 'No competition information has been published for this congress.'}</p>
                     </div>
-                    {competitions.length > 0 && <div className="mrit-feature-grid mrit-competition-list">{competitions.map((competition, i) => <article className="mrit-public-card" key={i}><span className="mrit-icon-tile"><Trophy size={22} aria-hidden="true" /></span><h3>{competition.title}</h3><p>{competition.format === 'team' ? 'Team competition' : 'Individual competition'}</p>{competition.venue && <p>{competition.venue}</p>}{competition.mechanics && <details><summary>Published mechanics</summary><p className="mrit-policy-text">{competition.mechanics}</p></details>}</article>)}</div>}
+                    {competitions.length > 0 && <div className="mrit-feature-grid mrit-competition-list">{competitions.map((competition, i) => <article className="mrit-public-card" key={i}><span className="mrit-icon-tile"><Trophy size={22} aria-hidden="true" /></span><h3>{competition.title}</h3><p>{competition.format === 'team' ? 'Team competition' : 'Individual competition'}</p>{competition.venue && <p>{competition.venue}</p>}{competition.mechanics && <details><summary>Competition Rules</summary><p className="mrit-policy-text">{competition.mechanics}</p></details>}</article>)}</div>}
                     <a className="mrit-button mrit-button--lime" href="#competition-registration">Competition registration information <ArrowRight size={18} aria-hidden="true" /></a>
                 </div>
             </section>
             <section id="schedule" className="mrit-section">
                 <div className="mrit-container">
-                    <div className="mrit-section-heading"><span className="mrit-eyebrow">Schedule</span><h2>Congress program</h2><p>{edition?.status === 'archived' ? 'Historical program · Philippine time (PHT)' : 'Published program · Philippine time (PHT)'}</p></div>
-                    {schedule.length ? <div className="mrit-schedule-list">{schedule.map(item => <article className="mrit-public-card mrit-schedule-item" key={item.id}><div className="mrit-schedule-time"><CalendarDays size={20} aria-hidden="true" /><time dateTime={item.starts_at}>{timeLabel(item.starts_at)}</time>{item.ends_at && <time dateTime={item.ends_at}>to {timeLabel(item.ends_at)}</time>}</div><div><h3>{item.title}</h3>{item.description && <p>{item.description}</p>}{item.speaker_name && <p>{item.speaker_name}{item.speaker_designation ? ` · ${item.speaker_designation}` : ''}</p>}{item.venue && <p>{item.venue}</p>}</div></article>)}</div> : <div className="mrit-notice"><span className="mrit-icon-tile"><CalendarDays size={22} aria-hidden="true" /></span><div><strong>Program information</strong><p>No visible published schedule is available for this congress.</p></div></div>}
+                    <div className="mrit-section-heading"><span className="mrit-eyebrow">Schedule</span><h2>Congress program</h2><p>{edition?.status === 'archived' ? 'Past congress schedule · Philippine time (PHT)' : 'Congress schedule · Philippine time (PHT)'}</p></div>
+                    {schedule.length ? <div className="mrit-schedule-list">{schedule.map(item => <article className="mrit-public-card mrit-schedule-item" key={item.id}><div className="mrit-schedule-time"><CalendarDays size={20} aria-hidden="true" /><time dateTime={item.starts_at}>{timeLabel(item.starts_at)}</time>{item.ends_at && <time dateTime={item.ends_at}>to {timeLabel(item.ends_at)}</time>}</div><div><h3>{item.title}</h3>{item.description && <p>{item.description}</p>}{item.speaker_name && <p>{item.speaker_name}{item.speaker_designation ? ` · ${item.speaker_designation}` : ''}</p>}{item.venue && <p>{item.venue}</p>}</div></article>)}</div> : <div className="mrit-notice"><span className="mrit-icon-tile"><CalendarDays size={22} aria-hidden="true" /></span><div><strong>Program information</strong><p>No schedule has been published for this congress.</p></div></div>}
                 </div>
             </section>
             <section id="how" className="mrit-section mrit-section--tint">
@@ -87,16 +87,15 @@ export default function Welcome({ edition, registration, schedule, competitions,
             </section>
             <section id="register" className="mrit-section">
                 <div className="mrit-container">
-                    <div className="mrit-section-heading"><span className="mrit-eyebrow">Registration</span><h2>How would you like to register?</h2><p>Choose the pathway that applies to you. Registration submissions are not enabled through this page yet.</p></div>
-                    <div className="mrit-path-grid">
-                        <article id="participant-registration" className="mrit-public-card mrit-path--lime" tabIndex={-1}><span className="mrit-icon-tile"><UserRound size={24} aria-hidden="true" /></span><h3>As a Participant</h3><p>For individual participants or authorized school representatives registering a delegation.</p><RegistrationInfo title="Individual" state={registration.individual} /><RegistrationInfo title="School delegation" state={registration.bulk} /><span className="mrit-unavailable"><Info size={16} aria-hidden="true" /> Online form not available</span></article>
-                        <article id="competition-registration" className="mrit-public-card" tabIndex={-1}><span className="mrit-icon-tile"><UsersRound size={24} aria-hidden="true" /></span><h3>For a Competition</h3><p>For eligible participants meeting the official competition requirements.</p><RegistrationInfo title="Competition registration" state={registration.competition} /><span className="mrit-unavailable"><Info size={16} aria-hidden="true" /> Online form not available</span></article>
+                    <div className="mrit-section-heading"><span className="mrit-eyebrow">Registration</span><h2>How would you like to register?</h2><p>Choose how you want to register. Online registration forms are not available yet.</p></div>
+                    <div id="participant-registration" className="mrit-feature-grid">
+                        {([{id:'individual-registration',title:'Individual Registration',description:'Register yourself for the congress.',kind:'individual',Icon:UserRound},{id:'bulk-registration',title:'Bulk Registration',description:'Register multiple participants as a group representative.',kind:'bulk',Icon:UsersRound},{id:'competition-registration',title:'Competition Registration',description:'Register for an official competition if you meet its requirements.',kind:'competition',Icon:Trophy}] as const).map(({id,title,description,kind,Icon}) => <article key={id} id={id} className="mrit-public-card" tabIndex={-1}><span className="mrit-icon-tile"><Icon size={24} aria-hidden="true" /></span><h3>{title}</h3><p>{description}</p><RegistrationInfo title="Registration Status" state={registration[kind]} /><span className="mrit-unavailable"><Info size={16} aria-hidden="true" /> Online form not available</span></article>)}
                     </div>
                 </div>
             </section>
             <section className="mrit-section mrit-section--tint">
                 <div className="mrit-container mrit-path-grid">
-                    <article id="privacy" className="mrit-public-card"><h2>Public privacy information</h2>{publicPolicies.length ? publicPolicies.map(policy => <details key={policy.audience}><summary>{policy.title} · Version {policy.version} ({policy.audience})</summary><p className="mrit-policy-text">{policy.content}</p></details>) : <p>No published public privacy notice is available for the displayed edition. This page does not accept registration submissions.</p>}</article>
+                    <article id="privacy" className="mrit-public-card"><h2>Privacy Notices</h2>{publicPolicies.length ? publicPolicies.map(policy => <details key={policy.audience}><summary>{policy.title} · Version {policy.version} ({policy.audience})</summary><p className="mrit-policy-text">{policy.content}</p></details>) : <p>No public privacy notice has been published for this congress. This page does not accept registration submissions.</p>}</article>
                     <article id="contact" className="mrit-public-card"><h2>Organizer contact</h2><p>Official contact details will be provided through the authorized congress information channels. No unverified contact details are listed here.</p></article>
                 </div>
             </section>
