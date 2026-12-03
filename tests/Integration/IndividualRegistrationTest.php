@@ -1,0 +1,153 @@
+<?php
+
+namespace Tests\Integration;
+
+use App\Models\User;
+use App\Services\IndividualRegistration;
+use App\Services\PersonnelPrivacy;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
+
+final class IndividualRegistrationTest extends IntegrationTestCase
+{
+    use DatabaseTransactions;
+    private int $admin;
+    private int $edition;
+    private int $setting;
+    private int $institution;
+    private int $method;
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->withoutVite();
+        Storage::fake('local');
+        Mail::fake();
+        Queue::fake();
+        $now=now();
+        $this->admin=DB::table('users')->insertGetId(['name'=>'TEST ONLY admin','email'=>'individual-admin@example.invalid',
+            'password'=>Hash::make('Integration-only!42'),'email_verified_at'=>$now,'account_type'=>'super_admin','is_active'=>true,'created_at'=>$now,'updated_at'=>$now]);
+        $this->edition=DB::table('congress_editions')->insertGetId(['edition_number'=>501,'year'=>$now->year,'title'=>'TEST ONLY congress',
+            'slug'=>'test-only-individual','start_date'=>$now->addDay()->toDateString(),'end_date'=>$now->addDays(2)->toDateString(),
+            'capacity'=>1,'status'=>'published','is_current'=>true,'published_at'=>$now,'created_at'=>$now,'updated_at'=>$now]);
+        $this->setting=DB::table('edition_settings')->insertGetId(['congress_edition_id'=>$this->edition,'version'=>1,'status'=>'published',
+            'created_by'=>$this->admin,'published_by'=>$this->admin,'published_at'=>$now,'public_individual_enabled'=>true,
+            'individual_opens_at'=>$now->subHour(),'individual_closes_at'=>$now->addHours(3),'regular_fee_centavos'=>50000,
+            'registration_terms'=>'TEST ONLY terms','no_refund_policy'=>'TEST ONLY refund policy','created_at'=>$now,'updated_at'=>$now]);
+        foreach (['personnel','participant'] as $audience) {
+            $content='TEST ONLY privacy notice for '.$audience;
+            DB::table('privacy_policies')->insert(['audience'=>$audience,'version'=>1,'title'=>'TEST ONLY notice',
+                'content'=>$content,'content_hash'=>hash('sha256',$content),'status'=>'published','created_by'=>$this->admin,
+                'published_by'=>$this->admin,'published_at'=>$now,'created_at'=>$now,'updated_at'=>$now]);
+        }
+        $this->institution=DB::table('institutions')->insertGetId(['name'=>'TEST ONLY institution','is_active'=>true,'created_at'=>$now,'updated_at'=>$now]);
+        DB::table('edition_institutions')->insert(['edition_setting_id'=>$this->setting,'institution_id'=>$this->institution,
+            'is_eligible'=>true,'created_at'=>$now,'updated_at'=>$now]);
+        $this->method=DB::table('edition_payment_methods')->insertGetId(['edition_setting_id'=>$this->setting,'method_type'=>'bank_transfer',
+            'provider_name'=>'TEST ONLY provider','account_name'=>'TEST ONLY account','account_number'=>'0000000000',
+            'instructions'=>'TEST ONLY instructions','is_active'=>true,'created_at'=>$now,'updated_at'=>$now]);
+    }
+
+    private function details(array $extra=[]): array
+    {
+        return array_replace(['full_name'=>'TEST ONLY José Dela Cruz','email'=>'individual-test@example.invalid','contact_number'=>'09170000000',
+            'institution_id'=>$this->institution,'role'=>'student','role_detail'=>'TEST ONLY course','payment_method_id'=>$this->method,
+            'payment_reference'=>'TESTONLY001','payment_amount'=>'500.00'],$extra);
+    }
+
+    private function receipt(): UploadedFile
+    {
+        return UploadedFile::fake()->image('test-only.png',128,128);
+    }
+
+    private function submit(): object
+    {
+        $service=app(IndividualRegistration::class);
+        $config=$service->configuration();
+        self::assertNotNull($config);
+        return $service->submit($this->details(),$service->ticket($config),$this->receipt());
+    }
+
+    private function adminBrowser(): void
+    {
+        $user=User::findOrFail($this->admin);
+        $privacy=app(PersonnelPrivacy::class);
+        self::assertTrue($privacy->record($user->id,$privacy->ticket($privacy->current())));
+        $guard=$this->app['auth']->guard('web');
+        $session=$this->app['session']->driver();
+        $session->invalidate();
+        $session->regenerateToken();
+        $this->actingAs($user,'web');
+        $session->put($guard->getName(),$user->id);
+        $session->save();
+        $this->withCookie($session->getName(),$session->getId())->withCredentials();
+    }
+
+    public function test_policy_gate_blocks_unacknowledged_submission_and_stale_agreements(): void
+    {
+        $service=app(IndividualRegistration::class);
+        $config=$service->configuration();
+        self::assertNotNull($config);
+        $this->postJson('/register/individual',$this->details())->assertUnprocessable()->assertJsonValidationErrors('registration');
+        $this->postJson('/register/individual/acknowledge',['revision'=>$config['revision'],'privacy'=>true,'terms'=>false,'refund'=>true])
+            ->assertUnprocessable()->assertJsonValidationErrors('terms');
+        $this->postJson('/register/individual/acknowledge',['revision'=>str_repeat('a',64),'privacy'=>true,'terms'=>true,'refund'=>true])
+            ->assertUnprocessable()->assertJsonValidationErrors('revision');
+        self::assertSame(0,DB::table('registrations')->count());
+        DB::table('congress_editions')->where('id',$this->edition)->update(['status'=>'archived','is_current'=>false,'archived_at'=>now()]);
+        self::assertNull($service->configuration());
+    }
+
+    public function test_individual_submission_creates_one_slot_and_private_evidence_with_capacity_and_idempotency(): void
+    {
+        $service=app(IndividualRegistration::class);
+        $config=$service->configuration();
+        $ticket=$service->ticket($config);
+        $r=$service->submit($this->details(),$ticket,$this->receipt());
+        self::assertSame('ATT-IND-000001',$r->reference_code);
+        self::assertSame('pending',$r->status);
+        $same=$service->submit($this->details(),$ticket,$this->receipt());
+        self::assertSame($r->id,$same->id);
+        $this->assertDatabaseHas('participants',['registration_id'=>$r->id,'slot_number'=>1,'slot_fee_centavos'=>50000]);
+        $this->assertDatabaseHas('payment_claims',['registration_id'=>$r->id,'status'=>'pending','submitted_amount_centavos'=>50000]);
+        $this->assertDatabaseHas('privacy_acknowledgments',['subject_reference'=>$r->public_id,'context'=>'individual_registration']);
+        self::assertSame(2,DB::table('registration_policy_acknowledgments')->where('registration_id',$r->id)->count());
+        $file=DB::table('registration_files')->where('registration_id',$r->id)->sole();
+        Storage::disk('local')->assertExists($file->storage_path);
+        self::assertSame($file->sha256,hash('sha256',Storage::disk('local')->get($file->storage_path)));
+        try {
+            $service->submit($this->details(['email'=>'different@example.invalid']),$service->ticket($config),$this->receipt());
+            self::fail('Capacity was exceeded.');
+        } catch (ValidationException $e) {
+            self::assertArrayHasKey('registration',$e->errors());
+        }
+        self::assertSame(1,DB::table('registrations')->count());
+        Mail::assertNothingSent();
+        Queue::assertNothingPushed();
+    }
+
+    public function test_review_requires_authorization_and_verified_transaction_and_prevents_repeat_approval(): void
+    {
+        $r=$this->submit();
+        $claim=DB::table('payment_claims')->where('registration_id',$r->id)->sole();
+        $file=DB::table('registration_files')->where('registration_id',$r->id)->sole();
+        $url='/manage/registrations/'.$r->id.'/review';
+        $this->getJson('/manage/registrations/'.$r->id.'/receipt/'.$file->id)->assertUnauthorized();
+        $this->adminBrowser();
+        $this->get('/manage/registrations/'.$r->id.'/receipt/'.$file->id)->assertOk();
+        $data=['claim_id'=>$claim->id,'decision'=>'approved','reason'=>'TEST ONLY verified account record',
+            'verified_reference'=>'TESTONLY001','verified_amount'=>'500.00','verified_paid_at'=>now()->setTimezone('Asia/Manila')->subMinute()->format('Y-m-d\TH:i'),'confirmed'=>true];
+        $this->postJson($url,array_replace($data,['verified_amount'=>'499.00']))->assertUnprocessable();
+        $this->postJson($url,$data)->assertRedirect();
+        $this->assertDatabaseHas('registrations',['id'=>$r->id,'status'=>'approved','reviewed_by'=>$this->admin]);
+        $this->assertDatabaseHas('payment_claims',['id'=>$claim->id,'status'=>'verified']);
+        $this->assertDatabaseHas('payment_allocations',['registration_id'=>$r->id,'amount_centavos'=>50000]);
+        $this->postJson($url,$data)->assertUnprocessable();
+        self::assertSame(1,DB::table('payment_transactions')->count());
+    }
+}

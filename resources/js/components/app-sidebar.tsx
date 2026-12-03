@@ -1,5 +1,5 @@
 import { Link, usePage } from '@inertiajs/react';
-import { CalendarDays, Globe, LayoutGrid, Mail, Settings, UsersRound, X } from 'lucide-react';
+import { CalendarDays, ClipboardList, FileText, Globe, LayoutGrid, Mail, Settings, UsersRound, X } from 'lucide-react';
 import AppLogo from '@/components/app-logo';
 import { NavMain } from '@/components/nav-main';
 import { NavUser } from '@/components/nav-user';
@@ -28,8 +28,10 @@ function SidebarContents() {
         </SidebarHeader>
         <SidebarContent className="gap-3 py-3">
             {workspace && <NavMain label="Overview" items={[{ title: 'Dashboard', href: dashboard(), icon: LayoutGrid }]} />}
+            {(admin || workspace?.role === 'registration_committee') && <NavMain label="Registration" items={[{title:'Registrations and Payments',href:'/manage/registrations',icon:ClipboardList}]} />}
             {admin && <>
                 <NavMain label="Congress" items={[{ title: 'Congress Management', href: '/admin/congress-editions', icon: CalendarDays }]} />
+                <NavMain label="Policies" items={[{title:"Registration Privacy",href:"/admin/registration-privacy",icon:FileText}]} />
                 <NavMain label="User Management" items={[{ title: 'Personnel Management', href: '/admin/personnel', icon: UsersRound }, { title: 'Committee Invitations', href: '/admin/committee-invitations', icon: Mail }]} />
             </>}
             <NavMain label="Account" items={account} />

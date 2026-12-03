@@ -64,6 +64,7 @@ class PublicHomeController extends Controller
             ] : null,
             'registration' => $registration, 'schedule' => $schedule, 'competitions' => $competitions,
             'publicPolicies' => $policies,
+            'individualAvailable' => app(\App\Services\IndividualRegistration::class)->configuration() !== null,
         ]);
     }
 }

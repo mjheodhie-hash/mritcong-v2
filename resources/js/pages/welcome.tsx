@@ -1,16 +1,17 @@
 import { Head } from '@inertiajs/react';
 import { ArrowRight, CalendarDays, ClipboardList, GraduationCap, Info, ScanLine, Trophy, UserRound, UsersRound } from 'lucide-react';
 import PublicLayout from '@/layouts/public-layout';
+import PolicyDocument from '@/components/policy-document';
 
 type Edition = { number: number; year: number; title: string; theme: string | null; tagline: string | null; description: string | null; host: string | null; venue: string | null; venue_address: string | null; start_date: string | null; end_date: string | null; status: 'published' | 'archived' };
 type RegistrationState = { state: 'archived' | 'closed' | 'not_configured' | 'scheduled' | 'configured_open'; opens_at: string | null; closes_at: string | null };
 type ScheduleItem = { id: number; title: string; description: string | null; speaker_name: string | null; speaker_designation: string | null; venue: string | null; starts_at: string; ends_at: string | null };
 type Competition = { title: string; format: string; mechanics: string | null; venue: string | null };
 type Policy = { audience: string; title: string; version: number; content: string };
-type Props = { edition: Edition | null; registration: Record<'individual' | 'bulk' | 'competition', RegistrationState>; schedule: ScheduleItem[]; competitions: Competition[]; publicPolicies: Policy[] };
+type Props = { edition: Edition | null; registration: Record<'individual' | 'bulk' | 'competition', RegistrationState>; schedule: ScheduleItem[]; competitions: Competition[]; publicPolicies: Policy[]; individualAvailable: boolean };
 const dateLabel = (value: string) => new Intl.DateTimeFormat('en-PH', { dateStyle: 'long', timeZone: 'Asia/Manila' }).format(new Date(`${value}T12:00:00+08:00`));
 const timeLabel = (value: string) => new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Manila' }).format(new Date(value));
-const registrationLabel = (state: RegistrationState) => ({ archived: 'Past Congress · Closed', closed: 'Closed', not_configured: 'Not available yet', scheduled: 'Scheduled', configured_open: 'Online form not available yet' }[state.state]);
+const registrationLabel = (state: RegistrationState) => ({ archived: 'Past Congress · Closed', closed: 'Closed', not_configured: 'Not available yet', scheduled: 'Scheduled', configured_open: 'Check registration requirements' }[state.state]);
 function RegistrationInfo({ title, state }: { title: string; state: RegistrationState }) {
     return <div className="mrit-registration-info"><strong>{title}</strong><span>{registrationLabel(state)}</span>{state.opens_at && <small>Opens: {timeLabel(state.opens_at)} PHT</small>}{state.closes_at && <small>Closes: {timeLabel(state.closes_at)} PHT</small>}</div>;
 }
@@ -21,7 +22,7 @@ const steps = [
     { title: 'Attend and complete evaluation', description: 'Follow the official attendance, evaluation and certificate requirements for the edition.', Icon: GraduationCap },
 ];
 
-export default function Welcome({ edition, registration, schedule, competitions, publicPolicies }: Props) {
+export default function Welcome({ edition, registration, schedule, competitions, publicPolicies, individualAvailable }: Props) {
     return (
         <PublicLayout>
             <Head title="Home" />
@@ -37,7 +38,7 @@ export default function Welcome({ edition, registration, schedule, competitions,
                             <a href="#register" className="mrit-button mrit-button--primary">Registration information <ArrowRight size={18} aria-hidden="true" /></a>
                             <a href="#about" className="mrit-button mrit-button--outline">Explore the congress</a>
                         </div>
-                        <p className="mrit-availability"><Info size={17} aria-hidden="true" /> {edition?.status === 'archived' ? 'This congress has concluded. No upcoming congress is currently published.' : 'Online registration forms are not available yet.'}</p>
+                        <p className="mrit-availability"><Info size={17} aria-hidden="true" /> {edition?.status === 'archived' ? 'This congress has concluded. No upcoming congress is currently published.' : 'Check Registration Options for current availability.'}</p>
                     </div>
                     <div className="mrit-hero-art" aria-hidden="true">
                         <span className="mrit-orbit mrit-orbit--outer" />
@@ -56,7 +57,7 @@ export default function Welcome({ edition, registration, schedule, competitions,
                         <p>{edition?.description || 'MRITCONG supports the regional congress experience for students, educators, institutions, participants and authorized organizers.'}</p>{edition?.venue_address && <p>{edition.venue_address}</p>}
                     </div>
                     <div className="mrit-feature-grid">
-                        <article className="mrit-public-card"><span className="mrit-icon-tile"><UsersRound size={22} aria-hidden="true" /></span><h3>Participant registration</h3><p>Individual and school delegation pathways, subject to the official edition requirements.</p></article>
+                        <article className="mrit-public-card"><span className="mrit-icon-tile"><UsersRound size={22} aria-hidden="true" /></span><h3>Participant registration</h3><p>Individual and Bulk Registration, subject to the official congress requirements.</p></article>
                         <article className="mrit-public-card"><span className="mrit-icon-tile"><Trophy size={22} aria-hidden="true" /></span><h3>Competitions</h3><p>Competition information and authorized team registration when offered by the organizers.</p></article>
                         <article className="mrit-public-card"><span className="mrit-icon-tile"><ScanLine size={22} aria-hidden="true" /></span><h3>Attendance and evaluation</h3><p>Event participation and evaluation requirements support eligible certificate issuance.</p></article>
                     </div>
@@ -87,15 +88,15 @@ export default function Welcome({ edition, registration, schedule, competitions,
             </section>
             <section id="register" className="mrit-section">
                 <div className="mrit-container">
-                    <div className="mrit-section-heading"><span className="mrit-eyebrow">Registration</span><h2>How would you like to register?</h2><p>Choose how you want to register. Online registration forms are not available yet.</p></div>
+                    <div className="mrit-section-heading"><span className="mrit-eyebrow">Registration</span><h2>How would you like to register?</h2><p>Choose how you want to register. Availability depends on the current congress.</p></div>
                     <div id="participant-registration" className="mrit-feature-grid">
-                        {([{id:'individual-registration',title:'Individual Registration',description:'Register yourself for the congress.',kind:'individual',Icon:UserRound},{id:'bulk-registration',title:'Bulk Registration',description:'Register multiple participants as a group representative.',kind:'bulk',Icon:UsersRound},{id:'competition-registration',title:'Competition Registration',description:'Register for an official competition if you meet its requirements.',kind:'competition',Icon:Trophy}] as const).map(({id,title,description,kind,Icon}) => <article key={id} id={id} className="mrit-public-card" tabIndex={-1}><span className="mrit-icon-tile"><Icon size={24} aria-hidden="true" /></span><h3>{title}</h3><p>{description}</p><RegistrationInfo title="Registration Status" state={registration[kind]} /><span className="mrit-unavailable"><Info size={16} aria-hidden="true" /> Online form not available</span></article>)}
+                        {([{id:'individual-registration',title:'Individual Registration',description:'Register yourself for the congress.',kind:'individual',Icon:UserRound},{id:'bulk-registration',title:'Bulk Registration',description:'Register multiple participants as a group representative.',kind:'bulk',Icon:UsersRound},{id:'competition-registration',title:'Competition Registration',description:'Register for an official competition if you meet its requirements.',kind:'competition',Icon:Trophy}] as const).map(({id,title,description,kind,Icon}) => <article key={id} id={id} className="mrit-public-card" tabIndex={-1}><span className="mrit-icon-tile"><Icon size={24} aria-hidden="true" /></span><h3>{title}</h3><p>{description}</p><RegistrationInfo title="Registration Status" state={registration[kind]} />{kind === "individual" && <p className="text-sm font-semibold">{individualAvailable ? "Online registration is available." : "Online registration is currently unavailable."}</p>}{kind === "individual" ? <a className="mrit-button mrit-button--outline" href="/register/individual">View Individual Registration</a> : <span className="mrit-unavailable"><Info size={16} aria-hidden="true" /> Online form not available</span>}</article>)}
                     </div>
                 </div>
             </section>
             <section className="mrit-section mrit-section--tint">
                 <div className="mrit-container mrit-path-grid">
-                    <article id="privacy" className="mrit-public-card"><h2>Privacy Notices</h2>{publicPolicies.length ? publicPolicies.map(policy => <details key={policy.audience}><summary>{policy.title} · Version {policy.version} ({policy.audience})</summary><p className="mrit-policy-text">{policy.content}</p></details>) : <p>No public privacy notice has been published for this congress. This page does not accept registration submissions.</p>}</article>
+                    <article id="privacy" className="mrit-public-card"><h2>Privacy Notices</h2>{publicPolicies.length ? publicPolicies.map(policy => <details key={policy.audience}><summary>{policy.title} · Version {policy.version} ({policy.audience})</summary><div className="mt-3"><PolicyDocument content={policy.content}/></div></details>) : <p>No public privacy notice has been published for this congress. This page does not accept registration submissions.</p>}</article>
                     <article id="contact" className="mrit-public-card"><h2>Organizer contact</h2><p>Official contact details will be provided through the authorized congress information channels. No unverified contact details are listed here.</p></article>
                 </div>
             </section>

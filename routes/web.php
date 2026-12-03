@@ -15,3 +15,5 @@ require __DIR__.'/personnel-privacy.php';
 require __DIR__.'/congress-editions.php';
 require __DIR__.'/committee-invitations.php';
 require __DIR__.'/personnel-management.php';
+
+require __DIR__.'/participant-registration.php';

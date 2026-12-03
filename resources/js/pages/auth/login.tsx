@@ -2,6 +2,7 @@ import { Form, Head } from '@inertiajs/react';
 import { ArrowRight, Mail, X } from 'lucide-react';
 import { useRef, useState } from 'react';
 import InputError from '@/components/input-error';
+import PolicyDocument from '@/components/policy-document';
 import PasswordInput from '@/components/password-input';
 import TextLink from '@/components/text-link';
 import { Button } from '@/components/ui/button';
@@ -124,7 +125,7 @@ export default function Login({ status, canResetPassword, privacyPolicy }: Props
                         </div>
                         <button type="button" className="mrit-login-policy-close" aria-label="Close privacy notice" onClick={() => dialog.current?.close()}><X size={20} /></button>
                     </header>
-                    <div className="mrit-login-policy-content" tabIndex={0} role="region" aria-label="Privacy notice content">{privacyPolicy.content}</div>
+                    <div className="mrit-login-policy-content" tabIndex={0} role="region" aria-label="Privacy notice content"><PolicyDocument content={privacyPolicy.content}/></div>
                     <footer><Button type="button" onClick={() => dialog.current?.close()}>Close notice</Button></footer>
                 </dialog>
             )}
