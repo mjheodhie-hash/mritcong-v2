@@ -34,7 +34,7 @@ final class BulkRegistrationController extends Controller
         $mapping=null;
         if($r->filled('mapping')){try{$mapping=json_decode((string)$r->input('mapping'),true,8,JSON_THROW_ON_ERROR);}catch(\JsonException){throw ValidationException::withMessages(['roster'=>'Invalid column mapping.']);}if(!is_array($mapping))throw ValidationException::withMessages(['roster'=>'Invalid column mapping.']);}
         $members=BulkRoster::parse($file,$c,$mapping,$worksheet);$t['roster_format']=strtolower($file->getClientOriginalExtension());$t['roster_worksheet']=$worksheet;$hash=hash_file('sha256',$file->getRealPath());$t['roster_hash']=$hash;$t['roster_mapping']=$mapping;$t['roster_preview_key']=(string)\Illuminate\Support\Str::uuid();$r->session()->put(self::TICKET,$t);
-        return response()->json(['members'=>$members,'hash'=>$hash,'preview_key'=>$t['roster_preview_key'],'quote'=>BulkRoster::quote($c,count($members))])->header('Cache-Control','private, no-store');
+        return response()->json(['members'=>$members,'duplicate_names'=>BulkRoster::duplicateNames($members),'hash'=>$hash,'preview_key'=>$t['roster_preview_key'],'quote'=>BulkRoster::quote($c,count($members))])->header('Cache-Control','private, no-store');
     }
     public function store(Request $r,IndividualRegistration $s){
         $done=$r->session()->get(self::DONE);if($done&&hash_equals($done['key'],(string)$r->input('ticket_key')))return redirect('/register/bulk',303);

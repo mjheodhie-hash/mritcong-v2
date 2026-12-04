@@ -42,7 +42,7 @@ class RegistrationReviewController extends Controller
                 'c.id as claim_id','c.receipt_file_id','m.provider_name','m.account_name','m.account_number',DB::raw("EXISTS (SELECT 1 FROM qr_credentials q WHERE q.registration_id = r.id AND q.revoked_at IS NULL AND (q.expires_at IS NULL OR q.expires_at > CURRENT_TIMESTAMP)) AS has_ticket")])->withQueryString() : null;
         $canReview=$e && ($request->user()->can('mritcong.registration.manage',$e->id)||$request->user()->can('mritcong.finance.reconcile',$e->id));
         return Inertia::render('admin/registration-review',[
-            'edition'=>$e?->title,'rows'=>$rows,'search'=>$search,'status'=>$status,'canReview'=>(bool)$canReview,
+            'edition'=>$e?->title,'rows'=>$rows,'search'=>$search,'status'=>$status,'canReview'=>(bool)$canReview,'canCorrect'=>(bool)($e && $request->user()->can('mritcong.registration.manage',$e->id)),
         ]);
     }
 
@@ -50,7 +50,104 @@ class RegistrationReviewController extends Controller
     {
         $e=$this->edition($request);abort_unless($e,404);
         $r=DB::table('registrations')->where('id',$registration)->where('congress_edition_id',$e->id)->where('kind','bulk')->first();abort_unless($r,404);
-        return response()->json(DB::table('participants')->where('registration_id',$r->id)->orderBy('slot_number')->get(['id','full_name','email','contact_number','role','fee_class','status']))->header('Cache-Control','private, no-store');
+        $members=DB::table('participants')->where('registration_id',$r->id)->orderBy('slot_number')->get(['id','full_name','email','contact_number','role','role_detail','fee_class','status',DB::raw('(SELECT COALESCE(MAX(revision_number),0) FROM participant_revisions pr WHERE pr.participant_id=participants.id) AS revision_number')]);
+        return response()->json($members)->header('Cache-Control','private, no-store')->header('X-Roster-Review-Version',$this->rosterVersion($members));
+    }
+
+    private function rosterVersion(iterable $members): string
+    {
+        $rows=[];
+        foreach($members as $m)$rows[]=[(int)$m->id,$m->full_name,$m->email,$m->contact_number,$m->role,$m->role_detail,$m->status,(int)$m->revision_number];
+        return hash('sha256',json_encode($rows,JSON_THROW_ON_ERROR));
+    }
+
+    private function rosterError(string $message): never
+    {
+        throw ValidationException::withMessages(['roster'=>$message]);
+    }
+
+    private function memberValues(array|object $member): array
+    {
+        $m=(array)$member;
+        return ['full_name'=>$m['full_name'],'email'=>$m['email']?mb_strtolower($m['email']):null,'contact_number'=>$m['contact_number'],'role'=>$m['role'],'role_detail'=>$m['role_detail']];
+    }
+
+    private function sameValues(array $a,array $b): bool
+    {
+        ksort($a);ksort($b);return $a===$b;
+    }
+
+    // The original evidence remains immutable. Only a contiguous, audited correction
+    // chain can explain differences between the original and the operational roster.
+    private function verifiedRoster(object $r): \Illuminate\Support\Collection
+    {
+        $f=DB::table('registration_files')->where('registration_id',$r->id)->where('kind','roster')->sole();
+        if($f->disk!=='local'||!preg_match('/\Aregistration-rosters\/[a-f0-9-]{36}\.(csv|xlsx)\z/D',$f->storage_path)||!Storage::disk('local')->exists($f->storage_path))$this->rosterError('Original roster is missing.');
+        $bytes=Storage::disk('local')->get($f->storage_path);
+        if(!hash_equals($f->sha256,hash('sha256',$bytes)))$this->rosterError('Original roster failed integrity verification.');
+        $setting=\App\Models\EditionSetting::findOrFail($r->edition_setting_id);
+        $metadata=json_decode($r->additional_fields??'{}',true,512,JSON_THROW_ON_ERROR);
+        $format=pathinfo($f->storage_path,PATHINFO_EXTENSION);
+        if($format!==($metadata['roster_format']??'csv'))$this->rosterError('Original roster format changed.');
+        $members=\App\Services\BulkRoster::parseBytes($bytes,['s'=>$setting],$metadata['roster_mapping']??null,$format,$metadata['roster_worksheet']??null);
+        $saved=DB::table('participants')->where('registration_id',$r->id)->orderBy('slot_number')->lockForUpdate()->get();
+        if(count($members)!==(int)$r->participant_count||$saved->count()!==count($members))$this->rosterError('Roster count changed.');
+        $history=DB::table('participant_revisions')->where('registration_id',$r->id)->orderBy('revision_number')->get()->groupBy('participant_id');
+        foreach($members as $i=>$member){
+            $p=$saved[$i];$expected=$this->memberValues($member);$revision=0;
+            if((int)$p->slot_number!==$i+1||(int)$p->occupant_version!==1||$p->status!=='active')$this->rosterError('Unexpected slot state.');
+            foreach($history->get($p->id,collect()) as $h){
+                $before=json_decode($h->before_values,true,512,JSON_THROW_ON_ERROR);$after=json_decode($h->after_values,true,512,JSON_THROW_ON_ERROR);
+                if($h->kind!=='correction'||(int)$h->revision_number!==++$revision||(int)$h->previous_occupant_version!==1||(int)$h->new_occupant_version!==1||!is_array($before)||!is_array($after)||!$this->sameValues($before,$expected)||array_diff_key($expected,$after)||array_diff_key($after,$expected)||$after['role']!==$expected['role']||$after['role_detail']!==$expected['role_detail'])$this->rosterError('Correction history cannot be verified.');
+                $expected=$after;
+            }
+            $p->revision_number=$revision;
+            if(!$this->sameValues($expected,$this->memberValues($p))||$p->normalized_name!==IndividualRegistration::normalize($p->full_name)||$p->email!==$expected['email'])$this->rosterError('Roster no longer matches original evidence and verified correction history.');
+        }
+        return $saved;
+    }
+
+    private function ensureNoExternalDuplicate(object $r,string $name,?string $email): void
+    {
+        $duplicate=DB::table('registrations as r')->join('participants as p','p.registration_id','=','r.id')->where('r.congress_edition_id',$r->congress_edition_id)->where('r.id','<>',$r->id)->whereIn('r.status',['pending','on_hold','approved'])->where('p.status','active')->where('p.normalized_name',IndividualRegistration::normalize($name));
+        if($email)$duplicate->where(fn($q)=>$q->whereRaw('lower(p.email) = ?',[$email])->orWhere(fn($q)=>$q->whereNull('p.email')->where('r.institution_id',$r->institution_id)));
+        else $duplicate->where('r.institution_id',$r->institution_id);
+        if($duplicate->exists())$this->rosterError('Possible duplicate in another registration. Resolve the existing record before proceeding.');
+    }
+
+    public function correctParticipant(Request $request,int $registration,int $participant)
+    {
+        $v=$request->validate(['full_name'=>'required|string|max:255','email'=>'present|nullable|email:rfc|max:255','contact_number'=>['present','nullable','string','max:40','regex:/^[+0-9(). -]{7,40}$/D'],'expected_revision'=>'required|integer|min:0','reason'=>'required|string|max:1000','confirmed'=>'required|accepted']);
+        $name=trim($v['full_name']);$email=isset($v['email'])?mb_strtolower(trim($v['email'])):null;$phone=$v['contact_number']??null;
+        if($name===''||preg_match('/^[=+@-]|[\x00-\x1f\x7f]/u',$name)||($email&&preg_match('/^[=+@-]/',$email))||($phone&&strlen(preg_replace('/\D/','',$phone))<7)||trim($v['reason'])==='')$this->rosterError('Enter valid corrected details and the verified evidence reference.');
+        DB::transaction(function()use($request,$registration,$participant,$v,$name,$email,$phone){
+            $actor=DB::table('users')->where('id',$request->user()->id)->where('is_active',true)->whereNotNull('email_verified_at')->lockForUpdate()->first();abort_unless($actor,403);
+            $e=$this->edition($request,true);abort_unless($e,404);
+            abort_unless($request->user()->can('mritcong.registration.manage',$e->id),403);
+            $r=DB::table('registrations')->where('id',$registration)->where('congress_edition_id',$e->id)->where('kind','bulk')->lockForUpdate()->first();abort_unless($r,404);
+            if(!in_array($r->status,['pending','on_hold'],true)||DB::table('qr_credentials')->where('registration_id',$r->id)->exists())$this->rosterError('Only unapproved bulk registrations without issued credentials can be corrected here.');
+            $p=$this->verifiedRoster($r)->firstWhere('id',$participant);abort_unless($p,404);
+            $revision=(int)DB::table('participant_revisions')->where('participant_id',$p->id)->max('revision_number');
+            if($revision!==(int)$v['expected_revision'])$this->rosterError('This attendee changed. Reload the roster before editing.');
+            $before=$this->memberValues($p);$after=array_replace($before,['full_name'=>$name,'email'=>$email,'contact_number'=>$phone]);
+            if($before===$after)$this->rosterError('No details changed.');
+            $this->ensureNoExternalDuplicate($r,$name,$email);
+            $now=now();
+            DB::table('participant_revisions')->insert(['participant_id'=>$p->id,'registration_id'=>$r->id,'revision_number'=>$revision+1,'kind'=>'correction','previous_occupant_version'=>$p->occupant_version,'new_occupant_version'=>$p->occupant_version,'before_values'=>json_encode($before,JSON_THROW_ON_ERROR),'after_values'=>json_encode($after,JSON_THROW_ON_ERROR),'reason'=>trim($v['reason']),'changed_by'=>$actor->id,'occurred_at'=>$now]);
+            DB::table('participants')->where('id',$p->id)->update(['full_name'=>$name,'normalized_name'=>IndividualRegistration::normalize($name),'email'=>$email,'contact_number'=>$phone,'updated_at'=>$now]);
+            DB::table('audit_logs')->insert(['public_id'=>(string)Str::uuid(),'congress_edition_id'=>$e->id,'actor_user_id'=>$actor->id,'actor_type'=>'personnel','actor_role'=>$actor->account_type,'module'=>'registration','action'=>'participant.corrected','subject_type'=>'participant','subject_id'=>(string)$p->id,'result'=>'success','reason'=>'Verified correction recorded in restricted participant history.','metadata'=>json_encode(['registration_id'=>$r->id,'revision_number'=>$revision+1],JSON_THROW_ON_ERROR),'occurred_at'=>$now]);
+        });
+        return back(303);
+    }
+
+    public function correctionHistory(Request $request,int $registration,int $participant)
+    {
+        $e=$this->edition($request);abort_unless($e,404);
+        $p=DB::table('participants as p')->join('registrations as r','r.id','=','p.registration_id')->where('r.id',$registration)->where('r.congress_edition_id',$e->id)->where('r.kind','bulk')->where('p.id',$participant)->first(['p.id']);abort_unless($p,404);
+        $v=$request->validate(['before'=>'nullable|integer|min:1']);
+        $rows=DB::table('participant_revisions')->where('registration_id',$registration)->where('participant_id',$participant)->when(isset($v['before']),fn($q)=>$q->where('revision_number','<',$v['before']))->orderByDesc('revision_number')->limit(26)->get(['revision_number','kind','before_values','after_values','reason','changed_by','occurred_at']);
+        $more=$rows->count()>25;$items=$rows->take(25)->values()->map(function($h){$h->before_values=json_decode($h->before_values,true,512,JSON_THROW_ON_ERROR);$h->after_values=json_decode($h->after_values,true,512,JSON_THROW_ON_ERROR);return $h;});
+        return response()->json(['items'=>$items,'next_before'=>$more?(int)$items->last()->revision_number:null])->header('Cache-Control','private, no-store');
     }
 
     public function rosterFile(Request $request,int $registration)
@@ -80,7 +177,7 @@ class RegistrationReviewController extends Controller
             'verified_reference'=>'required_if:decision,approved|nullable|string|max:255',
             'verified_amount'=>['required_if:decision,approved','nullable','regex:/^\d{1,7}(?:\.\d{1,2})?$/D'],
             'verified_paid_at'=>'required_if:decision,approved|nullable|date_format:Y-m-d\TH:i',
-            'confirmed'=>'exclude_unless:decision,approved|required|accepted']);
+            'confirmed'=>'exclude_unless:decision,approved|required|accepted','distinct_people_confirmed'=>'nullable|boolean','duplicate_evidence'=>'nullable|string|max:1000','roster_review_version'=>'nullable|string|size:64']);
         DB::transaction(function()use($request,$registration,$v){
             $actor=DB::table('users')->where('id',$request->user()->id)->where('is_active',true)->whereNotNull('email_verified_at')->lockForUpdate()->first();
             abort_unless($actor,403);
@@ -92,21 +189,15 @@ class RegistrationReviewController extends Controller
             if (!$c || !in_array($c->status,['pending','on_hold'],true)||!in_array($r->status,['pending','on_hold'],true))
                 throw ValidationException::withMessages(['decision'=>'This registration has already been reviewed. Reload the list.']);
             $setting=DB::table('edition_settings')->where('id',$r->edition_setting_id)->first();
-            $now=now(); $decision=$v['decision'];
+            $now=now(); $decision=$v['decision']; $duplicateNames=[];
             if ($decision==='approved') {
                 if ($r->kind==='bulk') {
-                    $f=DB::table('registration_files')->where('registration_id',$r->id)->where('kind','roster')->sole();
-                    if($f->disk!=='local'||!preg_match('/\Aregistration-rosters\/[a-f0-9-]{36}\.(csv|xlsx)\z/D',$f->storage_path)||!Storage::disk('local')->exists($f->storage_path))throw ValidationException::withMessages(['decision'=>'Original roster is missing.']);
-                    $bytes=Storage::disk('local')->get($f->storage_path);
-                    if(!hash_equals($f->sha256,hash('sha256',$bytes)))throw ValidationException::withMessages(['decision'=>'Original roster failed integrity verification.']);
-                    $setting=\App\Models\EditionSetting::findOrFail($r->edition_setting_id);
-                    $metadata=json_decode($r->additional_fields??'{}',true,512,JSON_THROW_ON_ERROR);
-                    $format=pathinfo($f->storage_path,PATHINFO_EXTENSION);
-                    if($format!==($metadata['roster_format']??'csv'))throw ValidationException::withMessages(['decision'=>'Original roster format changed.']);
-                    $members=\App\Services\BulkRoster::parseBytes($bytes,['s'=>$setting],$metadata['roster_mapping']??null,$format,$metadata['roster_worksheet']??null);
-                    $saved=DB::table('participants')->where('registration_id',$r->id)->orderBy('slot_number')->get();
-                    if(count($members)!==(int)$r->participant_count||$saved->count()!==count($members))throw ValidationException::withMessages(['decision'=>'Roster count changed.']);
-                    foreach($members as $i=>$member)if($saved[$i]->full_name!==$member['full_name']||$saved[$i]->role!==$member['role']||$saved[$i]->role_detail!==$member['role_detail']||$saved[$i]->email!==($member['email']?mb_strtolower($member['email']):null)||$saved[$i]->contact_number!==$member['contact_number'])throw ValidationException::withMessages(['decision'=>'Roster no longer matches the original evidence.']);
+                    $saved=$this->verifiedRoster($r);
+                    $duplicateNames=\App\Services\BulkRoster::duplicateNames($saved);
+                    if($duplicateNames && (!$request->user()->can('mritcong.registration.manage',$e->id) || !$request->boolean('distinct_people_confirmed') || trim((string)($v['duplicate_evidence']??''))===''))
+                        throw ValidationException::withMessages(['distinct_people_confirmed'=>'Repeated names require Registration Committee verification of distinct people and a documented evidence reference.']);
+                    if($duplicateNames && !hash_equals($this->rosterVersion($saved),(string)($v['roster_review_version']??'')))$this->rosterError('Roster changed or was not reviewed. Reload and verify the repeated names before approval.');
+                    foreach($saved as $member)$this->ensureNoExternalDuplicate($r,$member->full_name,$member->email);
                 }
 
                 $current=DB::table('edition_settings')->where('congress_edition_id',$e->id)->where('status','published')->first();
@@ -140,7 +231,7 @@ class RegistrationReviewController extends Controller
             DB::table('audit_logs')->insert(['public_id'=>(string)Str::uuid(),'congress_edition_id'=>$e->id,'actor_user_id'=>$actor->id,
                 'actor_type'=>'personnel','actor_role'=>$actor->account_type,'module'=>'registration','action'=>'registration.'.$decision,
                 'subject_type'=>'registration','subject_id'=>(string)$r->id,'result'=>'success','reason'=>$v['reason'],
-                'metadata'=>json_encode(['claim_id'=>$c->id,'previous_status'=>$r->status],JSON_THROW_ON_ERROR),'occurred_at'=>$now]);
+                'metadata'=>json_encode(['claim_id'=>$c->id,'previous_status'=>$r->status,'distinct_name_groups_verified'=>count($duplicateNames),'duplicate_evidence'=>$duplicateNames?trim($v['duplicate_evidence']):null],JSON_THROW_ON_ERROR),'occurred_at'=>$now]);
         });
         return back(303);
     }

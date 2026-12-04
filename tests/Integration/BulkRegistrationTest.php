@@ -124,7 +124,7 @@ final class BulkRegistrationTest extends IntegrationTestCase
         $this->postJson('/register/bulk/preview',[])->assertUnprocessable();
         $this->postJson('/register/bulk/acknowledge',['revision'=>$c['revision'],'privacy'=>true,'participant_notice'=>true,'terms'=>true,'refund'=>true,'authority'=>true])->assertRedirect('/register/bulk');
         $session=$this->app['session']->driver();$ticket=$session->get('mritcong.bulk.agreement');self::assertIsArray($ticket);$this->withCookie($session->getName(),$session->getId())->withCredentials();
-        $csv="TEST ONLY Alpha,Faculty,,\nTEST ONLY Beta,Student,,\nTEST ONLY Gamma,Unspecified,,\nTEST ONLY Delta,Other,,\n";
+        $csv="TEST ONLY Alpha,Faculty,,\nTEST ONLY Alpha,Student,,\nTEST ONLY Gamma,Unspecified,,\nTEST ONLY Delta,Other,,\n";
         $mapping=['header'=>false,'columns'=>['full_name'=>0,'participant_role'=>1,'email'=>2,'contact_number'=>3]];
         $legacy=\App\Services\BulkRoster::parseBytes("first_name,middle_initial,last_name,suffix,year_level_or_role\nTEST,A,One,Jr.,Faculty\nTEST,,Two,,Fourth Year\n",$c);self::assertSame('TEST A One Jr.',$legacy[0]['full_name']);self::assertSame('Fourth Year',$legacy[1]['role_detail']);self::assertSame('unknown',$legacy[1]['role']);
         $format=$excel?'xlsx':'csv';
@@ -147,7 +147,7 @@ final class BulkRegistrationTest extends IntegrationTestCase
         $inspected=$this->post('/register/bulk/preview',['ticket_key'=>$ticket['key'],'roster'=>$file(),'inspect_only'=>'1'],['Accept'=>'application/json'])->assertOk()->assertJsonPath('sample.0.0','TEST ONLY Alpha')->assertJsonPath('width',$excel?2:4);
         if($excel)$inspected->assertJsonCount(2,'worksheets')->assertJsonPath('worksheet',1)->assertJsonPath('worksheets.1.name','Participants');
         foreach([['header'=>false,'columns'=>['full_name'=>0,'email'=>0]],['header'=>false,'columns'=>['full_name'=>8]]] as $invalid){try{\App\Services\BulkRoster::parseBytes($csv,$c,$invalid);self::fail('Invalid mapping accepted.');}catch(ValidationException $ex){self::assertArrayHasKey('roster',$ex->errors());}}
-        $preview=$this->post('/register/bulk/preview',['ticket_key'=>$ticket['key'],'roster'=>$file(),'mapping'=>json_encode($mapping)]+$sheet,['Accept'=>'application/json'])->assertOk()->assertJsonCount(4,'members')->assertJsonPath('quote.due',200000)->json();
+        $preview=$this->post('/register/bulk/preview',['ticket_key'=>$ticket['key'],'roster'=>$file(),'mapping'=>json_encode($mapping)]+$sheet,['Accept'=>'application/json'])->assertOk()->assertJsonCount(4,'members')->assertJsonPath('quote.due',200000)->assertJsonCount($excel?0:1,'duplicate_names')->json();
         $data=$this->details(['full_name'=>'TEST ONLY Representative','payment_reference'=>'BULKTEST001','payment_amount'=>'2000.00','ticket_key'=>$ticket['key'],'roster_hash'=>$preview['hash'],'roster_preview_key'=>$preview['preview_key'],'roster'=>$file(),'receipt'=>$this->receipt(),'authority'=>true,'faculty_count'=>1]);
         $this->withCookie($session->getName(),$session->getId());$this->postJson('/register/bulk',array_replace($data,['roster_preview_key'=>(string)\Illuminate\Support\Str::uuid()]))->assertUnprocessable();
         $data['roster']=$file();$data['receipt']=$this->receipt();
@@ -165,12 +165,39 @@ final class BulkRegistrationTest extends IntegrationTestCase
         self::assertSame($format,$metadata['roster_format']);self::assertSame($excel?1:null,$metadata['roster_worksheet']);
         $this->get('/manage/registrations/'.$r->id.'/roster-file')->assertOk()->assertDownload('original-roster.'.$format);
 
-        $this->postJson('/manage/registrations/'.$r->id.'/review',['claim_id'=>$claim->id,'decision'=>'approved','reason'=>'TEST ONLY verified','verified_reference'=>'BULKTEST001','verified_amount'=>'2000.00','verified_paid_at'=>now()->setTimezone('Asia/Manila')->subMinute()->format('Y-m-d\TH:i'),'confirmed'=>true])->assertRedirect();
+        $committee=DB::table('users')->insertGetId(['name'=>'TEST ONLY committee','email'=>'bulk-scan@example.invalid','password'=>Hash::make('Integration-only!42'),'email_verified_at'=>now(),'account_type'=>'committee','is_active'=>true,'created_at'=>now(),'updated_at'=>now()]);
+        DB::table('edition_memberships')->insert(['user_id'=>$committee,'congress_edition_id'=>$this->edition,'committee_role'=>'registration_committee','is_active'=>true,'assigned_by'=>$this->admin,'activated_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);
+        $member=DB::table('participants')->where('registration_id',$r->id)->where('full_name','TEST ONLY Gamma')->sole();
+        $correct='/manage/registrations/'.$r->id.'/participants/'.$member->id.'/correct';
+        $correction=['full_name'=>'TEST ONLY Gamma Corrected','email'=>'corrected@example.invalid','contact_number'=>'09123456789','expected_revision'=>0,'reason'=>'TEST ONLY representative confirmed spelling and contacts','confirmed'=>true];
+        $this->postJson($correct,$correction)->assertForbidden(); // Finance/admin is not the registration committee.
+        $this->adminBrowser($committee);
+        $this->postJson($correct,array_replace($correction,['confirmed'=>false]))->assertUnprocessable();
+        $this->postJson($correct,array_replace($correction,['full_name'=>'=BAD()']))->assertUnprocessable();
+        $this->postJson($correct,$correction)->assertRedirect();
+        $this->postJson($correct,$correction)->assertUnprocessable(); // stale revision
+        $updated=DB::table('participants')->where('id',$member->id)->sole();
+        self::assertSame('TEST ONLY Gamma Corrected',$updated->full_name);self::assertSame('corrected@example.invalid',$updated->email);self::assertSame('09123456789',$updated->contact_number);self::assertSame($member->occupant_version,$updated->occupant_version);self::assertSame($member->slot_number,$updated->slot_number);self::assertSame($member->slot_fee_centavos,$updated->slot_fee_centavos);
+        $history=DB::table('participant_revisions')->where('participant_id',$member->id)->sole();self::assertSame('correction',$history->kind);self::assertSame('TEST ONLY Gamma',json_decode($history->before_values,true)['full_name']);self::assertSame('TEST ONLY Gamma Corrected',json_decode($history->after_values,true)['full_name']);self::assertSame((int)$committee,(int)$history->changed_by);
+        self::assertSame($bytes,Storage::disk('local')->get($original->storage_path));$this->assertDatabaseCount('participants',4);$this->assertDatabaseCount('qr_credentials',0);
+        $this->getJson('/manage/registrations/'.$r->id.'/participants/'.$member->id.'/history')->assertOk()->assertJsonCount(1,'items')->assertJsonPath('items.0.before_values.full_name','TEST ONLY Gamma')->assertJsonPath('items.0.after_values.full_name','TEST ONLY Gamma Corrected');
+        $this->getJson('/manage/registrations/'.$r->id.'/participants/'.($member->id+100000).'/history')->assertNotFound();
+        $approval=['claim_id'=>$claim->id,'decision'=>'approved','reason'=>'TEST ONLY verified','verified_reference'=>'BULKTEST001','verified_amount'=>'2000.00','verified_paid_at'=>now()->setTimezone('Asia/Manila')->subMinute()->format('Y-m-d\TH:i'),'confirmed'=>true];
+        // Unrecorded changes must block approval even when the receipt is valid.
+        DB::table('participants')->where('id',$member->id)->update(['full_name'=>'TEST ONLY altered']);
+        $this->postJson('/manage/registrations/'.$r->id.'/review',$approval)->assertUnprocessable();
+        DB::table('participants')->where('id',$member->id)->update(['full_name'=>$updated->full_name]);
+        if(!$excel){
+            $this->postJson('/manage/registrations/'.$r->id.'/review',$approval)->assertUnprocessable()->assertJsonValidationErrors('distinct_people_confirmed');
+            $approval+=['distinct_people_confirmed'=>true,'duplicate_evidence'=>'TEST ONLY verified distinct attendees','roster_review_version'=>str_repeat('0',64)];
+            $this->postJson('/manage/registrations/'.$r->id.'/review',$approval)->assertUnprocessable()->assertJsonValidationErrors('roster');
+            $approval['roster_review_version']=$this->getJson('/manage/registrations/'.$r->id.'/roster')->assertOk()->headers->get('X-Roster-Review-Version');
+        }
+        $this->postJson('/manage/registrations/'.$r->id.'/review',$approval)->assertRedirect();
+        $this->postJson($correct,array_replace($correction,['expected_revision'=>1,'full_name'=>'TEST ONLY blocked']))->assertUnprocessable();
         $q=DB::table('qr_credentials')->where('registration_id',$r->id)->sole();self::assertSame('bulk',$q->kind);self::assertNull($q->participant_id);
         $token=\Illuminate\Support\Facades\Crypt::decryptString($q->token_ciphertext);
         $this->get('/manage/registrations/'.$r->id.'/ticket')->assertOk()->assertSee('Approved Bulk Registration');
-        $committee=DB::table('users')->insertGetId(['name'=>'TEST ONLY committee','email'=>'bulk-scan@example.invalid','password'=>Hash::make('Integration-only!42'),'email_verified_at'=>now(),'account_type'=>'committee','is_active'=>true,'created_at'=>now(),'updated_at'=>now()]);
-        DB::table('edition_memberships')->insert(['user_id'=>$committee,'congress_edition_id'=>$this->edition,'committee_role'=>'registration_committee','is_active'=>true,'assigned_by'=>$this->admin,'activated_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);
         $this->travel(1)->days();DB::table('edition_settings')->where('id',$this->setting)->update(['attendance_enabled'=>true,'attendance_opens_at'=>now()->subHour(),'attendance_closes_at'=>now()->addHour()]);$this->adminBrowser($committee);
         $scan=['token'=>$token,'source'=>'keyboard_scanner','request_id'=>(string)\Illuminate\Support\Str::uuid()];
         $this->postJson('/manage/attendance/scan',$scan)->assertOk()->assertJsonPath('result','selection_required');$this->assertDatabaseCount('attendance_records',0);

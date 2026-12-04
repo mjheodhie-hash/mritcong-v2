@@ -56,7 +56,7 @@ final class BulkRoster
         foreach($columns as $index)if(!is_int($index)||$index<0||$index>=$width)self::fail('Choose valid column numbers.');
         if(count(array_unique($columns))!==count($columns)|| (isset($columns['full_name']) ? (isset($columns['first_name'])||isset($columns['middle_initial'])||isset($columns['last_name'])||isset($columns['suffix'])) : (!isset($columns['first_name'],$columns['last_name']))) || (isset($columns['participant_role'])&&isset($columns['year_level_or_role'])))self::fail('Map either full name or first and last names, and use each column only once.');
         if($header)array_shift($rows);
-        $members=[];$seen=[];$max=min(500,(int)$c['s']->roster_max_rows,(int)($c['s']->maximum_bulk_size??500));
+        $members=[];$max=min(500,(int)$c['s']->roster_max_rows,(int)($c['s']->maximum_bulk_size??500));
         foreach($rows as $row){$line=$row['line'];$cells=$row['cells'];$r=[];foreach($columns as $field=>$index)$r[$field]=$cells[$index];
             if(!isset($columns['full_name'])&&(($r['first_name']??'')===''||($r['last_name']??'')===''))self::fail("Row $line: first and last names are required.");
             $name=$r['full_name']??implode(' ',array_filter([$r['first_name']??'',$r['middle_initial']??'',$r['last_name']??'',$r['suffix']??''],fn($v)=>$v!==''));
@@ -65,10 +65,14 @@ final class BulkRoster
             if($email!==''&&(mb_strlen($email)>255||!filter_var($email,FILTER_VALIDATE_EMAIL)||preg_match('/^[=+@-]/',$email)))self::fail("Row $line: invalid email.");
             if($phone!==''&&(!preg_match('/^[+0-9(). -]{7,40}$/D',$phone)||strlen(preg_replace('/\D/','',$phone))<7))self::fail("Row $line: invalid contact number.");
             if(!in_array($role,['student','faculty','professional','other','unknown'],true)) {if(isset($columns['year_level_or_role'])){$detail=$r['year_level_or_role'];$role='unknown';}else self::fail("Row $line: invalid participant role.");}
-            $key=IndividualRegistration::normalize($name);if(isset($seen[$key]))self::fail("Row $line: repeated name. Contact the organizer if these are distinct people.");$seen[$key]=true;
             $members[]=['full_name'=>$name,'email'=>$email?:null,'contact_number'=>$phone?:null,'role'=>$role,'role_detail'=>$detail];if(count($members)>$max)self::fail("Roster exceeds $max participants.");
         }
         if(count($members)<(int)$c['s']->minimum_bulk_size)self::fail('Roster does not meet the minimum group size.');return $members;
+    }
+    public static function duplicateNames(iterable $members): array {
+        $groups=[];
+        foreach($members as $member){$name=is_array($member)?$member['full_name']:$member->full_name;$groups[IndividualRegistration::normalize($name)][]=$name;}
+        return array_values(array_map(fn($names)=>['name'=>$names[0],'count'=>count($names)],array_filter($groups,fn($names)=>count($names)>1)));
     }
     public static function faculty(array $members,mixed $declared): ?int {
         $roles=array_column($members,'role');$identified=count(array_filter($roles,fn($r)=>$r==='faculty'));
