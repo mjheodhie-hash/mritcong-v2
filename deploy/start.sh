@@ -11,10 +11,20 @@ fail(){ printf '%s\n' "Startup blocked: $1" >&2; exit 1; }
 [[ "${DB_CONNECTION:-}" == pgsql && "${DB_HOST:-}" =~ ^[a-zA-Z0-9.-]+\.pooler\.supabase\.com$ && "${DB_PORT:-}" == 5432 && "${DB_DATABASE:-}" == postgres && "${DB_SSLMODE:-}" == verify-full && -z "${DB_URL:-}" ]] || fail 'Use the Supabase session pooler, separate DB variables and verified TLS.'
 [[ "${RAILWAY_VOLUME_MOUNT_PATH:-}" == /var/www/html/storage/app/private ]] || fail 'Attach the required private volume.'
 mountpoint -q /var/www/html/storage/app/private || fail 'Private volume not mounted.'
-[[ "${MRITCONG_PREVIEW_USER:-}" =~ ^[A-Za-z0-9._-]{3,50}$ ]] || fail 'Choose a restricted-access username (3-50 simple characters).'
-[[ -n "${MRITCONG_PREVIEW_PASSWORD:-}" ]] || fail 'Restricted-access password missing.'
-[[ ${#MRITCONG_PREVIEW_PASSWORD} -ge 16 ]] || fail 'Choose a restricted-access password of at least 16 characters.'
-[[ "${MRITCONG_PREVIEW_PASSWORD}" != *$'\n'* && "${MRITCONG_PREVIEW_PASSWORD}" != *$'\r'* ]] || fail 'Restricted-access password cannot contain line breaks.'
+apache_args=()
+case "${MRITCONG_PUBLIC_ACCESS:-false}" in
+    true)
+        apache_args=(-D MRITCONG_PUBLIC_ACCESS)
+        printf '%s\n' 'Public access enabled; Laravel authentication and authorization remain required for personnel.'
+        ;;
+    false)
+        [[ "${MRITCONG_PREVIEW_USER:-}" =~ ^[A-Za-z0-9._-]{3,50}$ ]] || fail 'Choose a restricted-access username (3-50 simple characters).'
+        [[ -n "${MRITCONG_PREVIEW_PASSWORD:-}" ]] || fail 'Restricted-access password missing.'
+        [[ ${#MRITCONG_PREVIEW_PASSWORD} -ge 16 ]] || fail 'Choose a restricted-access password of at least 16 characters.'
+        [[ "${MRITCONG_PREVIEW_PASSWORD}" != *$'\n'* && "${MRITCONG_PREVIEW_PASSWORD}" != *$'\r'* ]] || fail 'Restricted-access password cannot contain line breaks.'
+        ;;
+    *) fail 'Set MRITCONG_PUBLIC_ACCESS to true or false.' ;;
+esac
 # Use the system trust bundle by default; if Supabase requires its CA, supply the official certificate as a secret variable.
 export PGSSLROOTCERT=/etc/ssl/certs/ca-certificates.crt
 if [[ -n "${MRITCONG_DB_CA_PEM:-}" ]]; then
@@ -22,9 +32,13 @@ if [[ -n "${MRITCONG_DB_CA_PEM:-}" ]]; then
     chmod 644 /run/mritcong-db-ca.pem
     export PGSSLROOTCERT=/run/mritcong-db-ca.pem
 fi
-printf '%s\n' "$MRITCONG_PREVIEW_PASSWORD" | htpasswd -B -i -c /run/mritcong-preview.htpasswd "$MRITCONG_PREVIEW_USER" >/dev/null
-chown root:www-data /run/mritcong-preview.htpasswd
-chmod 640 /run/mritcong-preview.htpasswd
+if [[ "${MRITCONG_PUBLIC_ACCESS:-false}" == false ]]; then
+    printf '%s\n' "$MRITCONG_PREVIEW_PASSWORD" | htpasswd -B -i -c /run/mritcong-preview.htpasswd "$MRITCONG_PREVIEW_USER" >/dev/null
+    chown root:www-data /run/mritcong-preview.htpasswd
+    chmod 640 /run/mritcong-preview.htpasswd
+else
+    rm -f /run/mritcong-preview.htpasswd
+fi
 unset MRITCONG_PREVIEW_PASSWORD MRITCONG_DB_CA_PEM
 mkdir -p storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs bootstrap/cache
 chown -R www-data:www-data storage bootstrap/cache
@@ -36,5 +50,5 @@ runuser -u www-data -- php deploy/preflight.php
 a2dismod mpm_event mpm_worker
 a2enmod mpm_prefork
 
-apache2ctl configtest
-exec apache2-foreground
+apache2ctl -t "${apache_args[@]}"
+exec apache2-foreground "${apache_args[@]}"
