@@ -112,16 +112,22 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         $transport=\Illuminate\Support\Facades\Mail::mailer('smtp')->getSymfonyTransport();
         self::assertInstanceOf(\Illuminate\Mail\Transport\ArrayTransport::class,$transport);
         self::assertTrue(app(\App\Services\CongressDelivery::class)->ready());
+        $templateId=DB::table('email_template_versions')->insertGetId(['template_key'=>'registration_approved','version'=>1,'subject_template'=>'TEST ONLY approval subject','body_template'=>'TEST ONLY extra instructions','status'=>'published','created_by'=>$this->admin,'published_by'=>$this->admin,'published_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);
         DB::table('edition_settings')->where('id',$this->setting)->update(['approval_email_enabled'=>true]);
         $this->postJson('/manage/registrations/'.$r->id.'/review',['claim_id'=>$claim->id,'decision'=>'approved','reason'=>'TEST ONLY verified',
             'verified_reference'=>'TESTONLY001','verified_amount'=>'500.00','verified_paid_at'=>now()->setTimezone('Asia/Manila')->subMinute()->format('Y-m-d\TH:i'),'confirmed'=>true])->assertRedirect();
         $q=DB::table('qr_credentials')->where('registration_id',$r->id)->sole();
         $ticketMail=DB::table('email_messages')->where('kind','registration_approved')->sole();
         self::assertSame($r->contact_email,$ticketMail->recipient_email);
+        self::assertSame($templateId,(int)$ticketMail->email_template_version_id);
+        DB::table('email_template_versions')->where('id',$templateId)->update(['status'=>'retired','retired_at'=>now()]);
         $job=new \App\Jobs\SendCongressDelivery($ticketMail->id);config(['mritcong-delivery.enabled'=>false]);$job->handle(app(\App\Services\CongressDelivery::class));$this->assertDatabaseHas('email_messages',['id'=>$ticketMail->id,'status'=>'pending']);self::assertCount(0,$transport->messages());config(['mritcong-delivery.enabled'=>true]);$job->handle(app(\App\Services\CongressDelivery::class));$job->handle(app(\App\Services\CongressDelivery::class));
         $this->assertDatabaseHas('email_messages',['id'=>$ticketMail->id,'status'=>'accepted','payload_ciphertext'=>null]);
         self::assertCount(1,$transport->messages());
         $message=$transport->messages()->first()->getOriginalMessage();self::assertSame('image/png',$message->getAttachments()[0]->getMediaType().'/'.$message->getAttachments()[0]->getMediaSubtype());
+        self::assertSame('TEST ONLY approval subject',$message->getSubject());
+        self::assertStringContainsString('TEST ONLY extra instructions',$message->getTextBody());
+        self::assertStringContainsString('Do not post it publicly',$message->getTextBody());
         $token=\Illuminate\Support\Facades\Crypt::decryptString($q->token_ciphertext);
         self::assertSame(hash('sha256',$token),$q->token_hash);
         self::assertNotSame($token,$q->token_ciphertext);

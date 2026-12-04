@@ -14,6 +14,7 @@
 
         @viteReactRefresh
         @vite(['resources/css/app.css', 'resources/js/app.tsx', "resources/js/pages/{$page['component']}.tsx"])
+        @include('shared.brand-style')
         <x-inertia::head>
             <title>{{ config('app.name', 'MRITCONG') }}</title>
         </x-inertia::head>

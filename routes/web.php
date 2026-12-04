@@ -17,3 +17,8 @@ require __DIR__.'/committee-invitations.php';
 require __DIR__.'/personnel-management.php';
 
 require __DIR__.'/participant-registration.php';
+
+Route::middleware(['auth','verified','can:mritcong.admin'])->group(function () {
+    Route::get('/admin/system-customization', [\App\Http\Controllers\Admin\SystemCustomizationController::class,'index'])->name('admin.system-customization.index');
+    Route::post('/admin/system-customization', [\App\Http\Controllers\Admin\SystemCustomizationController::class,'publish'])->middleware('throttle:6,1')->name('admin.system-customization.publish');
+});

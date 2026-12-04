@@ -29,7 +29,8 @@ final class CongressDelivery
     }
     private function record(array $data): void
     {
-        $now=now();$id=DB::table('email_messages')->insertGetId($data+[
+        $now=now();$data['email_template_version_id']=app(SystemCustomization::class)->templateId($data['kind'],(int)$data['congress_edition_id']);
+        $id=DB::table('email_messages')->insertGetId($data+[
             'public_id'=>(string)Str::uuid(),'sender_email'=>config('mail.from.address'),'sender_name'=>config('mail.from.name'),
             'payload_ciphertext'=>Crypt::encryptString(json_encode(['reference'=>$data['idempotency_key']],JSON_THROW_ON_ERROR)),
             'status'=>'pending','available_at'=>$now,'expires_at'=>$now->copy()->addDays(7),'max_attempts'=>1,'created_at'=>$now,'updated_at'=>$now,
@@ -65,8 +66,8 @@ final class CongressDelivery
             $ticket=app(IndividualAttendance::class)->ticket($e,$r->id);
             if(!$q||!$ticket||!hash_equals($q->token_hash,$ticket->token_hash))return null;
             $token=Crypt::decryptString($ticket->token_ciphertext);if(!hash_equals($q->token_hash,hash('sha256',$token)))return null;
-            return ['subject'=>'MRITCONG registration approved','body'=>"Your registration for {$e->title} has been approved.\nReference: {$r->reference_code}\nPresent the attached private QR code to the registration committee. Do not post it publicly.",
-                'bytes'=>TicketQr::png($token),'name'=>$r->reference_code.'.png','mime'=>'image/png'];
+            return app(SystemCustomization::class)->renderMail($m,['subject'=>'MRITCONG registration approved','body'=>"Your registration for {$e->title} has been approved.\nReference: {$r->reference_code}\nPresent the attached private QR code to the registration committee. Do not post it publicly.",
+                'bytes'=>TicketQr::png($token),'name'=>$r->reference_code.'.png','mime'=>'image/png']);
         }
         if($m->kind!=='certificate_issued'||!$s->certificate_delivery_enabled||!$s->certificate_generation_enabled)return null;
         $c=DB::table('certificates')->where('id',$m->certificate_id)->where('registration_id',$r->id)->where('participant_id',$m->participant_id)->where('occupant_version',$m->occupant_version)->where('status','issued')->whereNull('revoked_at')->first();
@@ -75,7 +76,7 @@ final class CongressDelivery
         $valid=DB::table('evaluation_submissions as s')->join('attendance_records as a','a.id','=','s.attendance_record_id')->where('s.id',$c->evaluation_submission_id)->where('s.participant_id',$p->id)->where('s.registration_id',$r->id)->where('s.occupant_version',$p->occupant_version)->whereColumn('a.occupant_version','s.occupant_version')->whereNull('s.voided_at')->whereNull('a.voided_at')->exists();
         if(!$valid||!Storage::disk('local')->exists($c->storage_path))return null;
         $bytes=Storage::disk('local')->get($c->storage_path);if(!is_string($bytes)||!hash_equals($c->file_sha256,hash('sha256',$bytes)))return null;
-        return ['subject'=>'MRITCONG certificate of participation','body'=>"Your certificate for {$e->title} is attached.\nReference: {$c->reference_code}\nYou may verify its authenticity using the certificate verification page on the official system.",
-            'bytes'=>$bytes,'name'=>$c->reference_code.'.pdf','mime'=>'application/pdf'];
+        return app(SystemCustomization::class)->renderMail($m,['subject'=>'MRITCONG certificate of participation','body'=>"Your certificate for {$e->title} is attached.\nReference: {$c->reference_code}\nYou may verify its authenticity using the certificate verification page on the official system.",
+            'bytes'=>$bytes,'name'=>$c->reference_code.'.pdf','mime'=>'application/pdf']);
     }
 }

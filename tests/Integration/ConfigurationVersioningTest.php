@@ -410,4 +410,43 @@ final class ConfigurationVersioningTest extends IntegrationTestCase
         $this->assertDatabaseHas('edition_settings',['congress_edition_id'=>$id,'status'=>'published','public_individual_enabled'=>true,'public_bulk_enabled'=>true,'attendance_enabled'=>true,'bulk_substitution_enabled'=>true,'internal_participant_enabled'=>true,'walk_in_enabled'=>true]);
     }
 
+    public function test_branding_publication_is_versioned_contrast_checked_and_admin_only(): void
+    {
+        $url='/admin/system-customization';
+        $colors=\App\Services\SystemCustomization::COLORS;
+        $payload=['kind'=>'branding','scope'=>'global','base_version'=>0,'colors'=>$colors,'password'=>self::PASSWORD,'confirmed'=>true,'reason'=>'TEST ONLY authorized palette'];
+        $this->postJson($url,$payload)->assertUnauthorized();
+        $this->actingAs($this->admin);
+        $this->postJson($url,array_replace($payload,['colors'=>array_replace($colors,['primary_color'=>'#FFFFFF'])]))->assertUnprocessable();
+        $this->postJson($url,$payload)->assertRedirect($url);
+        $this->assertDatabaseHas('branding_versions',['version'=>1,'status'=>'published','primary_color'=>'#032902']);
+        self::assertStringContainsString('--brand-deep:#032902;',app(\App\Services\SystemCustomization::class)->css());
+        $this->postJson($url,$payload)->assertUnprocessable();
+        $this->postJson($url,array_replace($payload,['base_version'=>1,'colors'=>array_replace($colors,['primary_color'=>'#102030'])]))->assertRedirect($url);
+        $this->assertDatabaseHas('branding_versions',['version'=>1,'status'=>'retired']);
+        $this->assertDatabaseHas('branding_versions',['version'=>2,'status'=>'published','primary_color'=>'#102030']);
+        $committee=$this->personnel('committee');$this->acknowledge($committee);$this->establishCommitteeSession($committee);
+        $this->postJson($url,$payload)->assertForbidden();
+    }
+
+    public function test_email_template_publication_rejects_stale_versions_and_preserves_queued_content(): void
+    {
+        $this->actingAs($this->admin);
+        $url='/admin/system-customization';
+        $payload=['kind'=>'registration_approved','scope'=>'global','base_version'=>0,'subject'=>'TEST ONLY approved','body'=>'TEST ONLY additional instructions','password'=>self::PASSWORD,'confirmed'=>true,'reason'=>'TEST ONLY authorized'];
+        $this->postJson($url,array_replace($payload,['subject'=>"TEST ONLY\nInvalid"]))->assertUnprocessable();
+        $this->postJson($url,$payload)->assertRedirect($url);
+        $custom=app(\App\Services\SystemCustomization::class);
+        $id=$custom->templateId('registration_approved',999);
+        self::assertNotNull($id);
+        $message=(object)['email_template_version_id'=>$id,'kind'=>'registration_approved','congress_edition_id'=>999];
+        $this->postJson($url,array_replace($payload,['base_version'=>1,'subject'=>'TEST ONLY new']))->assertRedirect($url);
+        self::assertNotSame($id,$custom->templateId('registration_approved',999));
+        $content=$custom->renderMail($message,['subject'=>'Original','body'=>'Mandatory text','bytes'=>'attachment']);
+        self::assertSame('TEST ONLY approved',$content['subject']);
+        self::assertSame("Mandatory text\n\nTEST ONLY additional instructions",$content['body']);
+        self::assertSame('attachment',$content['bytes']);
+        $this->postJson($url,$payload)->assertUnprocessable();
+        $this->assertDatabaseHas('email_template_versions',['id'=>$id,'status'=>'retired']);
+    }
 }
