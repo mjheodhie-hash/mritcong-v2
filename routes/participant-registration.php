@@ -65,6 +65,8 @@ Route::middleware(['auth','verified','can:mritcong.workspace'])->group(function(
     Route::post('/manage/evaluation/{participant}/access',[\App\Http\Controllers\EvaluationController::class,'issue'])->whereNumber('participant')->middleware('throttle:30,1');
     Route::get('/manage/reports',[\App\Http\Controllers\CongressReportController::class,'index'])->name('reports.index');
     Route::get('/manage/reports/csv',[\App\Http\Controllers\CongressReportController::class,'csv'])->name('reports.csv');
+    Route::get('/manage/reports/xlsx',[\App\Http\Controllers\CongressReportController::class,'xlsx'])->name('reports.xlsx');
+    Route::get('/manage/reports/print',[\App\Http\Controllers\CongressReportController::class,'printable'])->name('reports.print');
     Route::post('/manage/attendance/manual-search',[\App\Http\Controllers\AttendanceController::class,'manualSearch'])->middleware('throttle:60,1,attendance-manual-search:');
     Route::post('/manage/attendance/manual',[\App\Http\Controllers\AttendanceController::class,'manual'])->middleware('throttle:30,1,attendance-manual:');
     Route::get('/manage/attendance',[\App\Http\Controllers\AttendanceController::class,'index'])->name('attendance.index');

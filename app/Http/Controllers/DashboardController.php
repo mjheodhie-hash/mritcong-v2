@@ -16,6 +16,8 @@ final class DashboardController extends Controller
         abort_unless($workspace, 403);
         $stats = null;
         $recent = [];
+        $history = [];
+        $delivery = null;
         if ($workspace['role'] === 'system_administrator') {
             $stats = [
                 'totalCongresses' => DB::table('congress_editions')->count(),
@@ -29,6 +31,18 @@ final class DashboardController extends Controller
                     'id' => (int) $edition->id, 'title' => $edition->title,
                     'start_date' => $edition->start_date, 'end_date' => $edition->end_date, 'venue' => $edition->venue,
                 ])->values();
+        }
+        if ($workspace['role'] === 'system_administrator') {
+            foreach ($recent as $edition) {
+                $id = $edition['id'];
+                $active = DB::table('participants as p')->join('registrations as r', 'r.id', '=', 'p.registration_id')->where('r.congress_edition_id', $id)->where('r.status', 'approved')->where('p.status', 'active');
+                $present = (clone $active)->whereExists(fn ($q) => $q->selectRaw('1')->from('attendance_records as a')->whereColumn('a.participant_id', 'p.id')->whereColumn('a.occupant_version', 'p.occupant_version')->whereNull('a.voided_at'))->count();
+                $history[] = ['id' => $id, 'title' => $edition['title'], 'approved' => $active->count(), 'present' => $present, 'institutions' => (clone $active)->distinct()->count('r.institution_id'), 'competitionEntries' => DB::table('competition_registrations')->where('congress_edition_id', $id)->where('status', 'approved')->count()];
+            }
+            $messages = DB::table('email_messages')->whereIn('kind', ['registration_approved', 'certificate_issued']);
+            $counts = (clone $messages)->selectRaw('status, count(*) as total')->groupBy('status')->pluck('total', 'status');
+            $delivery = ['ready' => app(\App\Services\CongressDelivery::class)->ready(), 'enabled' => config('mritcong-delivery.enabled') === true, 'counts' => []];
+            foreach (['pending', 'sending', 'accepted', 'uncertain', 'failed', 'cancelled'] as $status) $delivery['counts'][$status] = (int) ($counts[$status] ?? 0);
         }
         $registrationMetrics = $competitionMetrics = null;
         if ($edition = $workspace['currentCongress']) {
@@ -48,6 +62,6 @@ final class DashboardController extends Controller
                 $competitionMetrics=['entries'=>(clone $c)->count(),'pending'=>(clone $c)->whereIn('status',['pending','on_hold'])->count(),'approved'=>(clone $c)->where('status','approved')->count()];
             }
         }
-        return Inertia::render('dashboard', ['workspace' => $workspace, 'stats' => $stats, 'recentCongresses' => $recent,'registrationMetrics'=>$registrationMetrics,'competitionMetrics'=>$competitionMetrics]);
+        return Inertia::render('dashboard', ['workspace' => $workspace, 'stats' => $stats, 'recentCongresses' => $recent,'registrationMetrics'=>$registrationMetrics,'competitionMetrics'=>$competitionMetrics,'history'=>$history,'delivery'=>$delivery]);
     }
 }

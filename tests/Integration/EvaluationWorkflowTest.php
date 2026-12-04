@@ -184,6 +184,32 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         self::assertStringContainsString($r->reference_code,$response->streamedContent());
         $response=$this->get('/manage/reports/csv?status=rejected')->assertOk();
         self::assertStringNotContainsString($r->reference_code,$response->streamedContent());
+        $this->get('/manage/reports/print?status=approved')->assertOk()->assertSee($r->reference_code)->assertSee('Generated (Manila)');
+        $this->get('/manage/reports/print?status=rejected')->assertOk()->assertDontSee($r->reference_code);
+        $this->get('/manage/reports/print?view=schools')->assertOk()->assertSee('Institution summary');
+        foreach (['approved','rejected'] as $status) {
+            $book=$this->get('/manage/reports/xlsx?status='.$status)->assertOk()->assertHeader('Content-Type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')->getContent();
+            $temp=tempnam(sys_get_temp_dir(),'mrit-test-report-');
+            self::assertIsString($temp);
+            $zip=new \ZipArchive;
+            try {
+                file_put_contents($temp,$book);
+                self::assertTrue($zip->open($temp));
+                $sheet=$zip->getFromName('xl/worksheets/sheet1.xml');
+                self::assertIsString($sheet);
+                $document=new \DOMDocument; self::assertTrue($document->loadXML($sheet, LIBXML_NONET));
+                if ($status==='approved') self::assertStringContainsString($r->reference_code,$sheet);
+                else self::assertStringNotContainsString($r->reference_code,$sheet);
+                self::assertStringContainsString('Filter: status',$zip->getFromName('xl/worksheets/sheet2.xml'));
+                $zip->close();
+            } finally { unlink($temp); }
+        }
+        $unsafe=\App\Services\ReportWorkbook::sheet([['=1+1','<name> & José',500]]);
+        self::assertStringContainsString('t="inlineStr"',$unsafe);
+        self::assertStringContainsString('=1+1',$unsafe);
+        self::assertStringNotContainsString('<f>',$unsafe);
+        self::assertStringContainsString('&lt;name&gt; &amp; José',$unsafe);
+        self::assertStringContainsString('<v>500</v>',$unsafe);
         $this->postJson('/manage/certificates/'.$p->id.'/issue',['confirmed'=>true,'reason'=>'TEST ONLY issue'])->assertStatus(409);
         $this->adminBrowser();
         $this->post('/manage/certificates/publish',['title'=>'TEST ONLY certificate','artwork'=>UploadedFile::fake()->image('artwork.jpg',1600,900),'expected_version'=>0,'password'=>'Integration-only!42','confirmed'=>true,'reason'=>'TEST ONLY template'])->assertRedirect();
