@@ -33,3 +33,7 @@ private
 uploads
 private-data
 tests
+
+# Blank public templates only; confidential spreadsheets remain excluded.
+!public/templates/bulk-names.xlsx
+!public/templates/bulk-detailed.xlsx

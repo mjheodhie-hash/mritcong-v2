@@ -57,8 +57,8 @@ class RegistrationReviewController extends Controller
     {
         $e=$this->edition($request);abort_unless($e,404);
         $f=DB::table('registration_files as f')->join('registrations as r','r.id','=','f.registration_id')->where('r.congress_edition_id',$e->id)->where('r.id',$registration)->where('f.kind','roster')->first(['f.storage_path','f.disk','f.sha256']);
-        abort_unless($f&&$f->disk==='local'&&preg_match('/\Aregistration-rosters\/[a-f0-9-]{36}\.csv\z/D',$f->storage_path)&&Storage::disk('local')->exists($f->storage_path),404);
-        return Storage::disk('local')->download($f->storage_path,'original-roster.csv',['Content-Type'=>'application/octet-stream','Cache-Control'=>'private, no-store','X-Content-Type-Options'=>'nosniff']);
+        abort_unless($f&&$f->disk==='local'&&preg_match('/\Aregistration-rosters\/[a-f0-9-]{36}\.(csv|xlsx)\z/D',$f->storage_path)&&Storage::disk('local')->exists($f->storage_path),404);
+        return Storage::disk('local')->download($f->storage_path,'original-roster.'.pathinfo($f->storage_path,PATHINFO_EXTENSION),['Content-Type'=>'application/octet-stream','Cache-Control'=>'private, no-store','X-Content-Type-Options'=>'nosniff']);
     }
 
     public function receipt(Request $request, int $registration, int $file)
@@ -96,12 +96,14 @@ class RegistrationReviewController extends Controller
             if ($decision==='approved') {
                 if ($r->kind==='bulk') {
                     $f=DB::table('registration_files')->where('registration_id',$r->id)->where('kind','roster')->sole();
-                    if($f->disk!=='local'||!preg_match('/\Aregistration-rosters\/[a-f0-9-]{36}\.csv\z/D',$f->storage_path)||!Storage::disk('local')->exists($f->storage_path))throw ValidationException::withMessages(['decision'=>'Original roster is missing.']);
+                    if($f->disk!=='local'||!preg_match('/\Aregistration-rosters\/[a-f0-9-]{36}\.(csv|xlsx)\z/D',$f->storage_path)||!Storage::disk('local')->exists($f->storage_path))throw ValidationException::withMessages(['decision'=>'Original roster is missing.']);
                     $bytes=Storage::disk('local')->get($f->storage_path);
                     if(!hash_equals($f->sha256,hash('sha256',$bytes)))throw ValidationException::withMessages(['decision'=>'Original roster failed integrity verification.']);
                     $setting=\App\Models\EditionSetting::findOrFail($r->edition_setting_id);
                     $metadata=json_decode($r->additional_fields??'{}',true,512,JSON_THROW_ON_ERROR);
-                    $members=\App\Services\BulkRoster::parseBytes($bytes,['s'=>$setting],$metadata['roster_mapping']??null);
+                    $format=pathinfo($f->storage_path,PATHINFO_EXTENSION);
+                    if($format!==($metadata['roster_format']??'csv'))throw ValidationException::withMessages(['decision'=>'Original roster format changed.']);
+                    $members=\App\Services\BulkRoster::parseBytes($bytes,['s'=>$setting],$metadata['roster_mapping']??null,$format,$metadata['roster_worksheet']??null);
                     $saved=DB::table('participants')->where('registration_id',$r->id)->orderBy('slot_number')->get();
                     if(count($members)!==(int)$r->participant_count||$saved->count()!==count($members))throw ValidationException::withMessages(['decision'=>'Roster count changed.']);
                     foreach($members as $i=>$member)if($saved[$i]->full_name!==$member['full_name']||$saved[$i]->role!==$member['role']||$saved[$i]->role_detail!==$member['role_detail']||$saved[$i]->email!==($member['email']?mb_strtolower($member['email']):null)||$saved[$i]->contact_number!==$member['contact_number'])throw ValidationException::withMessages(['decision'=>'Roster no longer matches the original evidence.']);

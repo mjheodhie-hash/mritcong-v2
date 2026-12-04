@@ -27,12 +27,13 @@ final class BulkRegistrationController extends Controller
         $r->session()->forget(self::DONE);$r->session()->put(self::TICKET,$s->ticket($c));return redirect('/register/bulk',303);
     }
     public function preview(Request $r,IndividualRegistration $s){
-        [$c,$t]=$this->agreed($r,$s);$v=$r->validate(['ticket_key'=>'required|uuid','roster'=>'required|file|max:1024','mapping'=>'nullable|string|max:4096','inspect_only'=>'nullable|boolean']);abort_unless(hash_equals($t['key'],$v['ticket_key']),403);
-        $file=$r->file('roster');
-        if($r->boolean('inspect_only')){unset($t['roster_hash'],$t['roster_mapping'],$t['roster_preview_key']);$r->session()->put(self::TICKET,$t);return response()->json(BulkRoster::inspect($file,$c))->header('Cache-Control','private, no-store');}
+        [$c,$t]=$this->agreed($r,$s);$v=$r->validate(['ticket_key'=>'required|uuid','roster'=>'required|file|max:1024','mapping'=>'nullable|string|max:4096','inspect_only'=>'nullable|boolean','worksheet'=>'nullable|integer|min:0|max:19']);abort_unless(hash_equals($t['key'],$v['ticket_key']),403);
+        $file=$r->file('roster');$worksheet=isset($v['worksheet'])?(int)$v['worksheet']:null;
+        unset($t['roster_hash'],$t['roster_mapping'],$t['roster_preview_key'],$t['roster_format'],$t['roster_worksheet']);$r->session()->put(self::TICKET,$t);
+        if($r->boolean('inspect_only'))return response()->json(BulkRoster::inspect($file,$c,$worksheet))->header('Cache-Control','private, no-store');
         $mapping=null;
         if($r->filled('mapping')){try{$mapping=json_decode((string)$r->input('mapping'),true,8,JSON_THROW_ON_ERROR);}catch(\JsonException){throw ValidationException::withMessages(['roster'=>'Invalid column mapping.']);}if(!is_array($mapping))throw ValidationException::withMessages(['roster'=>'Invalid column mapping.']);}
-        $members=BulkRoster::parse($file,$c,$mapping);$hash=hash_file('sha256',$file->getRealPath());$t['roster_hash']=$hash;$t['roster_mapping']=$mapping;$t['roster_preview_key']=(string)\Illuminate\Support\Str::uuid();$r->session()->put(self::TICKET,$t);
+        $members=BulkRoster::parse($file,$c,$mapping,$worksheet);$t['roster_format']=strtolower($file->getClientOriginalExtension());$t['roster_worksheet']=$worksheet;$hash=hash_file('sha256',$file->getRealPath());$t['roster_hash']=$hash;$t['roster_mapping']=$mapping;$t['roster_preview_key']=(string)\Illuminate\Support\Str::uuid();$r->session()->put(self::TICKET,$t);
         return response()->json(['members'=>$members,'hash'=>$hash,'preview_key'=>$t['roster_preview_key'],'quote'=>BulkRoster::quote($c,count($members))])->header('Cache-Control','private, no-store');
     }
     public function store(Request $r,IndividualRegistration $s){

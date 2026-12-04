@@ -107,7 +107,9 @@ final class IndividualRegistration
                 if (!$institution || !$method) $this->fail('Select an available school and payment method.');
                 $reserved = (int)DB::table('registrations')->where('congress_edition_id',$e->id)
                     ->whereIn('status',['pending','on_hold','approved'])->sum('participant_count');
-                $members=$roster ? BulkRoster::parse($roster,$c,$ticket['roster_mapping']??null) : [['full_name'=>$data['full_name'],'email'=>$data['email'],'contact_number'=>$data['contact_number'],'role'=>$data['role'],'role_detail'=>$data['role_detail']]];
+                $format=$roster?strtolower($roster->getClientOriginalExtension()):null;
+                if($roster&&$format!==($ticket['roster_format']??'csv'))$this->fail('Preview the current roster format before submitting.','roster');
+                $members=$roster ? BulkRoster::parse($roster,$c,$ticket['roster_mapping']??null,$ticket['roster_worksheet']??null) : [['full_name'=>$data['full_name'],'email'=>$data['email'],'contact_number'=>$data['contact_number'],'role'=>$data['role'],'role_detail'=>$data['role_detail']]];
                 if ($roster && (!isset($data['roster_hash'],$ticket['roster_hash']) || !hash_equals($ticket['roster_hash'],$data['roster_hash']) || !hash_equals(hash_file('sha256',$roster->getRealPath()),$data['roster_hash']))) $this->fail('Preview the current roster before submitting.','roster');
                 $count=count($members);
                 $quote=BulkRoster::quote($c,$count); $fee=$quote['fee']; $free=$quote['free']; $due=$quote['due'];
@@ -159,7 +161,7 @@ final class IndividualRegistration
                     'public_id'=>$ticket['key'],'reference_code'=>$code,'congress_edition_id'=>$e->id,'edition_setting_id'=>$s->id,
                     'institution_id'=>$institution->id,'institution_name_snapshot'=>$institution->name,'kind'=>$kind,'source'=>'public','status'=>'pending',
                     'contact_name'=>$data['full_name'],'contact_email'=>$email,'contact_number'=>$data['contact_number'],
-                    'representative_is_authorized'=>(bool)$roster,'additional_fields'=>$roster?json_encode(['participant_notice_id'=>$c['privacy']->id,'participant_notice_hash'=>$c['privacy']->content_hash,'representative_confirmed_notice_distribution'=>true,'roster_mapping'=>$ticket['roster_mapping']??null],JSON_THROW_ON_ERROR):null,'participant_count'=>$count,'paid_slots'=>$count-$free,'free_slots'=>$free,
+                    'representative_is_authorized'=>(bool)$roster,'additional_fields'=>$roster?json_encode(['participant_notice_id'=>$c['privacy']->id,'participant_notice_hash'=>$c['privacy']->content_hash,'representative_confirmed_notice_distribution'=>true,'roster_mapping'=>$ticket['roster_mapping']??null,'roster_format'=>$format,'roster_worksheet'=>$ticket['roster_worksheet']??null],JSON_THROW_ON_ERROR):null,'participant_count'=>$count,'paid_slots'=>$count-$free,'free_slots'=>$free,
                     'faculty_count_mode'=>$roster?(isset($data['faculty_count'])?'count_only':(in_array('unknown',array_column($members,'role'),true)?'unknown':'member_roles')):'member_roles',
                     'declared_faculty_count'=>$roster?BulkRoster::faculty($members,$data['faculty_count']??null):($data['role']==='faculty'?1:0),
                     'unit_fee_centavos'=>$fee,'gross_centavos'=>$count*$fee,'discount_centavos'=>$free*$fee,'amount_due_centavos'=>$due,
@@ -173,9 +175,9 @@ final class IndividualRegistration
                         'role'=>$member['role'],'role_detail'=>$member['role_detail']??null,'fee_class'=>$isFree?'free':'paid','slot_fee_centavos'=>$isFree?0:$fee,'created_at'=>$now,'updated_at'=>$now]);
                 }
                 if ($roster) {
-                    $rosterBytes=file_get_contents($roster->getRealPath());$rosterPath='registration-rosters/'.Str::uuid().'.csv';
+                    $rosterBytes=file_get_contents($roster->getRealPath());$rosterPath='registration-rosters/'.Str::uuid().'.'.$format;
                     if (!Storage::disk('local')->put($rosterPath,$rosterBytes)) $this->fail('Roster storage failed.','roster');
-                    DB::table('registration_files')->insert(['public_id'=>(string)Str::uuid(),'registration_id'=>$id,'kind'=>'roster','disk'=>'local','storage_path'=>$rosterPath,'original_name'=>Str::limit(basename($roster->getClientOriginalName()),200,''),'mime_type'=>'text/csv','size_bytes'=>strlen($rosterBytes),'sha256'=>hash('sha256',$rosterBytes),'uploaded_at'=>$now]);
+                    DB::table('registration_files')->insert(['public_id'=>(string)Str::uuid(),'registration_id'=>$id,'kind'=>'roster','disk'=>'local','storage_path'=>$rosterPath,'original_name'=>Str::limit(basename($roster->getClientOriginalName()),200,''),'mime_type'=>$format==='xlsx'?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'text/csv','size_bytes'=>strlen($rosterBytes),'sha256'=>hash('sha256',$rosterBytes),'uploaded_at'=>$now]);
                 }
                 $path='registration-receipts/'.Str::uuid().'.'.$ext;
                 if (!Storage::disk('local')->put($path,$bytes)) $this->fail('Receipt storage failed. Please try again.','receipt');

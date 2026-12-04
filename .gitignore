@@ -76,3 +76,10 @@ yarn-error.log
 
 # Preserve directory placeholders
 !.gitignore
+
+# Exact exceptions: blank public templates and synthetic regression fixtures only.
+!/public/templates/bulk-names.xlsx
+!/public/templates/bulk-detailed.xlsx
+!/tests/Integration/fixtures/r9b/shared.xlsx
+!/tests/Integration/fixtures/r9b/inline.xlsx
+!/tests/Integration/fixtures/r9b/formula.xlsx

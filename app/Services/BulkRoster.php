@@ -10,11 +10,11 @@ final class BulkRoster
     private const FIELDS = ['full_name','first_name','middle_initial','last_name','suffix','participant_role','year_level_or_role','email','contact_number'];
     private static function bytes(UploadedFile $file,array $c): string {
         $size=$file->getSize();
-        if(!$size||$size>min((int)$c['s']->roster_max_bytes,1048576)||strtolower($file->getClientOriginalExtension())!=='csv')self::fail('Upload a UTF-8 CSV file, maximum 1 MB.');
+        if(!$size||$size>min((int)$c['s']->roster_max_bytes,1048576)||!in_array(strtolower($file->getClientOriginalExtension()),['csv','xlsx'],true))self::fail('Upload a UTF-8 CSV or XLSX file, maximum 1 MB.');
         $bytes=file_get_contents($file->getRealPath());if($bytes===false)self::fail('Roster could not be read.');return $bytes;
     }
-    public static function parse(UploadedFile $file,array $c,?array $mapping=null): array {
-        return self::parseBytes(self::bytes($file,$c),$c,$mapping);
+    public static function parse(UploadedFile $file,array $c,?array $mapping=null,?int $worksheet=null): array {
+        return self::parseBytes(self::bytes($file,$c),$c,$mapping,strtolower($file->getClientOriginalExtension()),$worksheet);
     }
     private static function rows(string $bytes,array $c): array {
         if(strlen($bytes)>min((int)$c['s']->roster_max_bytes,1048576)||!mb_check_encoding($bytes,'UTF-8')||str_contains($bytes,"\0"))self::fail('Roster must be UTF-8 text, maximum 1 MB.');
@@ -31,11 +31,20 @@ final class BulkRoster
         }
         if(!$rows)self::fail('Roster is empty.');return $rows;
     }
-    public static function inspect(UploadedFile $file,array $c): array {
-        $rows=self::rows(self::bytes($file,$c),$c);return ['sample'=>array_slice(array_column($rows,'cells'),0,4),'width'=>count($rows[0]['cells'])];
+    private static function document(string $bytes,array $c,string $format,?int $worksheet,bool $inspect): array {
+        if(strlen($bytes)>min((int)$c['s']->roster_max_bytes,1048576))self::fail('Roster exceeds the file size limit.');
+        if($format==='csv'&&$worksheet===null)return ['rows'=>self::rows($bytes,$c),'worksheets'=>[],'worksheet'=>null];
+        if($format!=='xlsx')self::fail('Invalid roster format or worksheet selection.');
+        $document=XlsxRoster::read($bytes,$worksheet,$inspect);
+        foreach($document['rows'] as $row)foreach($row['cells'] as $cell)if(mb_strlen($cell)>255||preg_match('/[\x00-\x1f\x7f]/u',$cell)||preg_match('/^[=@-]|^\+(?![0-9(). -]+$)/u',$cell))self::fail('Row '.$row['line'].': unsafe or overlong cell.');
+        return $document;
     }
-    public static function parseBytes(string $bytes,array $c,?array $mapping=null): array {
-        $rows=self::rows($bytes,$c);$width=count($rows[0]['cells']);
+    public static function inspect(UploadedFile $file,array $c,?int $worksheet=null): array {
+        $document=self::document(self::bytes($file,$c),$c,strtolower($file->getClientOriginalExtension()),$worksheet,true);$rows=$document['rows'];
+        return ['sample'=>array_slice(array_column($rows,'cells'),0,4),'width'=>count($rows[0]['cells']??[]),'worksheets'=>$document['worksheets'],'worksheet'=>$document['worksheet']];
+    }
+    public static function parseBytes(string $bytes,array $c,?array $mapping=null,string $format='csv',?int $worksheet=null): array {
+        $rows=self::document($bytes,$c,$format,$worksheet,false)['rows'];$width=count($rows[0]['cells']);
         if($mapping===null){
             $head=array_map(fn($v)=>str_replace(' ','_',mb_strtolower($v)),$rows[0]['cells']);
             $head=array_map(fn($v)=>$v==='name'?'full_name':$v,$head);
