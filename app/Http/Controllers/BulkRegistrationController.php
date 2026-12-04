@@ -27,15 +27,19 @@ final class BulkRegistrationController extends Controller
         $r->session()->forget(self::DONE);$r->session()->put(self::TICKET,$s->ticket($c));return redirect('/register/bulk',303);
     }
     public function preview(Request $r,IndividualRegistration $s){
-        [$c,$t]=$this->agreed($r,$s);$v=$r->validate(['ticket_key'=>'required|uuid','roster'=>'required|file|max:1024']);abort_unless(hash_equals($t['key'],$v['ticket_key']),403);
-        $file=$r->file('roster');$members=BulkRoster::parse($file,$c);$hash=hash_file('sha256',$file->getRealPath());$t['roster_hash']=$hash;$r->session()->put(self::TICKET,$t);
-        return response()->json(['members'=>$members,'hash'=>$hash,'quote'=>BulkRoster::quote($c,count($members))])->header('Cache-Control','private, no-store');
+        [$c,$t]=$this->agreed($r,$s);$v=$r->validate(['ticket_key'=>'required|uuid','roster'=>'required|file|max:1024','mapping'=>'nullable|string|max:4096','inspect_only'=>'nullable|boolean']);abort_unless(hash_equals($t['key'],$v['ticket_key']),403);
+        $file=$r->file('roster');
+        if($r->boolean('inspect_only')){unset($t['roster_hash'],$t['roster_mapping'],$t['roster_preview_key']);$r->session()->put(self::TICKET,$t);return response()->json(BulkRoster::inspect($file,$c))->header('Cache-Control','private, no-store');}
+        $mapping=null;
+        if($r->filled('mapping')){try{$mapping=json_decode((string)$r->input('mapping'),true,8,JSON_THROW_ON_ERROR);}catch(\JsonException){throw ValidationException::withMessages(['roster'=>'Invalid column mapping.']);}if(!is_array($mapping))throw ValidationException::withMessages(['roster'=>'Invalid column mapping.']);}
+        $members=BulkRoster::parse($file,$c,$mapping);$hash=hash_file('sha256',$file->getRealPath());$t['roster_hash']=$hash;$t['roster_mapping']=$mapping;$t['roster_preview_key']=(string)\Illuminate\Support\Str::uuid();$r->session()->put(self::TICKET,$t);
+        return response()->json(['members'=>$members,'hash'=>$hash,'preview_key'=>$t['roster_preview_key'],'quote'=>BulkRoster::quote($c,count($members))])->header('Cache-Control','private, no-store');
     }
     public function store(Request $r,IndividualRegistration $s){
         $done=$r->session()->get(self::DONE);if($done&&hash_equals($done['key'],(string)$r->input('ticket_key')))return redirect('/register/bulk',303);
-        [$c,$t]=$this->agreed($r,$s);$v=$r->validate(['ticket_key'=>'required|uuid','full_name'=>'required|string|max:255','email'=>'required|email:rfc|max:255','contact_number'=>['required','string','max:40','regex:/^[+0-9().\s-]{7,40}$/D'],'institution_id'=>'required|integer','payment_method_id'=>'required|integer','payment_reference'=>'required|string|max:255','payment_amount'=>['required','regex:/^\d{1,7}(?:\.\d{1,2})?$/D'],'receipt'=>'required|file|mimes:pdf,png,jpg,jpeg|max:5120','roster'=>'required|file|max:1024','roster_hash'=>'required|string|size:64','faculty_count'=>'nullable|integer|min:0|max:500','authority'=>'required|accepted']);
+        [$c,$t]=$this->agreed($r,$s);$v=$r->validate(['ticket_key'=>'required|uuid','full_name'=>'required|string|max:255','email'=>'required|email:rfc|max:255','contact_number'=>['required','string','max:40','regex:/^[+0-9().\s-]{7,40}$/D'],'institution_id'=>'required|integer','payment_method_id'=>'required|integer','payment_reference'=>'required|string|max:255','payment_amount'=>['required','regex:/^\d{1,7}(?:\.\d{1,2})?$/D'],'receipt'=>'required|file|mimes:pdf,png,jpg,jpeg|max:5120','roster'=>'required|file|max:1024','roster_hash'=>'required|string|size:64','roster_preview_key'=>'required|uuid','faculty_count'=>'nullable|integer|min:0|max:500','authority'=>'required|accepted']);
         abort_unless(hash_equals($t['key'],$v['ticket_key']),403);
-        if(!isset($t['roster_hash'])||!hash_equals($t['roster_hash'],$v['roster_hash']))throw ValidationException::withMessages(['roster'=>'Preview the current roster before submitting.']);
+        if(!isset($t['roster_hash'],$t['roster_preview_key'])||!hash_equals($t['roster_hash'],$v['roster_hash'])||!hash_equals($t['roster_preview_key'],$v['roster_preview_key']))throw ValidationException::withMessages(['roster'=>'Preview the current roster before submitting.']);
         if(strlen(preg_replace('/\D/','',$v['contact_number']))<7)throw ValidationException::withMessages(['contact_number'=>'Enter a valid contact number.']);
         $record=$s->submit($v,$t,$r->file('receipt'),$r->file('roster'));$r->session()->forget(self::TICKET);$r->session()->put(self::DONE,['key'=>$t['key'],'reference'=>$record->reference_code]);return redirect('/register/bulk',303);
     }

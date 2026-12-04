@@ -107,7 +107,7 @@ final class IndividualRegistration
                 if (!$institution || !$method) $this->fail('Select an available school and payment method.');
                 $reserved = (int)DB::table('registrations')->where('congress_edition_id',$e->id)
                     ->whereIn('status',['pending','on_hold','approved'])->sum('participant_count');
-                $members=$roster ? BulkRoster::parse($roster,$c) : [['full_name'=>$data['full_name'],'email'=>$data['email'],'contact_number'=>$data['contact_number'],'role'=>$data['role'],'role_detail'=>$data['role_detail']]];
+                $members=$roster ? BulkRoster::parse($roster,$c,$ticket['roster_mapping']??null) : [['full_name'=>$data['full_name'],'email'=>$data['email'],'contact_number'=>$data['contact_number'],'role'=>$data['role'],'role_detail'=>$data['role_detail']]];
                 if ($roster && (!isset($data['roster_hash'],$ticket['roster_hash']) || !hash_equals($ticket['roster_hash'],$data['roster_hash']) || !hash_equals(hash_file('sha256',$roster->getRealPath()),$data['roster_hash']))) $this->fail('Preview the current roster before submitting.','roster');
                 $count=count($members);
                 $quote=BulkRoster::quote($c,$count); $fee=$quote['fee']; $free=$quote['free']; $due=$quote['due'];
@@ -159,7 +159,7 @@ final class IndividualRegistration
                     'public_id'=>$ticket['key'],'reference_code'=>$code,'congress_edition_id'=>$e->id,'edition_setting_id'=>$s->id,
                     'institution_id'=>$institution->id,'institution_name_snapshot'=>$institution->name,'kind'=>$kind,'source'=>'public','status'=>'pending',
                     'contact_name'=>$data['full_name'],'contact_email'=>$email,'contact_number'=>$data['contact_number'],
-                    'representative_is_authorized'=>(bool)$roster,'additional_fields'=>$roster?json_encode(['participant_notice_id'=>$c['privacy']->id,'participant_notice_hash'=>$c['privacy']->content_hash,'representative_confirmed_notice_distribution'=>true],JSON_THROW_ON_ERROR):null,'participant_count'=>$count,'paid_slots'=>$count-$free,'free_slots'=>$free,
+                    'representative_is_authorized'=>(bool)$roster,'additional_fields'=>$roster?json_encode(['participant_notice_id'=>$c['privacy']->id,'participant_notice_hash'=>$c['privacy']->content_hash,'representative_confirmed_notice_distribution'=>true,'roster_mapping'=>$ticket['roster_mapping']??null],JSON_THROW_ON_ERROR):null,'participant_count'=>$count,'paid_slots'=>$count-$free,'free_slots'=>$free,
                     'faculty_count_mode'=>$roster?(isset($data['faculty_count'])?'count_only':(in_array('unknown',array_column($members,'role'),true)?'unknown':'member_roles')):'member_roles',
                     'declared_faculty_count'=>$roster?BulkRoster::faculty($members,$data['faculty_count']??null):($data['role']==='faculty'?1:0),
                     'unit_fee_centavos'=>$fee,'gross_centavos'=>$count*$fee,'discount_centavos'=>$free*$fee,'amount_due_centavos'=>$due,

@@ -7,34 +7,59 @@ use Illuminate\Validation\ValidationException;
 final class BulkRoster
 {
     private static function fail(string $message): never {throw ValidationException::withMessages(['roster'=>$message]);}
-    public static function parse(UploadedFile $file,array $c): array {
-        $size=$file->getSize();$s=$c['s'];
-        if(!$size||$size>min((int)$s->roster_max_bytes,1048576)||strtolower($file->getClientOriginalExtension())!=='csv')self::fail('Upload a UTF-8 CSV file, maximum 1 MB.');
-        $bytes=file_get_contents($file->getRealPath());return self::parseBytes($bytes,$c);
+    private const FIELDS = ['full_name','first_name','middle_initial','last_name','suffix','participant_role','year_level_or_role','email','contact_number'];
+    private static function bytes(UploadedFile $file,array $c): string {
+        $size=$file->getSize();
+        if(!$size||$size>min((int)$c['s']->roster_max_bytes,1048576)||strtolower($file->getClientOriginalExtension())!=='csv')self::fail('Upload a UTF-8 CSV file, maximum 1 MB.');
+        $bytes=file_get_contents($file->getRealPath());if($bytes===false)self::fail('Roster could not be read.');return $bytes;
     }
-    public static function parseBytes(string $bytes,array $c): array {
-        if(!mb_check_encoding($bytes,'UTF-8')||str_contains($bytes,"\0"))self::fail('Roster must be UTF-8 text.');
-        $bytes=preg_replace('/^\xEF\xBB\xBF/','',$bytes);
-        foreach(preg_split('/\r\n|\n|\r/',$bytes) as $i=>$line)if(!preg_match('/\A(?:"(?:[^"]|"")*"|[^",]*)(?:,(?:"(?:[^"]|"")*"|[^",]*))*\z/D',$line))self::fail('Malformed CSV quoting at row '.($i+1).'.');
-        $stream=fopen('php://temp','w+');fwrite($stream,$bytes);rewind($stream);
-        try {
-            $head=fgetcsv($stream,0,',','"','');if(!$head)self::fail('Missing roster header.');
-            $head=array_map(fn($v)=>str_replace(' ','_',mb_strtolower(trim((string)$v))),$head);
-            if(in_array('name',$head,true))$head=array_map(fn($v)=>$v==='name'?'full_name':$v,$head);
-            if(!in_array('full_name',$head,true)||count(array_unique($head))!==count($head)||array_diff($head,['full_name','participant_role','email','contact_number']))self::fail('Use the supplied CSV header: full_name,participant_role,email,contact_number (only full_name required).');
-            $rows=[];$seen=[];$line=1;$max=min(500,(int)$c['s']->roster_max_rows,(int)($c['s']->maximum_bulk_size??500));
-            while(($row=fgetcsv($stream,0,',','"',''))!==false){$line++;$row=array_map(fn($v)=>trim((string)$v),$row);if(!array_filter($row,fn($v)=>$v!==''))continue;
-                if(count($row)!==count($head))self::fail("Row $line: column count does not match the header.");
-                $r=array_combine($head,$row);$name=$r['full_name'];$email=$r['email']??'';$phone=$r['contact_number']??'';$role=mb_strtolower($r['participant_role']??'');$role=in_array($role,['','unspecified','unknown'],true)?'unknown':$role;
-                if($name===''||mb_strlen($name)>255||preg_match('/^[=+@-]|[\x00-\x1f\x7f]/u',$name))self::fail("Row $line: enter a valid name (no formulas).");
-                if($email!==''&&(mb_strlen($email)>255||!filter_var($email,FILTER_VALIDATE_EMAIL)||preg_match('/^[=+@-]/',$email)))self::fail("Row $line: invalid email.");
-                if($phone!==''&&(!preg_match('/^[+0-9(). -]{7,40}$/D',$phone)||strlen(preg_replace('/\D/','',$phone))<7))self::fail("Row $line: invalid contact number.");
-                if(!in_array($role,['student','faculty','professional','other','unknown'],true))self::fail("Row $line: invalid participant role.");
-                $key=IndividualRegistration::normalize($name);if(isset($seen[$key]))self::fail("Row $line: repeated name. Contact the organizer if these are distinct people.");$seen[$key]=true;
-                $rows[]=['full_name'=>$name,'email'=>$email?:null,'contact_number'=>$phone?:null,'role'=>$role,'role_detail'=>null];if(count($rows)>$max)self::fail("Roster exceeds $max participants.");
-            }
-            if(count($rows)<(int)$c['s']->minimum_bulk_size)self::fail('Roster does not meet the minimum group size.');return $rows;
-        }finally{fclose($stream);}
+    public static function parse(UploadedFile $file,array $c,?array $mapping=null): array {
+        return self::parseBytes(self::bytes($file,$c),$c,$mapping);
+    }
+    private static function rows(string $bytes,array $c): array {
+        if(strlen($bytes)>min((int)$c['s']->roster_max_bytes,1048576)||!mb_check_encoding($bytes,'UTF-8')||str_contains($bytes,"\0"))self::fail('Roster must be UTF-8 text, maximum 1 MB.');
+        $bytes=preg_replace('/^\xEF\xBB\xBF/','',$bytes);$rows=[];$width=null;
+        foreach(preg_split('/\r\n|\n|\r/',$bytes) as $i=>$line){
+            if(trim($line)==='')continue;
+            if(!preg_match('/\A(?:"(?:[^"]|"")*"|[^",]*)(?:,(?:"(?:[^"]|"")*"|[^",]*))*\z/D',$line))self::fail('Malformed CSV quoting at row '.($i+1).'.');
+            $row=array_map(fn($v)=>trim((string)$v),str_getcsv($line,',','"',''));
+            if(!array_filter($row,fn($v)=>$v!==''))continue;
+            $width??=count($row);
+            if($width>30||count($row)!==$width)self::fail('Row '.($i+1).': inconsistent column count (maximum 30 columns).');
+            foreach($row as $cell)if(mb_strlen($cell)>255||preg_match('/[\x00-\x1f\x7f]/u',$cell)||preg_match('/^[=@-]|^\+(?![0-9(). -]+$)/u',$cell))self::fail('Row '.($i+1).': unsafe or overlong cell.');
+            $rows[]=['line'=>$i+1,'cells'=>$row];if(count($rows)>501)self::fail('Roster exceeds 500 participants plus one header.');
+        }
+        if(!$rows)self::fail('Roster is empty.');return $rows;
+    }
+    public static function inspect(UploadedFile $file,array $c): array {
+        $rows=self::rows(self::bytes($file,$c),$c);return ['sample'=>array_slice(array_column($rows,'cells'),0,4),'width'=>count($rows[0]['cells'])];
+    }
+    public static function parseBytes(string $bytes,array $c,?array $mapping=null): array {
+        $rows=self::rows($bytes,$c);$width=count($rows[0]['cells']);
+        if($mapping===null){
+            $head=array_map(fn($v)=>str_replace(' ','_',mb_strtolower($v)),$rows[0]['cells']);
+            $head=array_map(fn($v)=>$v==='name'?'full_name':$v,$head);
+            if(count(array_unique($head))!==count($head)||array_diff($head,self::FIELDS))self::fail('Unrecognized columns. Use Map columns to confirm the roster layout.');
+            $mapping=['header'=>true,'columns'=>array_flip($head)];
+        }
+        $columns=$mapping['columns']??null;$header=$mapping['header']??null;
+        if(!is_bool($header)||!is_array($columns)||array_diff(array_keys($columns),self::FIELDS))self::fail('Invalid column mapping.');
+        foreach($columns as $index)if(!is_int($index)||$index<0||$index>=$width)self::fail('Choose valid column numbers.');
+        if(count(array_unique($columns))!==count($columns)|| (isset($columns['full_name']) ? (isset($columns['first_name'])||isset($columns['middle_initial'])||isset($columns['last_name'])||isset($columns['suffix'])) : (!isset($columns['first_name'],$columns['last_name']))) || (isset($columns['participant_role'])&&isset($columns['year_level_or_role'])))self::fail('Map either full name or first and last names, and use each column only once.');
+        if($header)array_shift($rows);
+        $members=[];$seen=[];$max=min(500,(int)$c['s']->roster_max_rows,(int)($c['s']->maximum_bulk_size??500));
+        foreach($rows as $row){$line=$row['line'];$cells=$row['cells'];$r=[];foreach($columns as $field=>$index)$r[$field]=$cells[$index];
+            if(!isset($columns['full_name'])&&(($r['first_name']??'')===''||($r['last_name']??'')===''))self::fail("Row $line: first and last names are required.");
+            $name=$r['full_name']??implode(' ',array_filter([$r['first_name']??'',$r['middle_initial']??'',$r['last_name']??'',$r['suffix']??''],fn($v)=>$v!==''));
+            $email=$r['email']??'';$phone=$r['contact_number']??'';$detail=null;$role=mb_strtolower($r['participant_role']??$r['year_level_or_role']??'');$role=in_array($role,['','unspecified','unknown'],true)?'unknown':$role;
+            if($name===''||mb_strlen($name)>255||preg_match('/^[=+@-]|[\x00-\x1f\x7f]/u',$name))self::fail("Row $line: enter a valid name (no formulas).");
+            if($email!==''&&(mb_strlen($email)>255||!filter_var($email,FILTER_VALIDATE_EMAIL)||preg_match('/^[=+@-]/',$email)))self::fail("Row $line: invalid email.");
+            if($phone!==''&&(!preg_match('/^[+0-9(). -]{7,40}$/D',$phone)||strlen(preg_replace('/\D/','',$phone))<7))self::fail("Row $line: invalid contact number.");
+            if(!in_array($role,['student','faculty','professional','other','unknown'],true)) {if(isset($columns['year_level_or_role'])){$detail=$r['year_level_or_role'];$role='unknown';}else self::fail("Row $line: invalid participant role.");}
+            $key=IndividualRegistration::normalize($name);if(isset($seen[$key]))self::fail("Row $line: repeated name. Contact the organizer if these are distinct people.");$seen[$key]=true;
+            $members[]=['full_name'=>$name,'email'=>$email?:null,'contact_number'=>$phone?:null,'role'=>$role,'role_detail'=>$detail];if(count($members)>$max)self::fail("Roster exceeds $max participants.");
+        }
+        if(count($members)<(int)$c['s']->minimum_bulk_size)self::fail('Roster does not meet the minimum group size.');return $members;
     }
     public static function faculty(array $members,mixed $declared): ?int {
         $roles=array_column($members,'role');$identified=count(array_filter($roles,fn($r)=>$r==='faculty'));
