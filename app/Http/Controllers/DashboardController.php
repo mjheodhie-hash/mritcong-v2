@@ -41,7 +41,7 @@ final class DashboardController extends Controller
                 $registrationMetrics=['registrations'=>(clone $r)->count(),'pending'=>(clone $r)->whereIn('status',['pending','on_hold'])->count(),
                     'approvedAttendees'=>$p->count(),'present'=>$present->count(),'evaluated'=>$evaluated->count(),
                     'certificates'=>(clone $evaluated)->whereExists(fn($q)=>$q->selectRaw('1')->from('certificates as c')->whereColumn('c.participant_id','p.id')->whereColumn('c.occupant_version','p.occupant_version')->where('c.status','issued')->whereNull('c.revoked_at')->whereExists(fn($s)=>$s->selectRaw('1')->from('evaluation_submissions as es')->join('attendance_records as ar','ar.id','=','es.attendance_record_id')->whereColumn('es.id','c.evaluation_submission_id')->whereColumn('es.participant_id','p.id')->whereColumn('es.occupant_version','p.occupant_version')->whereColumn('ar.occupant_version','p.occupant_version')->whereNull('es.voided_at')->whereNull('ar.voided_at')))->count(),
-                    'verifiedCentavos'=>(int)DB::table('payment_transactions')->where('congress_edition_id',$id)->where('status','verified')->sum('verified_amount_centavos')];
+                    'verifiedCentavos'=>(int)DB::table('payment_allocations as a')->join('payment_transactions as t','t.id','=','a.payment_transaction_id')->where('a.congress_edition_id',$id)->whereNull('a.reversed_at')->where('t.status','verified')->sum('a.amount_centavos')];
             }
             if ($request->user()->can('mritcong.competition.reports',$id)) {
                 $c=DB::table('competition_registrations')->where('congress_edition_id',$id);

@@ -22,7 +22,6 @@ class EditionSettingsController extends Controller
         'certificate_delivery_enabled', 'approval_email_enabled',
     ];
     private const UNAVAILABLE = [
-        'internal_competition_enabled',
         'individual_substitution_enabled',
         'payment_resubmission_enabled', 'allow_other_institutions',
     ];
@@ -207,8 +206,12 @@ class EditionSettingsController extends Controller
             if ($draft->public_bulk_enabled && (!$draft->bulk_opens_at || !$draft->bulk_closes_at || $draft->bulk_opens_at >= $draft->bulk_closes_at || $draft->regular_fee_centavos <= 0 || blank($draft->registration_terms) || blank($draft->no_refund_policy) || $draft->minimum_bulk_size>500)) {
                 throw ValidationException::withMessages(['confirmed'=>'Bulk Registration needs valid opening and closing times, a positive fee, terms, a refund policy and a supported group size (maximum 500 rows).']);
             }
-            if ($draft->public_competition_enabled && (!$draft->competition_opens_at || !$draft->competition_closes_at || $draft->competition_opens_at >= $draft->competition_closes_at || !DB::table('competition_versions')->where('congress_edition_id',$edition)->where('status','published')->where('fee_centavos',0)->exists())) {
-                throw ValidationException::withMessages(['confirmed'=>'Competition Registration requires published no-fee competition mechanics and valid opening and closing times.']);
+            if ($draft->internal_competition_enabled && !DB::table('competition_versions')->where('congress_edition_id',$edition)->where('status','published')->whereNotNull('fee_centavos')->exists()) throw ValidationException::withMessages(['confirmed'=>'Internal competition registration needs published mechanics.']);
+            if ($draft->public_competition_enabled && (!$draft->competition_opens_at || !$draft->competition_closes_at || $draft->competition_opens_at >= $draft->competition_closes_at || !DB::table('competition_versions')->where('congress_edition_id',$edition)->where('status','published')->whereNotNull('fee_centavos')->exists())) {
+                throw ValidationException::withMessages(['confirmed'=>'Competition Registration requires published competition mechanics with configured fees and valid opening and closing times.']);
+            }
+            if (($draft->public_competition_enabled || $draft->internal_competition_enabled) && !DB::table('competition_versions')->where('congress_edition_id',$edition)->where('status','published')->where('fee_centavos',0)->exists() && !DB::table('edition_payment_methods')->where('edition_setting_id',$draft->id)->where('is_active',true)->whereIn('method_type',['bank_transfer','e_wallet'])->get()->contains(fn($m)=>filled($m->account_name)&&filled($m->account_number)&&filled($m->instructions))) {
+                throw ValidationException::withMessages(['confirmed'=>'Paid competition registration requires a configured bank or e-wallet payment method.']);
             }
             if ($draft->bulk_substitution_enabled && (!$draft->substitution_closes_at || blank($draft->substitution_policy) || blank($draft->no_refund_policy))) {
                 throw ValidationException::withMessages(['confirmed'=>'Bulk substitutions require a cutoff, substitution policy and refund policy.']);

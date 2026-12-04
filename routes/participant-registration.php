@@ -107,7 +107,16 @@ Route::prefix('register/competition')->group(function(){
 });
 Route::middleware(['auth','verified','can:mritcong.workspace'])->prefix('manage/competitions')->group(function(){
     Route::get('/',[\App\Http\Controllers\CompetitionController::class,'index']);
+    Route::get('/export',[\App\Http\Controllers\CompetitionController::class,'csv'])->middleware('throttle:15,1,competition-export:');
+    Route::get('/{entry}/submission/{submission}',[\App\Http\Controllers\CompetitionController::class,'supporting'])->whereNumber(['entry','submission'])->middleware('throttle:60,1,competition-submission:');
+    Route::prefix('internal')->group(function(){
+        Route::get('/',[\App\Http\Controllers\CompetitionController::class,'show']);
+        Route::post('/acknowledge',[\App\Http\Controllers\CompetitionController::class,'acknowledge'])->middleware('throttle:15,1,competition-internal-agreement:');
+        Route::post('/',[\App\Http\Controllers\CompetitionController::class,'store'])->middleware('throttle:8,1,competition-internal-submit:');
+        Route::post('/restart',[\App\Http\Controllers\CompetitionController::class,'restart'])->middleware('throttle:15,1,competition-internal-restart:');
+    });
     Route::post('/publish',[\App\Http\Controllers\CompetitionController::class,'publish'])->middleware(['can:mritcong.admin','throttle:6,1,competition-publish:']);
     Route::post('/{participant}/access',[\App\Http\Controllers\CompetitionController::class,'issue'])->whereNumber('participant')->middleware('throttle:60,1,competition-access:');
+    Route::get('/{entry}/receipt',[\App\Http\Controllers\CompetitionController::class,'receipt'])->whereNumber('entry')->middleware('throttle:60,1,competition-receipt:');
     Route::post('/{entry}/review',[\App\Http\Controllers\CompetitionController::class,'review'])->whereNumber('entry')->middleware('throttle:30,1,competition-review:');
 });

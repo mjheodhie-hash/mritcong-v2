@@ -273,6 +273,7 @@ class RegistrationReviewController extends Controller
                 if (!$method || !$file || $file->disk!=='local' || !Storage::disk('local')->exists($file->storage_path)
                     || !hash_equals($file->sha256,hash('sha256',Storage::disk('local')->get($file->storage_path))))
                     throw ValidationException::withMessages(['decision'=>'The original payment evidence is unavailable or changed.']);
+                if(DB::table('competition_submissions as f')->join('competition_payment_claims as c','c.receipt_submission_id','=','f.id')->where('c.status','verified')->where('f.sha256',$file->sha256)->exists())throw ValidationException::withMessages(['verified_reference'=>'This receipt is already used by a verified competition payment.']);
                 $ref=IndividualRegistration::reference($v['verified_reference']);
                 $amount=IndividualRegistration::centavos($v['verified_amount']);
                 $paid=\Carbon\CarbonImmutable::createFromFormat('!Y-m-d\TH:i',$v['verified_paid_at'],'Asia/Manila')->utc();

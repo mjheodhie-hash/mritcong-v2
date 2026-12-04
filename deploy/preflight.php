@@ -30,7 +30,7 @@ try {
         $admins = DB::table('users')->where('account_type', 'super_admin')->where('is_active', true)->whereNotNull('email_verified_at')->count();
         if ($admins !== 1 || !app(\App\Services\PersonnelPrivacy::class)->current()) stopDeployment('verified active administrator or valid published personnel privacy notice missing');
         $paths = 0; $missing = 0;
-        foreach ([['registration_files','storage_path'],['certificate_templates','artwork_path'],['certificates','storage_path'],['edition_payment_methods','payment_qr_path']] as [$table,$column]) {
+        foreach ([['registration_files','storage_path'],['competition_submissions','storage_path'],['certificate_templates','artwork_path'],['certificates','storage_path'],['edition_payment_methods','payment_qr_path']] as [$table,$column]) {
             foreach (DB::table($table)->whereNotNull($column)->select($column)->cursor() as $row) {
                 $path = $row->$column; ++$paths;
                 if (!is_string($path) || !$disk->exists($path)) ++$missing;
