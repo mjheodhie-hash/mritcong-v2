@@ -133,6 +133,27 @@ final class BulkRegistrationTest extends IntegrationTestCase
         $this->postJson('/manage/attendance/scan',$scan)->assertOk()->assertJsonPath('added',2);$this->assertDatabaseCount('attendance_records',2);
         $scan['request_id']=(string)\Illuminate\Support\Str::uuid();$this->postJson('/manage/attendance/scan',$scan)->assertOk()->assertJsonPath('result','already_scanned');
         $scan['request_id']=(string)\Illuminate\Support\Str::uuid();$scan['selected']=[['id'=>$roster[2]['id'],'version'=>99]];$this->postJson('/manage/attendance/scan',$scan)->assertOk()->assertJsonPath('result','blocked');$this->assertDatabaseCount('attendance_records',2);
+        $query='/manage/reports?view=schools&kind=bulk&status=approved';
+        $this->get($query)->assertOk()->assertInertia(fn ($page) => $page
+            ->where('rows.total',1)
+            ->where('rows.data.0.approved',4)->where('rows.data.0.present',2)
+            ->where('rows.data.0.not_checked_in',2)->where('rows.data.0.bulk',4)
+            ->where('rows.data.0.identified_faculty',1)->where('rows.data.0.unknown_role',1));
+        $csv=$this->get('/manage/reports/csv?view=schools&kind=bulk&status=approved')->assertOk()->streamedContent();
+        $records=array_map(fn($line)=>str_getcsv($line,',','"',''),explode("\n",trim($csv)));
+        self::assertCount(2,$records);
+        self::assertSame(['TEST ONLY congress','TEST ONLY institution','4','2','2','50.00','0','4','1','1'],$records[1]);
+        $this->get('/manage/reports?attendance=present&kind=bulk')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',2));
+        $this->get('/manage/reports?attendance=not_checked_in&kind=bulk')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',2));
+        $this->get('/manage/reports?kind=individual')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',0));
+        $this->get('/manage/reports?sort=invalid')->assertStatus(422);
+        $archived=DB::table('congress_editions')->insertGetId(['edition_number'=>500,'year'=>2034,'title'=>'TEST ONLY archive','slug'=>'test-only-archive','status'=>'archived','is_current'=>false,'created_at'=>now(),'updated_at'=>now()]);
+        $this->get('/manage/reports?edition='.$archived)->assertForbidden();
+        $this->get('/manage/reports/csv?edition='.$archived)->assertForbidden();
+        $this->adminBrowser();
+        $this->get('/manage/reports?edition='.$archived)->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',0));
+        DB::table('congress_editions')->where('id',$this->edition)->update(['status'=>'archived','is_current'=>false,'archived_at'=>now()]);
+        $this->get('/manage/reports?edition='.$this->edition.'&view=schools')->assertOk()->assertInertia(fn($page)=>$page->where('rows.data.0.approved',4)->where('rows.data.0.present',2));
     }
 
     public function test_competition_links_only_approved_attendees_and_enforces_version_and_roles(): void
