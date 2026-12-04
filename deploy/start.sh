@@ -31,5 +31,10 @@ chown -R www-data:www-data storage bootstrap/cache
 chmod 750 storage/app/private
 # No migration, seed, key generation, outbox recovery or queue worker on startup.
 runuser -u www-data -- php deploy/preflight.php
+
+# Ensure Apache uses only the PHP-compatible MPM.
+a2dismod mpm_event mpm_worker
+a2enmod mpm_prefork
+
 apache2ctl configtest
 exec apache2-foreground
