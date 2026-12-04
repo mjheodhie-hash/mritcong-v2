@@ -16,15 +16,16 @@ final class IndividualRegistration
     public const TICKET = 'mritcong.individual.agreement';
     public const DONE = 'mritcong.individual.completed';
 
-    public function configuration(bool $lock = false, string $kind = 'individual'): ?array
+    public function configuration(bool $lock = false, string $kind = 'individual', ?\App\Models\User $actor = null): ?array
     {
         $q = DB::table('congress_editions')->where('status','published')->where('is_current',true);
         $edition = ($lock ? $q->lockForUpdate() : $q)->first();
         $now = CarbonImmutable::now('Asia/Manila');
         if (!$edition || !$edition->end_date || $edition->end_date < $now->toDateString()) return null;
         $s = EditionSetting::forEdition($edition->id)->published()->first();
-        if (!$s || !$s->{'public_'.$kind.'_enabled'} || !$s->{$kind.'_opens_at'} || !$s->{$kind.'_closes_at'}
-            || $now->lt($s->{$kind.'_opens_at'}) || $now->gte($s->{$kind.'_closes_at'})
+        if ($actor && ($kind !== 'individual' || !app(PersonnelAuthorization::class)->allows($actor,'registration.manage',$edition->id))) return null;
+        if (!$s || ($actor ? !$s->internal_participant_enabled : (!$s->{'public_'.$kind.'_enabled'} || !$s->{$kind.'_opens_at'} || !$s->{$kind.'_closes_at'}
+            || $now->lt($s->{$kind.'_opens_at'}) || $now->gte($s->{$kind.'_closes_at'})))
             || blank($s->registration_terms) || blank($s->no_refund_policy)) return null;
         // Unsupported custom requirements must not be silently bypassed.
         if (!empty($s->participant_fields) || ($kind==='bulk' && !empty($s->bulk_registration_options))) return null;
@@ -53,6 +54,7 @@ final class IndividualRegistration
         if ($methods->isEmpty() || $institutions->isEmpty()) return null;
         $revision = hash('sha256',json_encode([$edition->id,$s->id,$privacy->id,$privacy->content_hash,
             hash('sha256',$s->registration_terms),hash('sha256',$s->no_refund_policy),$fee,$early,$kind,$representative?->id,$representative?->content_hash],JSON_THROW_ON_ERROR));
+        if ($actor) $revision=hash('sha256',$revision.':internal:'.$actor->id);
         return compact('edition','s','privacy','fee','early','methods','institutions','revision','kind','representative');
     }
 
@@ -90,18 +92,30 @@ final class IndividualRegistration
         throw ValidationException::withMessages([$field=>$message]);
     }
 
-    public function submit(array $data, array $ticket, UploadedFile $receipt, ?UploadedFile $roster = null): object
+    public function submit(array $data, array $ticket, UploadedFile $receipt, ?UploadedFile $roster = null, ?\App\Models\User $actor = null, ?UploadedFile $evidence = null): object
     {
-        $path = null; $rosterPath = null;
+        $path = null; $rosterPath = null; $evidencePath = null;
         try {
-            return DB::transaction(function () use ($data,$ticket,$receipt,$roster,&$path,&$rosterPath) {
+            return DB::transaction(function () use ($data,$ticket,$receipt,$roster,$actor,$evidence,&$path,&$rosterPath,&$evidencePath) {
                 // Serializes submissions and configuration changes for the current edition.
                 $kind=$roster?'bulk':'individual';
-                $c = $this->configuration(true,$kind);
+                if ($actor && !DB::table('users')->where('id',$actor->id)->where('is_active',true)->whereNotNull('email_verified_at')->lockForUpdate()->first()) abort(403);
+                $c = $this->configuration(true,$kind,$actor);
                 if (!$c || !$this->validTicket($ticket,$c)) $this->fail('Registration or the agreement changed. Please start again.');
                 $e = $c['edition']; $s = $c['s']; $fee = $c['fee'];
                 $existing = DB::table('registrations')->where('public_id',$ticket['key'])->first();
-                if ($existing) return $existing;
+                if ($existing) {
+                    if ($existing->source !== ($actor?'internal':'public') || ($actor && (int)$existing->encoded_by !== (int)$actor->id)) $this->fail('Registration request does not match its original source.');
+                    return $existing;
+                }
+                $evidenceBytes=null; $ackTime=null;
+                if ($actor) {
+                    if (!$evidence || !in_array($data['internal_category']??null,['prior_arrangement','timely_payment','technical_failure'],true) || mb_strlen(trim($data['internal_reason']??''))<10 || !($data['evidence_confirmed']??false)) $this->fail('Verified prior authorization and signed agreements are required.');
+                    $ackTime=CarbonImmutable::createFromFormat('!Y-m-d\TH:i',$data['acknowledged_at'],'Asia/Manila')->utc();
+                    if ($ackTime->gt(now()) || $ackTime->lt(CarbonImmutable::parse($s->published_at)->startOfMinute()) || $ackTime->lt(CarbonImmutable::parse($c['privacy']->published_at)->startOfMinute())) $this->fail('Acknowledgment must be for the current published agreements and cannot be in the future.','acknowledged_at');
+                    $evidenceBytes=file_get_contents($evidence->getRealPath());
+                    if ($evidenceBytes===false || !$evidence->getSize() || $evidence->getSize()>min((int)$s->supporting_document_max_bytes,5*1024*1024) || $evidence->getMimeType()!=='application/pdf' || !str_starts_with($evidenceBytes,'%PDF-') || !str_contains(substr($evidenceBytes,-2048),'%%EOF')) $this->fail('Upload a valid signed PDF evidence document within the configured limit.','evidence');
+                }
                 $institution = $c['institutions']->firstWhere('id',(int)$data['institution_id']);
                 $method = $c['methods']->firstWhere('id',(int)$data['payment_method_id']);
                 if (!$institution || !$method) $this->fail('Select an available school and payment method.');
@@ -159,7 +173,7 @@ final class IndividualRegistration
                 $code=($roster?'ATT-BLK-':'ATT-IND-').str_pad((string)$number,6,'0',STR_PAD_LEFT);
                 $id=DB::table('registrations')->insertGetId([
                     'public_id'=>$ticket['key'],'reference_code'=>$code,'congress_edition_id'=>$e->id,'edition_setting_id'=>$s->id,
-                    'institution_id'=>$institution->id,'institution_name_snapshot'=>$institution->name,'kind'=>$kind,'source'=>'public','status'=>'pending',
+                    'institution_id'=>$institution->id,'institution_name_snapshot'=>$institution->name,'kind'=>$kind,'source'=>$actor?'internal':'public','status'=>'pending','encoded_by'=>$actor?->id,'internal_reason'=>$actor?($data['internal_category'].': '.trim($data['internal_reason'])):null,
                     'contact_name'=>$data['full_name'],'contact_email'=>$email,'contact_number'=>$data['contact_number'],
                     'representative_is_authorized'=>(bool)$roster,'additional_fields'=>$roster?json_encode(['participant_notice_id'=>$c['privacy']->id,'participant_notice_hash'=>$c['privacy']->content_hash,'representative_confirmed_notice_distribution'=>true,'roster_mapping'=>$ticket['roster_mapping']??null,'roster_format'=>$format,'roster_worksheet'=>$ticket['roster_worksheet']??null],JSON_THROW_ON_ERROR):null,'participant_count'=>$count,'paid_slots'=>$count-$free,'free_slots'=>$free,
                     'faculty_count_mode'=>$roster?(isset($data['faculty_count'])?'count_only':(in_array('unknown',array_column($members,'role'),true)?'unknown':'member_roles')):'member_roles',
@@ -183,25 +197,32 @@ final class IndividualRegistration
                 if (!Storage::disk('local')->put($path,$bytes)) $this->fail('Receipt storage failed. Please try again.','receipt');
                 $file=DB::table('registration_files')->insertGetId(['public_id'=>(string)Str::uuid(),'registration_id'=>$id,'kind'=>'receipt',
                     'disk'=>'local','storage_path'=>$path,'original_name'=>Str::limit(basename($receipt->getClientOriginalName()),200,''),
-                    'mime_type'=>$mime,'size_bytes'=>$size,'sha256'=>hash('sha256',$bytes),'uploaded_at'=>$now]);
+                    'mime_type'=>$mime,'size_bytes'=>$size,'sha256'=>hash('sha256',$bytes),'uploaded_by'=>$actor?->id,'uploaded_at'=>$now]);
                 DB::table('payment_claims')->insert(['public_id'=>(string)Str::uuid(),'registration_id'=>$id,'edition_payment_method_id'=>$method->id,
                     'receipt_file_id'=>$file,'submitted_reference'=>$data['payment_reference'],'normalized_reference'=>$ref,
                     'submitted_amount_centavos'=>$amount,'status'=>'pending','submitted_at'=>$now,'created_at'=>$now,'updated_at'=>$now]);
+                 $evidenceId=null;
+                if ($actor) {
+                    $evidencePath='registration-internal-evidence/'.Str::uuid().'.pdf';
+                    if (!Storage::disk('local')->put($evidencePath,$evidenceBytes)) $this->fail('Evidence storage failed.','evidence');
+                    $evidenceId=DB::table('registration_files')->insertGetId(['public_id'=>(string)Str::uuid(),'registration_id'=>$id,'kind'=>'internal_evidence','disk'=>'local','storage_path'=>$evidencePath,'original_name'=>Str::limit(basename($evidence->getClientOriginalName()),200,''),'mime_type'=>'application/pdf','size_bytes'=>strlen($evidenceBytes),'sha256'=>hash('sha256',$evidenceBytes),'uploaded_by'=>$actor->id,'uploaded_at'=>$now]);
+                }
                 DB::table('privacy_acknowledgments')->insert(['public_id'=>(string)Str::uuid(),'privacy_policy_id'=>($roster?$c['representative']:$c['privacy'])->id,
-                    'subject_reference'=>$ticket['key'],'congress_edition_id'=>$e->id,'context'=>$kind.'_registration','method'=>'online',
-                    'policy_content_hash'=>($roster?$c['representative']:$c['privacy'])->content_hash,'acknowledged_at'=>$now->setTimestamp($ticket['at']),'created_at'=>$now]);
+                    'subject_reference'=>$ticket['key'],'congress_edition_id'=>$e->id,'context'=>$actor?'internal_registration':$kind.'_registration','method'=>$actor?'documented':'online','evidence_path'=>$evidencePath,'recorded_by'=>$actor?->id,
+                    'policy_content_hash'=>($roster?$c['representative']:$c['privacy'])->content_hash,'acknowledged_at'=>$ackTime??$now->setTimestamp($ticket['at']),'created_at'=>$now]);
                 foreach (['registration_terms'=>$s->registration_terms,'no_refund'=>$s->no_refund_policy] as $kind=>$content) {
                     DB::table('registration_policy_acknowledgments')->insert(['registration_id'=>$id,'edition_setting_id'=>$s->id,
                         'policy_type'=>$kind,'policy_content_hash'=>hash('sha256',$content),'acknowledged_by_name'=>$data['full_name'],
-                        'signer_capacity'=>$roster?'authorized_representative':'participant','method'=>'online','acknowledged_at'=>$now->setTimestamp($ticket['at']),'created_at'=>$now]);
+                        'signer_capacity'=>$roster?'authorized_representative':'participant','method'=>$actor?'documented':'online','evidence_file_id'=>$evidenceId,'recorded_by'=>$actor?->id,'acknowledged_at'=>$ackTime??$now->setTimestamp($ticket['at']),'created_at'=>$now]);
                 }
-                DB::table('audit_logs')->insert(['public_id'=>(string)Str::uuid(),'congress_edition_id'=>$e->id,'actor_type'=>'public',
+                DB::table('audit_logs')->insert(['public_id'=>(string)Str::uuid(),'congress_edition_id'=>$e->id,'actor_type'=>$actor?'personnel':'public','actor_user_id'=>$actor?->id,'actor_role'=>$actor?'registration_committee':null,'reason'=>$actor?trim($data['internal_reason']):null,
                     'module'=>'registration','action'=>'registration.submitted','subject_type'=>'registration','subject_id'=>(string)$id,'result'=>'success','occurred_at'=>$now]);
                 return DB::table('registrations')->where('id',$id)->first();
             });
         } catch (Throwable $ex) {
             if ($path) Storage::disk('local')->delete($path);
             if ($rosterPath) Storage::disk('local')->delete($rosterPath);
+            if ($evidencePath) Storage::disk('local')->delete($evidencePath);
             throw $ex;
         }
     }

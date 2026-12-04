@@ -22,7 +22,6 @@ class EditionSettingsController extends Controller
         'certificate_delivery_enabled', 'approval_email_enabled',
     ];
     private const UNAVAILABLE = [
-        'internal_participant_enabled',
         'internal_competition_enabled', 'walk_in_enabled',
         'individual_substitution_enabled',
         'payment_resubmission_enabled', 'allow_other_institutions',
@@ -197,6 +196,9 @@ class EditionSettingsController extends Controller
             abort_unless($draft, 409, 'Save a draft first.');
             foreach (self::UNAVAILABLE as $key) {
                 if ($draft->$key) throw ValidationException::withMessages(['confirmed' => 'Turn off features that are not yet available before publishing.']);
+            }
+            if ($draft->internal_participant_enabled && ($draft->regular_fee_centavos <= 0 || blank($draft->registration_terms) || blank($draft->no_refund_policy))) {
+                throw ValidationException::withMessages(['confirmed'=>'Internal registration requires a positive fee, registration terms and refund policy.']);
             }
             if ($draft->public_individual_enabled && (!$draft->individual_opens_at || !$draft->individual_closes_at || $draft->individual_opens_at >= $draft->individual_closes_at || $draft->regular_fee_centavos <= 0 || blank($draft->registration_terms) || blank($draft->no_refund_policy))) {
                 throw ValidationException::withMessages(['confirmed'=>'Individual Registration needs an opening and closing time, a positive fee, registration terms and a refund policy.']);

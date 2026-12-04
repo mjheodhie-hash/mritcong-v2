@@ -2,12 +2,13 @@ import { Head, Link, router, useForm } from '@inertiajs/react';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import PublicLayout from '@/layouts/public-layout';
+import AppLayout from '@/layouts/app-layout';
 import PolicyDocument from '@/components/policy-document';
 
 type Institution = { id: number; name: string; abbreviation: string | null };
 type Method = { id: number; provider_name: string; account_name: string; account_number: string; instructions: string; qr: string | null };
-type Config = { title: string; revision: string; fee: number; policy: { title: string; version: number; content: string }; terms: string; refund: string; institutions: Institution[]; methods: Method[]; receiptLimit: number };
-type Props = { configuration: Config | null; agreed: boolean; ticketKey: string | null; completed: { reference: string } | null };
+type Config = { title: string; revision: string; fee: number; policy: { title: string; version: number; content: string }; terms: string; refund: string; institutions: Institution[]; methods: Method[]; receiptLimit: number; evidenceLimit:number };
+type Props = { internal:boolean;  configuration: Config | null; agreed: boolean; ticketKey: string | null; completed: { reference: string } | null };
 const input = 'mt-1 block w-full rounded-lg border border-border bg-white px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-ring';
 const primary = 'mrit-button mrit-button--primary disabled:cursor-not-allowed disabled:opacity-50';
 const money = (c: number) => new Intl.NumberFormat('en-PH', { style:'currency', currency:'PHP' }).format(c/100);
@@ -22,26 +23,26 @@ function Notice({title,content,close}:{title:string;content:string;close:()=>voi
         <div className="p-5"><PolicyDocument content={content}/></div>
     </dialog>;
 }
-function Agreements({c}:{c:Config}) {
+function Agreements({c,internal,path}:{c:Config;internal:boolean;path:string}) {
     const form=useForm({revision:c.revision,privacy:false,terms:false,refund:false});
     const [notice,setNotice]=useState<{title:string;content:string}|null>(null);
     const agreements=[{key:'privacy' as const,title:c.policy.title+` (Version ${c.policy.version})`,content:c.policy.content},{key:'terms' as const,title:'Registration Terms and Conditions',content:c.terms},{key:'refund' as const,title:'No-refund Policy',content:c.refund}];
-    return <form className="space-y-4" onSubmit={e=>{e.preventDefault();form.post('/register/individual/acknowledge');}}>
-        <h2 className="font-heading text-xl font-bold">Before you register</h2><p>Read and acknowledge each policy before entering your personal information.</p>
-        {agreements.map(a=><div key={a.key} className="rounded-xl border p-4"><div className="flex items-start gap-3"><input id={`agreement-${a.key}`} className="mt-1 size-4 accent-primary" type="checkbox" checked={form.data[a.key]} onChange={e=>form.setData(a.key,e.target.checked)}/><div><label htmlFor={`agreement-${a.key}`}>I have read and {a.key==='privacy'?'acknowledge':'agree to'} the </label><button type="button" className="font-semibold text-primary underline" onClick={()=>setNotice(a)}>{a.title}</button>.</div></div>{form.errors[a.key]&&<p className="mt-2 text-sm text-red-700">{form.errors[a.key]}</p>}</div>)}
+    return <form className="space-y-4" onSubmit={e=>{e.preventDefault();form.post(path+'/acknowledge');}}>
+        <h2 className="font-heading text-xl font-bold">Before you register</h2><p>{internal?'Verify the participant has signed the current policies before encoding their personal information.':'Read and acknowledge each policy before entering your personal information.'}</p>
+        {agreements.map(a=><div key={a.key} className="rounded-xl border p-4"><div className="flex items-start gap-3"><input id={`agreement-${a.key}`} className="mt-1 size-4 accent-primary" type="checkbox" checked={form.data[a.key]} onChange={e=>form.setData(a.key,e.target.checked)}/><div><label htmlFor={`agreement-${a.key}`}>{internal?'I verified the participant acknowledged the':`I have read and ${a.key==='privacy'?'acknowledge':'agree to'} the`} </label><button type="button" className="font-semibold text-primary underline" onClick={()=>setNotice(a)}>{a.title}</button>.</div></div>{form.errors[a.key]&&<p className="mt-2 text-sm text-red-700">{form.errors[a.key]}</p>}</div>)}
         {form.errors.revision&&<p role="alert" className="text-red-700">{form.errors.revision}</p>}
         <button className={primary} disabled={form.processing||!form.data.privacy||!form.data.terms||!form.data.refund}>Continue to registration</button>
         {notice&&<Notice {...notice} close={()=>setNotice(null)}/>}
     </form>;
 }
-function RegistrationForm({c,keyValue}:{c:Config;keyValue:string}) {
-    const form=useForm({ticket_key:keyValue,full_name:'',email:'',contact_number:'',institution_id:'',role:'',role_detail:'',payment_method_id:'',payment_reference:'',payment_amount:'',receipt:null as File|null});
+function RegistrationForm({c,keyValue,internal,path}:{c:Config;keyValue:string;internal:boolean;path:string}) {
+    const form=useForm({ticket_key:keyValue,full_name:'',email:'',contact_number:'',institution_id:'',role:'',role_detail:'',payment_method_id:'',payment_reference:'',payment_amount:'',receipt:null as File|null,internal_category:'',internal_reason:'',acknowledged_at:'',evidence_confirmed:false,evidence:null as File|null});
     const [review,setReview]=useState(false);
     const [schoolSearch,setSchoolSearch]=useState('');
     const method=c.methods.find(m=>String(m.id)===form.data.payment_method_id);
     const school=c.institutions.find(i=>String(i.id)===form.data.institution_id);
     const roles={student:'Student',faculty:'Faculty',professional:'Professional',other:'Other'};
-    const submit=(event:FormEvent)=>{event.preventDefault();if(!review){setReview(true);return;}form.post('/register/individual',{forceFormData:true,onError:()=>setReview(false)});};
+    const submit=(event:FormEvent)=>{event.preventDefault();if(!review){setReview(true);return;}form.post(path,{forceFormData:true,onError:()=>setReview(false)});};
     const schoolList=c.institutions.filter(i=>i===school||`${i.name} ${i.abbreviation??''}`.toLowerCase().includes(schoolSearch.toLowerCase()));
     return <form onSubmit={submit} className="space-y-5">
         <h2 className="font-heading text-xl font-bold">{review?'Review your registration':'Registration information'}</h2>
@@ -56,6 +57,14 @@ function RegistrationForm({c,keyValue}:{c:Config;keyValue:string}) {
                 <Field label="Participant type" error={form.errors.role}><select className={input} required value={form.data.role} onChange={e=>form.setData('role',e.target.value)}><option value="">Select type</option>{Object.entries(roles).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></Field>
                 <Field label="Course and year level / position / other details" error={form.errors.role_detail}><input className={input} required maxLength={255} value={form.data.role_detail} onChange={e=>form.setData('role_detail',e.target.value)}/></Field>
             </div>
+            {internal&&<section className="space-y-4 rounded-xl border bg-accent/30 p-4">
+                <h3 className="font-heading text-lg font-bold">Documented internal registration</h3><p className="text-sm">Only verified prior arrangements, timely payments or technical submission failures. No unauthorized walk-ins. Registration remains pending until payment review.</p>
+                <Field label="Reason category" error={form.errors.internal_category}><select required className={input} value={form.data.internal_category} onChange={e=>form.setData('internal_category',e.target.value)}><option value="">Choose reason</option><option value="prior_arrangement">Verified prior arrangement</option><option value="timely_payment">Verified timely payment</option><option value="technical_failure">Verified technical submission failure</option></select></Field>
+                <Field label="Reason and authorization reference" error={form.errors.internal_reason}><textarea required minLength={10} maxLength={1000} className={input} value={form.data.internal_reason} onChange={e=>form.setData('internal_reason',e.target.value)}/></Field>
+                <Field label="Actual acknowledgment date/time (Philippine time)" error={form.errors.acknowledged_at}><input required type="datetime-local" className={input} value={form.data.acknowledged_at} onChange={e=>form.setData('acknowledged_at',e.target.value)}/></Field>
+                <Field label={`Signed privacy, terms, refund and authorization evidence (PDF, max ${(c.evidenceLimit/1048576).toFixed(1)} MB)`} error={form.errors.evidence}><input required type="file" accept=".pdf" className={input} onChange={e=>form.setData('evidence',e.target.files?.[0]??null)}/></Field>
+                <label className="flex items-start gap-2 text-sm"><input required type="checkbox" checked={form.data.evidence_confirmed} onChange={e=>form.setData('evidence_confirmed',e.target.checked)}/>I verified the actual attendee's identity, prior authorization and signed current agreements. This is not an unauthorized walk-in.</label>
+            </section>}
             <section className="space-y-4 rounded-xl border bg-accent/30 p-4">
                 <h3 className="font-heading text-lg font-bold">Payment details</h3><p className="text-2xl font-bold text-primary">{money(c.fee)}</p>
                 <Field label="Payment method" error={form.errors.payment_method_id}><select className={input} required value={form.data.payment_method_id} onChange={e=>form.setData('payment_method_id',e.target.value)}><option value="">Select payment method</option>{c.methods.map(m=><option key={m.id} value={m.id}>{m.provider_name}</option>)}</select></Field>
@@ -68,7 +77,7 @@ function RegistrationForm({c,keyValue}:{c:Config;keyValue:string}) {
                 <p className="text-sm">Your payment will be checked manually. Uploading a receipt does not confirm payment.</p>
             </section>
         </div>
-        {review&&<div className="space-y-2 rounded-xl border p-4 text-sm break-words">
+        {review&&<div className="space-y-2 rounded-xl border p-4 text-sm break-words">{internal&&<><p><strong>Internal reason:</strong> {form.data.internal_category} — {form.data.internal_reason}</p><p><strong>Acknowledged:</strong> {form.data.acknowledged_at} (PHT)</p><p><strong>Signed evidence:</strong> {form.data.evidence?.name}</p></>}
             <p><strong>Name:</strong> {form.data.full_name}</p><p><strong>Email:</strong> {form.data.email}</p><p><strong>Contact:</strong> {form.data.contact_number}</p>
             <p><strong>Institution:</strong> {school?.name}</p><p><strong>Participant type:</strong> {roles[form.data.role as keyof typeof roles]} — {form.data.role_detail}</p>
             <p><strong>Fee:</strong> {money(c.fee)}</p><p><strong>Payment method:</strong> {method?.provider_name}</p><p><strong>Reference:</strong> {form.data.payment_reference}</p><p><strong>Reported amount:</strong> PHP {form.data.payment_amount}</p><p><strong>Receipt:</strong> {form.data.receipt?.name}</p>
@@ -76,10 +85,12 @@ function RegistrationForm({c,keyValue}:{c:Config;keyValue:string}) {
         <div className="flex flex-wrap gap-3">{review&&<button type="button" className="mrit-button mrit-button--outline" onClick={()=>setReview(false)}>Edit details</button>}<button className={primary} disabled={form.processing}>{form.processing?'Submitting…':review?'Submit registration':'Review registration'}</button></div>
     </form>;
 }
-export default function IndividualRegistration({configuration:c,agreed,ticketKey,completed}:Props) {
-    return <PublicLayout><Head title="Individual Registration"/><section className="mrit-section"><div className="mrit-container max-w-3xl"><Link href="/#register" className="text-sm font-semibold text-primary underline">Back to Registration Options</Link><div className="my-5"><h1 className="font-heading text-3xl font-extrabold text-brand-deep">Individual Registration</h1>{c&&<p className="mt-2">{c.title}</p>}</div><article className="mrit-public-card">
-        {completed?<div className="space-y-3"><h2 className="font-heading text-xl font-bold">Registration submitted</h2><p>Your reference number:</p><p className="break-all font-heading text-2xl font-bold text-primary">{completed.reference}</p><p>Save this number. Your registration is pending payment review. It is not yet approved.</p><button type="button" className="mrit-button mrit-button--outline" onClick={()=>router.post('/register/individual/restart')}>Start another registration</button></div>
-        :!c?<div><h2 className="font-heading text-xl font-bold">Registration is unavailable</h2><p className="mt-2">There is no open individual registration with complete published requirements. Check the congress information for updates.</p></div>
-        :agreed&&ticketKey?<RegistrationForm key={ticketKey} c={c} keyValue={ticketKey}/>:<Agreements key={c.revision} c={c}/>}
-    </article></div></section></PublicLayout>;
+export default function IndividualRegistration({configuration:c,agreed,ticketKey,completed,internal}:Props) {
+    const path=internal?'/manage/registrations/internal-individual':'/register/individual';
+    const Layout=internal?AppLayout:PublicLayout;
+    return <Layout><Head title="Individual Registration"/><section className="mrit-section"><div className="mrit-container max-w-3xl"><Link href={internal?"/manage/registrations":"/#register"} className="text-sm font-semibold text-primary underline">{internal?'Back to Registrations and Payments':'Back to Registration Options'}</Link><div className="my-5"><h1 className="font-heading text-3xl font-extrabold text-brand-deep">{internal?"Internal Individual Registration":"Individual Registration"}</h1>{c&&<p className="mt-2">{c.title}</p>}</div><article className="mrit-public-card">
+        {completed?<div className="space-y-3"><h2 className="font-heading text-xl font-bold">Registration submitted</h2><p>Your reference number:</p><p className="break-all font-heading text-2xl font-bold text-primary">{completed.reference}</p><p>Save this number. Your registration is pending payment review. It is not yet approved.</p><button type="button" className="mrit-button mrit-button--outline" onClick={()=>router.post(path+'/restart')}>Start another registration</button></div>
+        :!c?<div><h2 className="font-heading text-xl font-bold">Registration is unavailable</h2><p className="mt-2">{internal?"Internal encoding is disabled or the published requirements are incomplete. Contact the administrator.":"There is no open individual registration with complete published requirements. Check the congress information for updates."}</p></div>
+        :agreed&&ticketKey?<RegistrationForm key={ticketKey} c={c} keyValue={ticketKey} internal={internal} path={path}/>:<Agreements key={c.revision} c={c} internal={internal} path={path}/>}
+    </article></div></section></Layout>;
 }

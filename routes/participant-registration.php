@@ -12,6 +12,13 @@ Route::prefix('register/individual')->name('individual.')->group(function(){
     Route::post('/restart',[IndividualRegistrationController::class,'restart'])->name('restart');
     Route::get('/qr/{method}',[IndividualRegistrationController::class,'qr'])->whereNumber('method')->middleware('throttle:30,1')->name('qr');
 });
+Route::middleware(['auth','verified','can:mritcong.workspace'])->prefix('manage/registrations/internal-individual')->name('internal-individual.')->group(function(){
+    Route::get('/',[IndividualRegistrationController::class,'show'])->name('show');
+    Route::post('/acknowledge',[IndividualRegistrationController::class,'acknowledge'])->middleware('throttle:15,1,internal-ack:')->name('acknowledge');
+    Route::post('/',[IndividualRegistrationController::class,'store'])->middleware('throttle:8,1,internal-store:')->name('store');
+    Route::post('/restart',[IndividualRegistrationController::class,'restart'])->name('restart');
+    Route::get('/qr/{method}',[IndividualRegistrationController::class,'qr'])->whereNumber('method')->middleware('throttle:30,1,internal-qr:')->name('qr');
+});
 Route::middleware(['auth','verified','can:mritcong.workspace'])->prefix('manage/registrations')->group(function(){
     Route::get('/',[RegistrationReviewController::class,'index'])->name('registrations.index');
     Route::get('/{registration}/receipt/{file}',[RegistrationReviewController::class,'receipt'])->whereNumber(['registration','file'])->name('registrations.receipt');

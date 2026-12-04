@@ -113,6 +113,53 @@ final class IndividualRegistrationTest extends IntegrationTestCase
         self::assertNull($service->configuration());
     }
 
+    public function test_internal_registration_after_public_closure_requires_authorized_committee_and_documented_evidence(): void
+    {
+        $url='/manage/registrations/internal-individual';
+        $service=app(IndividualRegistration::class);
+        $this->getJson($url)->assertUnauthorized();
+        $this->adminBrowser();
+        $this->getJson($url)->assertForbidden();
+        $committee=DB::table('users')->insertGetId(['name'=>'TEST ONLY internal encoder','email'=>'internal-encoder@example.invalid','password'=>Hash::make('Integration-only!42'),'email_verified_at'=>now(),'account_type'=>'committee','is_active'=>true,'created_at'=>now(),'updated_at'=>now()]);
+        DB::table('edition_memberships')->insert(['user_id'=>$committee,'congress_edition_id'=>$this->edition,'committee_role'=>'registration_committee','is_active'=>true,'assigned_by'=>$this->admin,'activated_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);
+        $this->adminBrowser($committee);
+        $actor=User::findOrFail($committee);
+        self::assertNull($service->configuration(false,'individual',$actor));
+        DB::table('edition_settings')->where('id',$this->setting)->update(['internal_participant_enabled'=>true,'walk_in_enabled'=>false]);
+        $this->travel(4)->hours();
+        self::assertNull($service->configuration());
+        $c=$service->configuration(false,'individual',$actor);self::assertNotNull($c);
+        $this->postJson($url,$this->details())->assertUnprocessable()->assertJsonValidationErrors('registration');
+        $this->postJson($url.'/acknowledge',['revision'=>$c['revision'],'privacy'=>true,'terms'=>true,'refund'=>true])->assertRedirect($url);
+        $session=$this->app['session']->driver();$ticket=$session->get(IndividualRegistration::TICKET.'.internal.'.$committee);self::assertIsArray($ticket);$this->withCookie($session->getName(),$session->getId())->withCredentials();
+        $data=$this->details(['ticket_key'=>$ticket['key'],'internal_category'=>'prior_arrangement','internal_reason'=>'TEST ONLY documented prior arrangement','evidence_confirmed'=>'1','acknowledged_at'=>now()->setTimezone('Asia/Manila')->subMinute()->format('Y-m-d\TH:i')]);
+        $evidence=fn()=>UploadedFile::fake()->createWithContent('signed.pdf',"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n");
+        $this->post($url,$data+['receipt'=>$this->receipt()],['Accept'=>'application/json'])->assertUnprocessable()->assertJsonValidationErrors('evidence');
+        $this->post($url,array_replace($data,['internal_category'=>'walk_in'])+['receipt'=>$this->receipt(),'evidence'=>$evidence()],['Accept'=>'application/json'])->assertUnprocessable()->assertJsonValidationErrors('internal_category');
+        $this->assertDatabaseCount('registrations',0);
+        $this->post($url,$data+['receipt'=>$this->receipt(),'evidence'=>$evidence()],['Accept'=>'application/json'])->assertRedirect($url);
+        $r=DB::table('registrations')->sole();
+        $this->assertDatabaseHas('registrations',['id'=>$r->id,'source'=>'internal','encoded_by'=>$committee,'status'=>'pending','amount_due_centavos'=>50000]);
+        $file=DB::table('registration_files')->where('kind','internal_evidence')->sole();
+        Storage::disk('local')->assertExists($file->storage_path);
+        $this->assertDatabaseHas('privacy_acknowledgments',['subject_reference'=>$r->public_id,'context'=>'internal_registration','method'=>'documented','recorded_by'=>$committee,'evidence_path'=>$file->storage_path]);
+        self::assertSame(2,DB::table('registration_policy_acknowledgments')->where('registration_id',$r->id)->where('evidence_file_id',$file->id)->where('recorded_by',$committee)->count());
+        $this->assertDatabaseHas('audit_logs',['actor_user_id'=>$committee,'action'=>'registration.submitted','subject_id'=>(string)$r->id]);
+        $this->assertDatabaseCount('qr_credentials',0);
+        $this->assertDatabaseCount('payment_transactions',0);
+        Queue::assertNothingPushed();Mail::assertNothingSent();
+        $claim=DB::table('payment_claims')->sole();
+        $decision=['claim_id'=>$claim->id,'decision'=>'approved','internal_evidence_confirmed'=>true,'reason'=>'TEST ONLY verified prior authorization and payment','verified_reference'=>'TESTONLY001','verified_amount'=>'500.00','verified_paid_at'=>now()->setTimezone('Asia/Manila')->subHours(2)->format('Y-m-d\TH:i'),'confirmed'=>true];
+        $original=Storage::disk('local')->get($file->storage_path);
+        Storage::disk('local')->put($file->storage_path,'changed');
+        $this->postJson('/manage/registrations/'.$r->id.'/review',$decision)->assertUnprocessable();
+        Storage::disk('local')->put($file->storage_path,$original);
+        $this->get('/manage/registrations/'.$r->id.'/receipt/'.$file->id)->assertOk();
+        $this->postJson('/manage/registrations/'.$r->id.'/review',$decision)->assertRedirect();
+        $this->assertDatabaseHas('registrations',['id'=>$r->id,'status'=>'approved']);
+        $this->assertDatabaseHas('qr_credentials',['registration_id'=>$r->id,'kind'=>'individual']);
+    }
+
     public function test_individual_submission_creates_one_slot_and_private_evidence_with_capacity_and_idempotency(): void
     {
         $service=app(IndividualRegistration::class);

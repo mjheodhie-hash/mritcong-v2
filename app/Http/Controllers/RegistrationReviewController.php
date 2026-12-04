@@ -38,11 +38,12 @@ class RegistrationReviewController extends Controller
                   ->orWhere('r.contact_email','ilike','%'.$search.'%');
             }))
             ->orderByDesc('r.id')->paginate(25,['r.id','r.reference_code','r.contact_name','r.contact_email','r.contact_number',
-                DB::raw("(SELECT status FROM email_messages em WHERE em.registration_id=r.id AND em.kind='registration_approved' ORDER BY em.id DESC LIMIT 1) AS email_status"),'r.kind','r.participant_count' ,'r.paid_slots','r.free_slots','r.declared_faculty_count','r.institution_name_snapshot','r.status','r.amount_due_centavos','r.review_reason','c.submitted_reference','c.submitted_amount_centavos',
+                DB::raw("(SELECT status FROM email_messages em WHERE em.registration_id=r.id AND em.kind='registration_approved' ORDER BY em.id DESC LIMIT 1) AS email_status"),'r.kind','r.source','r.internal_reason',DB::raw("(SELECT id FROM registration_files f WHERE f.registration_id=r.id AND f.kind='internal_evidence' LIMIT 1) AS internal_evidence_id"),'r.participant_count' ,'r.paid_slots','r.free_slots','r.declared_faculty_count','r.institution_name_snapshot','r.status','r.amount_due_centavos','r.review_reason','c.submitted_reference','c.submitted_amount_centavos',
                 'c.id as claim_id','c.receipt_file_id','m.provider_name','m.account_name','m.account_number',DB::raw("EXISTS (SELECT 1 FROM qr_credentials q WHERE q.registration_id = r.id AND q.revoked_at IS NULL AND (q.expires_at IS NULL OR q.expires_at > CURRENT_TIMESTAMP)) AS has_ticket")])->withQueryString() : null;
         $canReview=$e && ($request->user()->can('mritcong.registration.manage',$e->id)||$request->user()->can('mritcong.finance.reconcile',$e->id));
         return Inertia::render('admin/registration-review',[
             'edition'=>$e?->title,'rows'=>$rows,'search'=>$search,'status'=>$status,'canReview'=>(bool)$canReview,'canCorrect'=>(bool)($e && $request->user()->can('mritcong.registration.manage',$e->id)),
+            'internalAvailable'=>(bool)($e && $request->user()->can('mritcong.registration.manage',$e->id) && DB::table('edition_settings')->where('congress_edition_id',$e->id)->where('status','published')->where('internal_participant_enabled',true)->exists()),
             'substitution'=>$e && $request->user()->can('mritcong.registration.manage',$e->id)?$this->substitutionContext($e):null,
         ]);
     }
@@ -223,10 +224,10 @@ class RegistrationReviewController extends Controller
         abort_unless($e,404);
         $row=DB::table('registration_files as f')->join('registrations as r','r.id','=','f.registration_id')
             ->where('r.congress_edition_id',$e->id)->where('r.id',$registration)->where('f.id',$file)
-            ->where('f.kind','receipt')->first(['f.disk','f.storage_path','f.mime_type','f.sha256']);
-        abort_unless($row && $row->disk==='local' && preg_match('/\Aregistration-receipts\/[a-f0-9-]{36}\.(pdf|png|jpg)\z/D',$row->storage_path)
+            ->whereIn('f.kind',['receipt','internal_evidence'])->first(['f.kind','f.disk','f.storage_path','f.mime_type','f.sha256']);
+        abort_unless($row && $row->disk==='local' && preg_match($row->kind==='internal_evidence'?'/\Aregistration-internal-evidence\/[a-f0-9-]{36}\.pdf\z/D':'/\Aregistration-receipts\/[a-f0-9-]{36}\.(pdf|png|jpg)\z/D',$row->storage_path)
             && Storage::disk('local')->exists($row->storage_path),404);
-        return Storage::disk('local')->download($row->storage_path,'receipt.'.pathinfo($row->storage_path,PATHINFO_EXTENSION),
+        return Storage::disk('local')->download($row->storage_path,($row->kind==='internal_evidence'?'signed-evidence.':'receipt.').pathinfo($row->storage_path,PATHINFO_EXTENSION),
             ['Content-Type'=>'application/octet-stream','Cache-Control'=>'private, no-store','X-Content-Type-Options'=>'nosniff']);
     }
 
@@ -236,7 +237,7 @@ class RegistrationReviewController extends Controller
             'verified_reference'=>'required_if:decision,approved|nullable|string|max:255',
             'verified_amount'=>['required_if:decision,approved','nullable','regex:/^\d{1,7}(?:\.\d{1,2})?$/D'],
             'verified_paid_at'=>'required_if:decision,approved|nullable|date_format:Y-m-d\TH:i',
-            'confirmed'=>'exclude_unless:decision,approved|required|accepted','distinct_people_confirmed'=>'nullable|boolean','duplicate_evidence'=>'nullable|string|max:1000','roster_review_version'=>'nullable|string|size:64']);
+            'confirmed'=>'exclude_unless:decision,approved|required|accepted','distinct_people_confirmed'=>'nullable|boolean','duplicate_evidence'=>'nullable|string|max:1000','roster_review_version'=>'nullable|string|size:64','internal_evidence_confirmed'=>'nullable|boolean']);
         DB::transaction(function()use($request,$registration,$v){
             $actor=DB::table('users')->where('id',$request->user()->id)->where('is_active',true)->whereNotNull('email_verified_at')->lockForUpdate()->first();
             abort_unless($actor,403);
@@ -250,6 +251,11 @@ class RegistrationReviewController extends Controller
             $setting=DB::table('edition_settings')->where('id',$r->edition_setting_id)->first();
             $now=now(); $decision=$v['decision']; $duplicateNames=[];
             if ($decision==='approved') {
+                if ($r->source==='internal') {
+                    if (!$request->boolean('internal_evidence_confirmed')) throw ValidationException::withMessages(['internal_evidence_confirmed'=>'Review the documented authorization and signed agreements before approval.']);
+                    $evidence=DB::table('registration_files')->where('registration_id',$r->id)->where('kind','internal_evidence')->first();
+                    if (!$evidence || $evidence->disk!=='local' || !Storage::disk('local')->exists($evidence->storage_path) || !hash_equals($evidence->sha256,hash('sha256',Storage::disk('local')->get($evidence->storage_path))) || DB::table('registration_policy_acknowledgments')->where('registration_id',$r->id)->where('method','documented')->where('evidence_file_id',$evidence->id)->count()!==2 || !DB::table('privacy_acknowledgments')->where('subject_reference',$r->public_id)->where('context','internal_registration')->where('method','documented')->where('evidence_path',$evidence->storage_path)->exists()) throw ValidationException::withMessages(['decision'=>'Documented internal registration evidence is missing or changed.']);
+                }
                 if ($r->kind==='bulk') {
                     $saved=$this->verifiedRoster($r);
                     $duplicateNames=\App\Services\BulkRoster::duplicateNames($saved);

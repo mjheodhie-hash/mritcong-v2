@@ -4,7 +4,7 @@ import type { FormEvent } from 'react';
 const base = '/admin/congress-editions';
 const switches = {
     public_individual_enabled: 'Public individual registration', public_bulk_enabled: 'Public bulk registration', public_competition_enabled: 'Public competition registration',
-    internal_participant_enabled: 'Internal participant registration', internal_competition_enabled: 'Internal competition registration', walk_in_enabled: 'Walk-in registration', allow_other_institutions: 'Allow other institutions',
+    internal_participant_enabled: 'Internal participant registration (individual)', internal_competition_enabled: 'Internal competition registration', walk_in_enabled: 'Walk-in registration', allow_other_institutions: 'Allow other institutions',
     early_bird_enabled: 'Early-bird pricing', bulk_promo_enabled: 'Bulk promotion', early_bird_bulk_promo_stackable: 'Combine early bird and bulk promotion',
     individual_substitution_enabled: 'Individual substitutions', bulk_substitution_enabled: 'Bulk substitutions', payment_resubmission_enabled: 'Payment resubmission',
     attendance_enabled: 'Attendance', evaluation_enabled: 'Evaluation', certificate_generation_enabled: 'Certificate generation', certificate_delivery_enabled: 'Certificate delivery', approval_email_enabled: 'Approval emails',
@@ -50,7 +50,7 @@ function SettingsForm({ edition, revision, values, draftVersion, selectedVersion
 
 function PublishForm({ edition, revision, values, draftVersion }: Props) {
     const form = useForm({revision, reason: '', confirmed: false, password: ''});
-    const unavailable: SwitchKey[] = ['internal_participant_enabled','internal_competition_enabled','walk_in_enabled','individual_substitution_enabled','payment_resubmission_enabled','allow_other_institutions'];
+    const unavailable: SwitchKey[] = ['internal_competition_enabled','walk_in_enabled','individual_substitution_enabled','payment_resubmission_enabled','allow_other_institutions'];
     const open = unavailable.some(key => values[key]);
     if (edition.status === 'archived' || !draftVersion) return null;
     return <form className={panel} onSubmit={e => {e.preventDefault(); form.post(`${base}/${edition.id}/settings/publish`, {preserveScroll:true, onFinish: () => form.reset('password')});}}>
