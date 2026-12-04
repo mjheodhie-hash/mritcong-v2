@@ -403,8 +403,11 @@ final class ConfigurationVersioningTest extends IntegrationTestCase
             'attendance_enabled'=>true,'attendance_opens_at'=>'2035-01-20T10:00','attendance_closes_at'=>'2035-01-20T11:00', 'public_competition_enabled'=>true]);
         $this->postJson(self::URL.'/'.$id.'/settings/publish',$this->confirm($this->settings($id)))->assertUnprocessable()->assertJsonValidationErrors('confirmed');
         $this->saveSettings($id,['public_competition_enabled'=>false,'public_bulk_enabled'=>true,'bulk_opens_at'=>'2035-01-20T09:00','bulk_closes_at'=>'2035-01-20T10:00']);
+        $this->saveSettings($id,['bulk_substitution_enabled'=>true]);
+        $this->postJson(self::URL.'/'.$id.'/settings/publish',$this->confirm($this->settings($id)))->assertUnprocessable()->assertJsonValidationErrors('confirmed');
+        $this->saveSettings($id,['substitution_closes_at'=>'2035-01-20T09:30','substitution_policy'=>'TEST ONLY replacements']);
         $this->publishSettings($id);
-        $this->assertDatabaseHas('edition_settings',['congress_edition_id'=>$id,'status'=>'published','public_individual_enabled'=>true,'public_bulk_enabled'=>true,'attendance_enabled'=>true]);
+        $this->assertDatabaseHas('edition_settings',['congress_edition_id'=>$id,'status'=>'published','public_individual_enabled'=>true,'public_bulk_enabled'=>true,'attendance_enabled'=>true,'bulk_substitution_enabled'=>true]);
     }
 
 }

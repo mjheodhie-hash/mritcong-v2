@@ -25,7 +25,7 @@ class EditionSettingsController extends Controller
         'internal_participant_enabled',
         'internal_competition_enabled', 'walk_in_enabled',
         'individual_substitution_enabled',
-        'bulk_substitution_enabled', 'payment_resubmission_enabled', 'allow_other_institutions',
+        'payment_resubmission_enabled', 'allow_other_institutions',
     ];
     private const PERIODS = ['individual', 'bulk', 'competition', 'early_bird', 'attendance', 'evaluation'];
     private const POLICIES = ['registration_terms', 'no_refund_policy', 'substitution_policy'];
@@ -206,6 +206,9 @@ class EditionSettingsController extends Controller
             }
             if ($draft->public_competition_enabled && (!$draft->competition_opens_at || !$draft->competition_closes_at || $draft->competition_opens_at >= $draft->competition_closes_at || !DB::table('competition_versions')->where('congress_edition_id',$edition)->where('status','published')->where('fee_centavos',0)->exists())) {
                 throw ValidationException::withMessages(['confirmed'=>'Competition Registration requires published no-fee competition mechanics and valid opening and closing times.']);
+            }
+            if ($draft->bulk_substitution_enabled && (!$draft->substitution_closes_at || blank($draft->substitution_policy) || blank($draft->no_refund_policy))) {
+                throw ValidationException::withMessages(['confirmed'=>'Bulk substitutions require a cutoff, substitution policy and refund policy.']);
             }
             if ($draft->attendance_enabled && (!$draft->attendance_opens_at || !$draft->attendance_closes_at || $draft->attendance_opens_at >= $draft->attendance_closes_at)) {
                 throw ValidationException::withMessages(['confirmed'=>'Attendance needs an opening and closing time.']);

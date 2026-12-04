@@ -43,6 +43,7 @@ class RegistrationReviewController extends Controller
         $canReview=$e && ($request->user()->can('mritcong.registration.manage',$e->id)||$request->user()->can('mritcong.finance.reconcile',$e->id));
         return Inertia::render('admin/registration-review',[
             'edition'=>$e?->title,'rows'=>$rows,'search'=>$search,'status'=>$status,'canReview'=>(bool)$canReview,'canCorrect'=>(bool)($e && $request->user()->can('mritcong.registration.manage',$e->id)),
+            'substitution'=>$e && $request->user()->can('mritcong.registration.manage',$e->id)?$this->substitutionContext($e):null,
         ]);
     }
 
@@ -50,7 +51,7 @@ class RegistrationReviewController extends Controller
     {
         $e=$this->edition($request);abort_unless($e,404);
         $r=DB::table('registrations')->where('id',$registration)->where('congress_edition_id',$e->id)->where('kind','bulk')->first();abort_unless($r,404);
-        $members=DB::table('participants')->where('registration_id',$r->id)->orderBy('slot_number')->get(['id','full_name','email','contact_number','role','role_detail','fee_class','status',DB::raw('(SELECT COALESCE(MAX(revision_number),0) FROM participant_revisions pr WHERE pr.participant_id=participants.id) AS revision_number')]);
+        $members=DB::table('participants')->where('registration_id',$r->id)->orderBy('slot_number')->get(['id','occupant_version','full_name','email','contact_number','role','role_detail','fee_class','status',DB::raw('(SELECT COALESCE(MAX(revision_number),0) FROM participant_revisions pr WHERE pr.participant_id=participants.id) AS revision_number')]);
         return response()->json($members)->header('Cache-Control','private, no-store')->header('X-Roster-Review-Version',$this->rosterVersion($members));
     }
 
@@ -137,6 +138,64 @@ class RegistrationReviewController extends Controller
             DB::table('participants')->where('id',$p->id)->update(['full_name'=>$name,'normalized_name'=>IndividualRegistration::normalize($name),'email'=>$email,'contact_number'=>$phone,'updated_at'=>$now]);
             DB::table('audit_logs')->insert(['public_id'=>(string)Str::uuid(),'congress_edition_id'=>$e->id,'actor_user_id'=>$actor->id,'actor_type'=>'personnel','actor_role'=>$actor->account_type,'module'=>'registration','action'=>'participant.corrected','subject_type'=>'participant','subject_id'=>(string)$p->id,'result'=>'success','reason'=>'Verified correction recorded in restricted participant history.','metadata'=>json_encode(['registration_id'=>$r->id,'revision_number'=>$revision+1],JSON_THROW_ON_ERROR),'occurred_at'=>$now]);
         });
+        return back(303);
+    }
+
+    // Staff-mediated bulk substitution. The permanent slot and fee never change.
+    private function substitutionContext(object $e): ?array
+    {
+        $s=DB::table('edition_settings')->where('congress_edition_id',$e->id)->where('status','published')->first();
+        if(!$s || !$s->bulk_substitution_enabled || !$s->substitution_closes_at || blank($s->substitution_policy) || blank($s->no_refund_policy) || now()->gte(\Carbon\CarbonImmutable::parse($s->substitution_closes_at)) || now('Asia/Manila')->toDateString()>$e->end_date)return null;
+        $policies=[];
+        foreach(['participant','representative'] as $audience){
+            $p=DB::table('privacy_policies')->where('audience',$audience)->where('status','published')->where('congress_edition_id',$e->id)->first() ?? DB::table('privacy_policies')->where('audience',$audience)->where('status','published')->whereNull('congress_edition_id')->first();
+            if(!$p || blank($p->content) || !hash_equals($p->content_hash,hash('sha256',$p->content)))return null;
+            $policies[$audience]=['id'=>$p->id,'hash'=>$p->content_hash,'content'=>$p->content];
+        }
+        $revision=hash('sha256',json_encode([$s->id,$s->substitution_policy,$s->no_refund_policy,$policies],JSON_THROW_ON_ERROR));
+        return ['revision'=>$revision,'setting_id'=>$s->id,'cutoff'=>$s->substitution_closes_at,'policy'=>$s->substitution_policy,'refund'=>$s->no_refund_policy,'privacy'=>$policies];
+    }
+
+    public function substitute(Request $request,int $registration)
+    {
+        $v=$request->validate(['policy_revision'=>'required|string|size:64','reason'=>'required|string|max:1000','authority_evidence'=>'required|string|max:1000','privacy_evidence'=>'required|string|max:1000','confirmed'=>'required|accepted','replacements'=>'required|array|min:1|max:50','replacements.*.id'=>'required|integer|distinct|min:1','replacements.*.version'=>'required|integer|min:1','replacements.*.revision'=>'required|integer|min:0','replacements.*.full_name'=>'required|string|max:255','replacements.*.email'=>'present|nullable|email:rfc|max:255','replacements.*.contact_number'=>['present','nullable','string','max:40','regex:/^[+0-9(). -]{7,40}$/D']]);
+        DB::transaction(function()use($request,$registration,$v){
+            $actor=DB::table('users')->where('id',$request->user()->id)->where('is_active',true)->whereNotNull('email_verified_at')->lockForUpdate()->first();abort_unless($actor,403);
+            $e=$this->edition($request,true);abort_unless($e&&$request->user()->can('mritcong.registration.manage',$e->id),403);
+            $c=$this->substitutionContext($e);
+            if(!$c || !hash_equals($c['revision'],$v['policy_revision']))$this->rosterError('Substitution is closed or the current policies changed. Reload and verify the current policies.');
+            foreach(['reason','authority_evidence','privacy_evidence'] as $field)if(trim($v[$field])==='')$this->rosterError('Document the reason, representative authorization and privacy/policy acknowledgment evidence.');
+            $r=DB::table('registrations')->where('id',$registration)->where('congress_edition_id',$e->id)->where('kind','bulk')->lockForUpdate()->first();abort_unless($r,404);
+            if($r->status!=='approved'||!$r->representative_is_authorized)$this->rosterError('Only approved, authorized bulk registrations can be substituted.');
+            $members=DB::table('participants')->where('registration_id',$r->id)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+            $ids=array_column($v['replacements'],'id');$plans=[];$names=[];
+            // Do not introduce a repeated name, even when another selected slot is being replaced.
+            foreach($members as $m)if($m->status==='active')$names[]=$m->normalized_name;
+            foreach($v['replacements'] as $item){
+                $p=$members->get($item['id']);
+                if(!$p||$p->status!=='active'||(int)$p->occupant_version!==(int)$item['version'])$this->rosterError('A selected slot changed or is not eligible. Reload the roster.');
+                $revision=(int)DB::table('participant_revisions')->where('participant_id',$p->id)->max('revision_number');
+                if($revision!==(int)$item['revision'])$this->rosterError('A selected slot has a newer revision. Reload the roster.');
+                if(DB::table('attendance_records')->where('participant_id',$p->id)->whereNull('voided_at')->exists() || DB::table('evaluation_submissions')->where('participant_id',$p->id)->exists() || DB::table('certificates')->where('participant_id',$p->id)->exists() || DB::table('competition_members')->where('participant_id',$p->id)->whereNull('removed_at')->exists())$this->rosterError('A selected slot has attendance, evaluation, certificate or competition history requiring separate review. No replacements were applied.');
+                if(DB::table('email_messages')->where('participant_id',$p->id)->whereIn('status',['pending','retry_wait','sending','uncertain'])->exists())$this->rosterError('Resolve outstanding personal email delivery before replacing this attendee.');
+                if(!empty($p->additional_fields))$this->rosterError('Custom participant data requires separate review.');
+                $name=trim($item['full_name']);$email=isset($item['email'])?mb_strtolower(trim($item['email'])):null;$phone=$item['contact_number']??null;$normalized=IndividualRegistration::normalize($name);
+                if($name===''||preg_match('/^[=+@-]|[\x00-\x1f\x7f]/u',$name)||($email&&preg_match('/^[=+@-]/',$email))||($phone&&strlen(preg_replace('/\D/','',$phone))<7)||in_array($normalized,$names,true))$this->rosterError('Enter a distinct new attendee with valid details. Same-person corrections and repeated names require separate review.');
+                if($email&&DB::table('participants')->where('registration_id',$r->id)->where('status','active')->whereRaw('lower(email) = ?',[$email])->exists())$this->rosterError('Replacement email already belongs to an existing roster record.');
+                foreach($plans as $plan)if($email&&$plan['after']['email']===$email)$this->rosterError('Replacement emails must be distinct when provided.');
+                $this->ensureNoExternalDuplicate($r,$name,$email);$names[]=$normalized;
+                $before=$this->memberValues($p);$after=array_replace($before,['full_name'=>$name,'email'=>$email,'contact_number'=>$phone,'role_detail'=>null]);
+                $plans[]=['p'=>$p,'revision'=>$revision,'before'=>$before,'after'=>$after,'normalized'=>$normalized];
+            }
+            $batch=(string)Str::uuid();$now=now();
+            foreach($plans as $plan){
+                $p=$plan['p'];$next=(int)$p->occupant_version+1;
+                DB::table('participant_access_credentials')->where('participant_id',$p->id)->whereNull('revoked_at')->update(['revoked_at'=>$now,'revoked_by'=>$actor->id,'revocation_reason'=>'Attendee substitution']);
+                DB::table('participant_revisions')->insert(['participant_id'=>$p->id,'registration_id'=>$r->id,'revision_number'=>$plan['revision']+1,'kind'=>'replacement','previous_occupant_version'=>$p->occupant_version,'new_occupant_version'=>$next,'before_values'=>json_encode($plan['before'],JSON_THROW_ON_ERROR),'after_values'=>json_encode($plan['after'],JSON_THROW_ON_ERROR),'reason'=>trim($v['reason'])."\nAuthority evidence: ".trim($v['authority_evidence'])."\nPrivacy and policy evidence: ".trim($v['privacy_evidence']),'changed_by'=>$actor->id,'batch_id'=>$batch,'occurred_at'=>$now]);
+                DB::table('participants')->where('id',$p->id)->update($plan['after']+['normalized_name'=>$plan['normalized'],'occupant_version'=>$next,'updated_at'=>$now]);
+            }
+            DB::table('audit_logs')->insert(['public_id'=>(string)Str::uuid(),'congress_edition_id'=>$e->id,'actor_user_id'=>$actor->id,'actor_type'=>'personnel','actor_role'=>$actor->account_type,'module'=>'registration','action'=>'participant.batch_replaced','subject_type'=>'registration','subject_id'=>(string)$r->id,'result'=>'success','reason'=>'Verified substitution evidence recorded in restricted participant history.','metadata'=>json_encode(['batch_id'=>$batch,'participant_ids'=>$ids,'setting_id'=>$c['setting_id'],'policy_revision'=>$c['revision'],'participant_notice_id'=>$c['privacy']['participant']['id'],'representative_notice_id'=>$c['privacy']['representative']['id']],JSON_THROW_ON_ERROR),'occurred_at'=>$now]);
+        },3);
         return back(303);
     }
 

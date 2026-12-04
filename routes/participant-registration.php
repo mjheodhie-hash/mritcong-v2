@@ -77,6 +77,7 @@ Route::middleware(['auth','verified','can:mritcong.workspace'])->prefix('manage/
     Route::get('/{registration}/roster',[RegistrationReviewController::class,'roster'])->whereNumber('registration')->middleware('throttle:30,1,bulk-roster:');
     Route::get('/{registration}/participants/{participant}/history',[RegistrationReviewController::class,'correctionHistory'])->whereNumber(['registration','participant'])->middleware('throttle:30,1,participant-history:');
     Route::post('/{registration}/participants/{participant}/correct',[RegistrationReviewController::class,'correctParticipant'])->whereNumber(['registration','participant'])->middleware('throttle:30,1,participant-correct:');
+    Route::post('/{registration}/substitute',[RegistrationReviewController::class,'substitute'])->whereNumber('registration')->middleware('throttle:10,1,participant-substitute:');
     Route::get('/{registration}/roster-file',[RegistrationReviewController::class,'rosterFile'])->whereNumber('registration')->middleware('throttle:30,1,bulk-roster-file:');
 });
 

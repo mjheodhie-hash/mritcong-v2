@@ -198,15 +198,38 @@ final class BulkRegistrationTest extends IntegrationTestCase
         $q=DB::table('qr_credentials')->where('registration_id',$r->id)->sole();self::assertSame('bulk',$q->kind);self::assertNull($q->participant_id);
         $token=\Illuminate\Support\Facades\Crypt::decryptString($q->token_ciphertext);
         $this->get('/manage/registrations/'.$r->id.'/ticket')->assertOk()->assertSee('Approved Bulk Registration');
+        $subUrl='/manage/registrations/'.$r->id.'/substitute';
+        DB::table('edition_settings')->where('id',$this->setting)->update(['bulk_substitution_enabled'=>true,'substitution_closes_at'=>now()->addDays(2),'substitution_policy'=>'TEST ONLY verified replacements']);
+        $context=$this->get('/manage/registrations',['X-Inertia'=>'true','X-Inertia-Version'=>(string)app(\App\Http\Middleware\HandleInertiaRequests::class)->version(request())])->assertOk()->json('props.substitution');
+        self::assertNotNull($context);
+        $before=DB::table('participants')->where('registration_id',$r->id)->orderBy('slot_number')->get();
+        $changes=[];foreach($before->take(2) as $i=>$p){$changes[]=['id'=>$p->id,'version'=>$p->occupant_version,'revision'=>(int)DB::table('participant_revisions')->where('participant_id',$p->id)->max('revision_number'),'full_name'=>'TEST ONLY Replacement '.($i+1),'email'=>'replacement'.($i+1).'@example.invalid','contact_number'=>null];}
+        $payload=['policy_revision'=>$context['revision'],'reason'=>'TEST ONLY substitute','authority_evidence'=>'TEST ONLY verified representative reference','privacy_evidence'=>'TEST ONLY verified acknowledgment reference','confirmed'=>true,'replacements'=>$changes];
+        $this->adminBrowser();$this->postJson($subUrl,$payload)->assertForbidden();$this->adminBrowser($committee);
+        $this->postJson($subUrl,array_replace($payload,['policy_revision'=>str_repeat('0',64)]))->assertUnprocessable();
+        $invalid=$changes;$invalid[1]['version']=99;
+        $this->postJson($subUrl,array_replace($payload,['replacements'=>$invalid]))->assertUnprocessable();
+        self::assertSame($before[0]->full_name,DB::table('participants')->where('id',$before[0]->id)->value('full_name'));
+        $oldToken=bin2hex(random_bytes(32));$access=DB::table('participant_access_credentials')->insertGetId(['public_id'=>(string)\Illuminate\Support\Str::uuid(),'registration_id'=>$r->id,'participant_id'=>$before[0]->id,'occupant_version'=>$before[0]->occupant_version,'purpose'=>'evaluation','token_hash'=>hash('sha256',$oldToken),'token_ciphertext'=>\Illuminate\Support\Facades\Crypt::encryptString($oldToken),'issued_at'=>now(),'expires_at'=>now()->addDays(7),'issued_by'=>$committee]);
+        $this->postJson($subUrl,$payload)->assertRedirect();
+        $this->postJson($subUrl,$payload)->assertUnprocessable(); // replay must not replace a newer occupant
+        $after=DB::table('participants')->where('registration_id',$r->id)->orderBy('slot_number')->get();
+        foreach($before as $i=>$p){self::assertSame($p->id,$after[$i]->id);self::assertSame($p->participant_code,$after[$i]->participant_code);self::assertSame($p->slot_fee_centavos,$after[$i]->slot_fee_centavos);self::assertSame($p->fee_class,$after[$i]->fee_class);self::assertSame($p->role,$after[$i]->role);self::assertSame((int)$p->occupant_version+($i<2?1:0),(int)$after[$i]->occupant_version);}
+        self::assertSame('TEST ONLY Replacement 1',$after[0]->full_name);self::assertSame('TEST ONLY Replacement 2',$after[1]->full_name);
+        self::assertNotNull(DB::table('participant_access_credentials')->where('id',$access)->value('revoked_at'));
+        $revisions=DB::table('participant_revisions')->where('registration_id',$r->id)->where('kind','replacement')->get();self::assertCount(2,$revisions);self::assertNotNull($revisions[0]->batch_id);self::assertSame($revisions[0]->batch_id,$revisions[1]->batch_id);
+        $this->assertDatabaseCount('participants',4);$this->assertDatabaseCount('payment_transactions',1);$this->assertDatabaseCount('payment_allocations',1);self::assertSame($q->token_hash,DB::table('qr_credentials')->where('id',$q->id)->value('token_hash'));self::assertSame($bytes,Storage::disk('local')->get($original->storage_path));
         $this->travel(1)->days();DB::table('edition_settings')->where('id',$this->setting)->update(['attendance_enabled'=>true,'attendance_opens_at'=>now()->subHour(),'attendance_closes_at'=>now()->addHour()]);$this->adminBrowser($committee);
         $scan=['token'=>$token,'source'=>'keyboard_scanner','request_id'=>(string)\Illuminate\Support\Str::uuid()];
         $this->postJson('/manage/attendance/scan',$scan)->assertOk()->assertJsonPath('result','selection_required');$this->assertDatabaseCount('attendance_records',0);
         $roster=$this->postJson('/manage/attendance/group-roster',['token'=>$token])->assertOk()->assertJsonCount(4,'members')->json('members');
+        $scan['request_id']=(string)\Illuminate\Support\Str::uuid();$scan['selected']=[['id'=>$roster[0]['id'],'version'=>$before[0]->occupant_version]];$this->postJson('/manage/attendance/scan',$scan)->assertOk()->assertJsonPath('result','blocked');$this->assertDatabaseCount('attendance_records',0);
         $scan['request_id']=(string)\Illuminate\Support\Str::uuid();$scan['selected']=[['id'=>$roster[0]['id'],'version'=>$roster[0]['occupant_version']],['id'=>$roster[1]['id'],'version'=>$roster[1]['occupant_version']]];
         $this->postJson('/manage/attendance/scan',$scan)->assertOk()->assertJsonPath('added',2);$this->assertDatabaseCount('attendance_records',2);
         $this->postJson('/manage/attendance/scan',$scan)->assertOk()->assertJsonPath('added',2);$this->assertDatabaseCount('attendance_records',2);
         $scan['request_id']=(string)\Illuminate\Support\Str::uuid();$this->postJson('/manage/attendance/scan',$scan)->assertOk()->assertJsonPath('result','already_scanned');
         $scan['request_id']=(string)\Illuminate\Support\Str::uuid();$scan['selected']=[['id'=>$roster[2]['id'],'version'=>99]];$this->postJson('/manage/attendance/scan',$scan)->assertOk()->assertJsonPath('result','blocked');$this->assertDatabaseCount('attendance_records',2);
+        $blocked=$payload;$blocked['replacements']=[array_replace($changes[0],['version'=>$after[0]->occupant_version,'revision'=>(int)DB::table('participant_revisions')->where('participant_id',$after[0]->id)->max('revision_number'),'full_name'=>'TEST ONLY blocked replacement','email'=>null])];$this->postJson($subUrl,$blocked)->assertUnprocessable();
         $query='/manage/reports?view=schools&kind=bulk&status=approved';
         $this->get($query)->assertOk()->assertInertia(fn ($page) => $page
             ->where('rows.total',1)
