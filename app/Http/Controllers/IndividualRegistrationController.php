@@ -36,7 +36,7 @@ class IndividualRegistrationController extends Controller
         $ticket=$request->session()->get($this->key($request,IndividualRegistration::TICKET));
         $agreed=$c && $service->validTicket($ticket,$c);
         return Inertia::render('public/individual-registration',[
-            'internal'=>(bool)$actor,
+            'internal'=>(bool)$actor,'walkIn'=>(bool)($c['walkIn']??false),
             'configuration'=>$c ? ['title'=>$c['edition']->title,'revision'=>$c['revision'],'fee'=>$c['fee'],
                 'policy'=>['title'=>$c['privacy']->title,'version'=>$c['privacy']->version,'content'=>$c['privacy']->content],
                 'terms'=>$c['s']->registration_terms,'refund'=>$c['s']->no_refund_policy,
@@ -79,7 +79,7 @@ class IndividualRegistrationController extends Controller
             'payment_amount'=>['required','regex:/^\d{1,7}(?:\.\d{1,2})?$/D'],
             'receipt'=>'required|file|mimes:pdf,png,jpg,jpeg|max:5120']);
         if (strlen(preg_replace('/\D/','',$v['contact_number'])) < 7) throw ValidationException::withMessages(['contact_number'=>'Enter a valid contact number.']);
-        if ($actor) $v += $request->validate(['internal_category'=>'required|in:prior_arrangement,timely_payment,technical_failure','internal_reason'=>'required|string|min:10|max:1000','evidence_confirmed'=>'required|accepted','acknowledged_at'=>'required|date_format:Y-m-d\TH:i','evidence'=>'required|file|mimes:pdf|max:5120']);
+        if ($actor) $v += $request->validate(['internal_category'=>['required',\Illuminate\Validation\Rule::in($service->internalCategories($c))],'internal_reason'=>'required|string|min:10|max:1000','evidence_confirmed'=>'required|accepted','acknowledged_at'=>'required|date_format:Y-m-d\TH:i','evidence'=>'required|file|mimes:pdf|max:5120']);
         $record=$service->submit($v,$ticket,$request->file('receipt'),null,$actor,$actor?$request->file('evidence'):null);
         $request->session()->forget($this->key($request,IndividualRegistration::TICKET));
         $request->session()->put($this->key($request,IndividualRegistration::DONE),['key'=>$ticket['key'],'reference'=>$record->reference_code]);

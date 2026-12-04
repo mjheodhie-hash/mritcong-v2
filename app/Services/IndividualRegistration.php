@@ -23,7 +23,7 @@ final class IndividualRegistration
         $now = CarbonImmutable::now('Asia/Manila');
         if (!$edition || !$edition->end_date || $edition->end_date < $now->toDateString()) return null;
         $s = EditionSetting::forEdition($edition->id)->published()->first();
-        if ($actor && ($kind !== 'individual' || !app(PersonnelAuthorization::class)->allows($actor,'registration.manage',$edition->id))) return null;
+        if ($actor && (!in_array($kind,['individual','bulk'],true) || !app(PersonnelAuthorization::class)->allows($actor,'registration.manage',$edition->id))) return null;
         if (!$s || ($actor ? !$s->internal_participant_enabled : (!$s->{'public_'.$kind.'_enabled'} || !$s->{$kind.'_opens_at'} || !$s->{$kind.'_closes_at'}
             || $now->lt($s->{$kind.'_opens_at'}) || $now->gte($s->{$kind.'_closes_at'})))
             || blank($s->registration_terms) || blank($s->no_refund_policy)) return null;
@@ -54,8 +54,14 @@ final class IndividualRegistration
         if ($methods->isEmpty() || $institutions->isEmpty()) return null;
         $revision = hash('sha256',json_encode([$edition->id,$s->id,$privacy->id,$privacy->content_hash,
             hash('sha256',$s->registration_terms),hash('sha256',$s->no_refund_policy),$fee,$early,$kind,$representative?->id,$representative?->content_hash],JSON_THROW_ON_ERROR));
-        if ($actor) $revision=hash('sha256',$revision.':internal:'.$actor->id);
-        return compact('edition','s','privacy','fee','early','methods','institutions','revision','kind','representative');
+        $walkIn=(bool)($actor && $s->walk_in_enabled && $edition->start_date <= $now->toDateString());
+        if ($actor) $revision=hash('sha256',$revision.':internal:'.$actor->id.':'.(int)$walkIn);
+        return compact('edition','s','privacy','fee','early','methods','institutions','revision','kind','representative','walkIn');
+    }
+
+    public function internalCategories(array $c): array
+    {
+        return $c['walkIn'] ? ['prior_arrangement','timely_payment','technical_failure','walk_in'] : ['prior_arrangement','timely_payment','technical_failure'];
     }
 
     public function ticket(array $c): array
@@ -103,16 +109,18 @@ final class IndividualRegistration
                 $c = $this->configuration(true,$kind,$actor);
                 if (!$c || !$this->validTicket($ticket,$c)) $this->fail('Registration or the agreement changed. Please start again.');
                 $e = $c['edition']; $s = $c['s']; $fee = $c['fee'];
+                $source=$actor ? (($data['internal_category']??null)==='walk_in'?'walk_in':'internal') : 'public';
                 $existing = DB::table('registrations')->where('public_id',$ticket['key'])->first();
                 if ($existing) {
-                    if ($existing->source !== ($actor?'internal':'public') || ($actor && (int)$existing->encoded_by !== (int)$actor->id)) $this->fail('Registration request does not match its original source.');
+                    if ($existing->source !== $source || ($actor && (int)$existing->encoded_by !== (int)$actor->id)) $this->fail('Registration request does not match its original source.');
                     return $existing;
                 }
                 $evidenceBytes=null; $ackTime=null;
                 if ($actor) {
-                    if (!$evidence || !in_array($data['internal_category']??null,['prior_arrangement','timely_payment','technical_failure'],true) || mb_strlen(trim($data['internal_reason']??''))<10 || !($data['evidence_confirmed']??false)) $this->fail('Verified prior authorization and signed agreements are required.');
+                    if (!$evidence || !in_array($data['internal_category']??null,$this->internalCategories($c),true) || mb_strlen(trim($data['internal_reason']??''))<10 || !($data['evidence_confirmed']??false)) $this->fail('Verified prior authorization and signed agreements are required.');
                     $ackTime=CarbonImmutable::createFromFormat('!Y-m-d\TH:i',$data['acknowledged_at'],'Asia/Manila')->utc();
-                    if ($ackTime->gt(now()) || $ackTime->lt(CarbonImmutable::parse($s->published_at)->startOfMinute()) || $ackTime->lt(CarbonImmutable::parse($c['privacy']->published_at)->startOfMinute())) $this->fail('Acknowledgment must be for the current published agreements and cannot be in the future.','acknowledged_at');
+                    if ($source==='walk_in' && $ackTime->setTimezone('Asia/Manila')->toDateString()!==now('Asia/Manila')->toDateString()) $this->fail('Walk-in acknowledgment must be recorded on the current congress date.','acknowledged_at');
+                    if (($roster && $ackTime->lt(CarbonImmutable::parse($c['representative']->published_at)->startOfMinute())) || $ackTime->gt(now()) || $ackTime->lt(CarbonImmutable::parse($s->published_at)->startOfMinute()) || $ackTime->lt(CarbonImmutable::parse($c['privacy']->published_at)->startOfMinute())) $this->fail('Acknowledgment must be for the current published agreements and cannot be in the future.','acknowledged_at');
                     $evidenceBytes=file_get_contents($evidence->getRealPath());
                     if ($evidenceBytes===false || !$evidence->getSize() || $evidence->getSize()>min((int)$s->supporting_document_max_bytes,5*1024*1024) || $evidence->getMimeType()!=='application/pdf' || !str_starts_with($evidenceBytes,'%PDF-') || !str_contains(substr($evidenceBytes,-2048),'%%EOF')) $this->fail('Upload a valid signed PDF evidence document within the configured limit.','evidence');
                 }
@@ -173,7 +181,7 @@ final class IndividualRegistration
                 $code=($roster?'ATT-BLK-':'ATT-IND-').str_pad((string)$number,6,'0',STR_PAD_LEFT);
                 $id=DB::table('registrations')->insertGetId([
                     'public_id'=>$ticket['key'],'reference_code'=>$code,'congress_edition_id'=>$e->id,'edition_setting_id'=>$s->id,
-                    'institution_id'=>$institution->id,'institution_name_snapshot'=>$institution->name,'kind'=>$kind,'source'=>$actor?'internal':'public','status'=>'pending','encoded_by'=>$actor?->id,'internal_reason'=>$actor?($data['internal_category'].': '.trim($data['internal_reason'])):null,
+                    'institution_id'=>$institution->id,'institution_name_snapshot'=>$institution->name,'kind'=>$kind,'source'=>$source,'status'=>'pending','encoded_by'=>$actor?->id,'internal_reason'=>$actor?($data['internal_category'].': '.trim($data['internal_reason'])):null,
                     'contact_name'=>$data['full_name'],'contact_email'=>$email,'contact_number'=>$data['contact_number'],
                     'representative_is_authorized'=>(bool)$roster,'additional_fields'=>$roster?json_encode(['participant_notice_id'=>$c['privacy']->id,'participant_notice_hash'=>$c['privacy']->content_hash,'representative_confirmed_notice_distribution'=>true,'roster_mapping'=>$ticket['roster_mapping']??null,'roster_format'=>$format,'roster_worksheet'=>$ticket['roster_worksheet']??null],JSON_THROW_ON_ERROR):null,'participant_count'=>$count,'paid_slots'=>$count-$free,'free_slots'=>$free,
                     'faculty_count_mode'=>$roster?(isset($data['faculty_count'])?'count_only':(in_array('unknown',array_column($members,'role'),true)?'unknown':'member_roles')):'member_roles',
@@ -191,7 +199,7 @@ final class IndividualRegistration
                 if ($roster) {
                     $rosterBytes=file_get_contents($roster->getRealPath());$rosterPath='registration-rosters/'.Str::uuid().'.'.$format;
                     if (!Storage::disk('local')->put($rosterPath,$rosterBytes)) $this->fail('Roster storage failed.','roster');
-                    DB::table('registration_files')->insert(['public_id'=>(string)Str::uuid(),'registration_id'=>$id,'kind'=>'roster','disk'=>'local','storage_path'=>$rosterPath,'original_name'=>Str::limit(basename($roster->getClientOriginalName()),200,''),'mime_type'=>$format==='xlsx'?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'text/csv','size_bytes'=>strlen($rosterBytes),'sha256'=>hash('sha256',$rosterBytes),'uploaded_at'=>$now]);
+                    DB::table('registration_files')->insert(['public_id'=>(string)Str::uuid(),'registration_id'=>$id,'kind'=>'roster','disk'=>'local','storage_path'=>$rosterPath,'original_name'=>Str::limit(basename($roster->getClientOriginalName()),200,''),'mime_type'=>$format==='xlsx'?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'text/csv','size_bytes'=>strlen($rosterBytes),'sha256'=>hash('sha256',$rosterBytes),'uploaded_by'=>$actor?->id,'uploaded_at'=>$now]);
                 }
                 $path='registration-receipts/'.Str::uuid().'.'.$ext;
                 if (!Storage::disk('local')->put($path,$bytes)) $this->fail('Receipt storage failed. Please try again.','receipt');

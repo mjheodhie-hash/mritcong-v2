@@ -73,6 +73,15 @@ Route::middleware(['auth','verified','can:mritcong.workspace'])->group(function(
     Route::get('/manage/registrations/{registration}/ticket',[\App\Http\Controllers\AttendanceController::class,'ticket'])->whereNumber('registration')->middleware('throttle:60,1')->name('registrations.ticket');
 });
 
+Route::middleware(['auth','verified','can:mritcong.workspace'])->prefix('manage/registrations/internal-bulk')->name('internal-bulk.')->group(function(){
+    Route::get('/',[\App\Http\Controllers\BulkRegistrationController::class,'show'])->name('show');
+    Route::post('/acknowledge',[\App\Http\Controllers\BulkRegistrationController::class,'acknowledge'])->middleware('throttle:10,1,internal-bulk-agree:')->name('acknowledge');
+    Route::post('/preview',[\App\Http\Controllers\BulkRegistrationController::class,'preview'])->middleware('throttle:20,1,internal-bulk-preview:')->name('preview');
+    Route::post('/',[\App\Http\Controllers\BulkRegistrationController::class,'store'])->middleware('throttle:10,1,internal-bulk-submit:')->name('store');
+    Route::post('/restart',[\App\Http\Controllers\BulkRegistrationController::class,'restart'])->middleware('throttle:10,1,internal-bulk-restart:')->name('restart');
+    Route::get('/payment-qr/{method}',[\App\Http\Controllers\BulkRegistrationController::class,'qr'])->whereNumber('method')->middleware('throttle:30,1,internal-bulk-qr:')->name('qr');
+});
+
 Route::prefix('register/bulk')->group(function(){
     Route::get('/',[\App\Http\Controllers\BulkRegistrationController::class,'show']);
     Route::post('/acknowledge',[\App\Http\Controllers\BulkRegistrationController::class,'acknowledge'])->middleware('throttle:10,1,bulk-agree:');

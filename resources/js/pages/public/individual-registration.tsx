@@ -8,7 +8,7 @@ import PolicyDocument from '@/components/policy-document';
 type Institution = { id: number; name: string; abbreviation: string | null };
 type Method = { id: number; provider_name: string; account_name: string; account_number: string; instructions: string; qr: string | null };
 type Config = { title: string; revision: string; fee: number; policy: { title: string; version: number; content: string }; terms: string; refund: string; institutions: Institution[]; methods: Method[]; receiptLimit: number; evidenceLimit:number };
-type Props = { internal:boolean;  configuration: Config | null; agreed: boolean; ticketKey: string | null; completed: { reference: string } | null };
+type Props = { internal:boolean; walkIn:boolean; configuration: Config | null; agreed: boolean; ticketKey: string | null; completed: { reference: string } | null };
 const input = 'mt-1 block w-full rounded-lg border border-border bg-white px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-ring';
 const primary = 'mrit-button mrit-button--primary disabled:cursor-not-allowed disabled:opacity-50';
 const money = (c: number) => new Intl.NumberFormat('en-PH', { style:'currency', currency:'PHP' }).format(c/100);
@@ -35,7 +35,7 @@ function Agreements({c,internal,path}:{c:Config;internal:boolean;path:string}) {
         {notice&&<Notice {...notice} close={()=>setNotice(null)}/>}
     </form>;
 }
-function RegistrationForm({c,keyValue,internal,path}:{c:Config;keyValue:string;internal:boolean;path:string}) {
+function RegistrationForm({c,keyValue,internal,path,walkIn}:{c:Config;keyValue:string;internal:boolean;path:string;walkIn:boolean}) {
     const form=useForm({ticket_key:keyValue,full_name:'',email:'',contact_number:'',institution_id:'',role:'',role_detail:'',payment_method_id:'',payment_reference:'',payment_amount:'',receipt:null as File|null,internal_category:'',internal_reason:'',acknowledged_at:'',evidence_confirmed:false,evidence:null as File|null});
     const [review,setReview]=useState(false);
     const [schoolSearch,setSchoolSearch]=useState('');
@@ -58,12 +58,12 @@ function RegistrationForm({c,keyValue,internal,path}:{c:Config;keyValue:string;i
                 <Field label="Course and year level / position / other details" error={form.errors.role_detail}><input className={input} required maxLength={255} value={form.data.role_detail} onChange={e=>form.setData('role_detail',e.target.value)}/></Field>
             </div>
             {internal&&<section className="space-y-4 rounded-xl border bg-accent/30 p-4">
-                <h3 className="font-heading text-lg font-bold">Documented internal registration</h3><p className="text-sm">Only verified prior arrangements, timely payments or technical submission failures. No unauthorized walk-ins. Registration remains pending until payment review.</p>
-                <Field label="Reason category" error={form.errors.internal_category}><select required className={input} value={form.data.internal_category} onChange={e=>form.setData('internal_category',e.target.value)}><option value="">Choose reason</option><option value="prior_arrangement">Verified prior arrangement</option><option value="timely_payment">Verified timely payment</option><option value="technical_failure">Verified technical submission failure</option></select></Field>
+                <h3 className="font-heading text-lg font-bold">Documented internal registration</h3><p className="text-sm">Verified prior arrangements, timely payments or technical submission failures. Walk-ins require the published switch and current congress dates. Registration remains pending until payment review.</p>
+                <Field label="Reason category" error={form.errors.internal_category}><select required className={input} value={form.data.internal_category} onChange={e=>form.setData('internal_category',e.target.value)}><option value="">Choose reason</option><option value="prior_arrangement">Verified prior arrangement</option><option value="timely_payment">Verified timely payment</option><option value="technical_failure">Verified technical submission failure</option>{walkIn&&<option value="walk_in">Authorized onsite walk-in</option>}</select></Field>
                 <Field label="Reason and authorization reference" error={form.errors.internal_reason}><textarea required minLength={10} maxLength={1000} className={input} value={form.data.internal_reason} onChange={e=>form.setData('internal_reason',e.target.value)}/></Field>
                 <Field label="Actual acknowledgment date/time (Philippine time)" error={form.errors.acknowledged_at}><input required type="datetime-local" className={input} value={form.data.acknowledged_at} onChange={e=>form.setData('acknowledged_at',e.target.value)}/></Field>
                 <Field label={`Signed privacy, terms, refund and authorization evidence (PDF, max ${(c.evidenceLimit/1048576).toFixed(1)} MB)`} error={form.errors.evidence}><input required type="file" accept=".pdf" className={input} onChange={e=>form.setData('evidence',e.target.files?.[0]??null)}/></Field>
-                <label className="flex items-start gap-2 text-sm"><input required type="checkbox" checked={form.data.evidence_confirmed} onChange={e=>form.setData('evidence_confirmed',e.target.checked)}/>I verified the actual attendee's identity, prior authorization and signed current agreements. This is not an unauthorized walk-in.</label>
+                <label className="flex items-start gap-2 text-sm"><input required type="checkbox" checked={form.data.evidence_confirmed} onChange={e=>form.setData('evidence_confirmed',e.target.checked)}/>I verified the actual attendee's identity, authorization (or permitted onsite walk-in) and signed current agreements. {form.data.internal_category==='walk_in'&&'I also verified the onsite attendee and published walk-in permission.'}</label>
             </section>}
             <section className="space-y-4 rounded-xl border bg-accent/30 p-4">
                 <h3 className="font-heading text-lg font-bold">Payment details</h3><p className="text-2xl font-bold text-primary">{money(c.fee)}</p>
@@ -85,12 +85,12 @@ function RegistrationForm({c,keyValue,internal,path}:{c:Config;keyValue:string;i
         <div className="flex flex-wrap gap-3">{review&&<button type="button" className="mrit-button mrit-button--outline" onClick={()=>setReview(false)}>Edit details</button>}<button className={primary} disabled={form.processing}>{form.processing?'Submitting…':review?'Submit registration':'Review registration'}</button></div>
     </form>;
 }
-export default function IndividualRegistration({configuration:c,agreed,ticketKey,completed,internal}:Props) {
+export default function IndividualRegistration({configuration:c,agreed,ticketKey,completed,internal,walkIn}:Props) {
     const path=internal?'/manage/registrations/internal-individual':'/register/individual';
     const Layout=internal?AppLayout:PublicLayout;
     return <Layout><Head title="Individual Registration"/><section className="mrit-section"><div className="mrit-container max-w-3xl"><Link href={internal?"/manage/registrations":"/#register"} className="text-sm font-semibold text-primary underline">{internal?'Back to Registrations and Payments':'Back to Registration Options'}</Link><div className="my-5"><h1 className="font-heading text-3xl font-extrabold text-brand-deep">{internal?"Internal Individual Registration":"Individual Registration"}</h1>{c&&<p className="mt-2">{c.title}</p>}</div><article className="mrit-public-card">
         {completed?<div className="space-y-3"><h2 className="font-heading text-xl font-bold">Registration submitted</h2><p>Your reference number:</p><p className="break-all font-heading text-2xl font-bold text-primary">{completed.reference}</p><p>Save this number. Your registration is pending payment review. It is not yet approved.</p><button type="button" className="mrit-button mrit-button--outline" onClick={()=>router.post(path+'/restart')}>Start another registration</button></div>
         :!c?<div><h2 className="font-heading text-xl font-bold">Registration is unavailable</h2><p className="mt-2">{internal?"Internal encoding is disabled or the published requirements are incomplete. Contact the administrator.":"There is no open individual registration with complete published requirements. Check the congress information for updates."}</p></div>
-        :agreed&&ticketKey?<RegistrationForm key={ticketKey} c={c} keyValue={ticketKey} internal={internal} path={path}/>:<Agreements key={c.revision} c={c} internal={internal} path={path}/>}
+        :agreed&&ticketKey?<RegistrationForm key={ticketKey} c={c} keyValue={ticketKey} internal={internal} path={path} walkIn={walkIn}/>:<Agreements key={c.revision} c={c} internal={internal} path={path}/>}
     </article></div></section></Layout>;
 }

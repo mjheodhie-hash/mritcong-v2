@@ -160,6 +160,24 @@ final class IndividualRegistrationTest extends IntegrationTestCase
         $this->assertDatabaseHas('qr_credentials',['registration_id'=>$r->id,'kind'=>'individual']);
     }
 
+    public function test_enabled_individual_walk_in_uses_documented_pending_registration_on_event_day(): void
+    {
+        $url='/manage/registrations/internal-individual';$service=app(IndividualRegistration::class);
+        $committee=DB::table('users')->insertGetId(['name'=>'TEST ONLY walk-in encoder','email'=>'walk-in@example.invalid','password'=>Hash::make('Integration-only!42'),'email_verified_at'=>now(),'account_type'=>'committee','is_active'=>true,'created_at'=>now(),'updated_at'=>now()]);
+        DB::table('edition_memberships')->insert(['user_id'=>$committee,'congress_edition_id'=>$this->edition,'committee_role'=>'registration_committee','is_active'=>true,'assigned_by'=>$this->admin,'activated_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);
+        DB::table('edition_settings')->where('id',$this->setting)->update(['internal_participant_enabled'=>true,'walk_in_enabled'=>true]);
+        $actor=User::findOrFail($committee);self::assertFalse($service->configuration(false,'individual',$actor)['walkIn']);
+        $this->travel(1)->days();$this->adminBrowser($committee);
+        $c=$service->configuration(false,'individual',$actor);self::assertTrue($c['walkIn']);self::assertNull($service->configuration());
+        $this->postJson($url.'/acknowledge',['revision'=>$c['revision'],'privacy'=>true,'terms'=>true,'refund'=>true])->assertRedirect($url);
+        $session=$this->app['session']->driver();$ticket=$session->get(IndividualRegistration::TICKET.'.internal.'.$committee);self::assertIsArray($ticket);$this->withCookie($session->getName(),$session->getId())->withCredentials();
+        $data=$this->details(['ticket_key'=>$ticket['key'],'internal_category'=>'walk_in','internal_reason'=>'TEST ONLY authorized onsite attendee','evidence_confirmed'=>'1','acknowledged_at'=>now()->setTimezone('Asia/Manila')->subMinute()->format('Y-m-d\TH:i')]);
+        $evidence=fn()=>UploadedFile::fake()->createWithContent('signed.pdf',"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n");
+        $this->post($url,$data+['receipt'=>$this->receipt(),'evidence'=>$evidence()],['Accept'=>'application/json'])->assertRedirect($url);
+        $r=DB::table('registrations')->sole();$this->assertDatabaseHas('registrations',['id'=>$r->id,'source'=>'walk_in','encoded_by'=>$committee,'status'=>'pending']);
+        $this->assertDatabaseCount('payment_transactions',0);$this->assertDatabaseCount('qr_credentials',0);Queue::assertNothingPushed();Mail::assertNothingSent();
+    }
+
     public function test_individual_submission_creates_one_slot_and_private_evidence_with_capacity_and_idempotency(): void
     {
         $service=app(IndividualRegistration::class);

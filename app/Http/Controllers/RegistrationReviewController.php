@@ -251,7 +251,7 @@ class RegistrationReviewController extends Controller
             $setting=DB::table('edition_settings')->where('id',$r->edition_setting_id)->first();
             $now=now(); $decision=$v['decision']; $duplicateNames=[];
             if ($decision==='approved') {
-                if ($r->source==='internal') {
+                if (in_array($r->source,['internal','walk_in'],true)) {
                     if (!$request->boolean('internal_evidence_confirmed')) throw ValidationException::withMessages(['internal_evidence_confirmed'=>'Review the documented authorization and signed agreements before approval.']);
                     $evidence=DB::table('registration_files')->where('registration_id',$r->id)->where('kind','internal_evidence')->first();
                     if (!$evidence || $evidence->disk!=='local' || !Storage::disk('local')->exists($evidence->storage_path) || !hash_equals($evidence->sha256,hash('sha256',Storage::disk('local')->get($evidence->storage_path))) || DB::table('registration_policy_acknowledgments')->where('registration_id',$r->id)->where('method','documented')->where('evidence_file_id',$evidence->id)->count()!==2 || !DB::table('privacy_acknowledgments')->where('subject_reference',$r->public_id)->where('context','internal_registration')->where('method','documented')->where('evidence_path',$evidence->storage_path)->exists()) throw ValidationException::withMessages(['decision'=>'Documented internal registration evidence is missing or changed.']);
