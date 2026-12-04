@@ -244,6 +244,16 @@ final class BulkRegistrationTest extends IntegrationTestCase
         $this->get('/manage/reports?attendance=not_checked_in&kind=bulk')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',2));
         $this->get('/manage/reports?kind=individual')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',0));
         $this->get('/manage/reports?sort=invalid')->assertStatus(422);
+        // Manual check-in for a different group member must update reports without changing the group ticket.
+        $manual=['participant_id'=>$roster[2]['id'],'version'=>$roster[2]['occupant_version'],'request_id'=>(string)\Illuminate\Support\Str::uuid(),'reason'=>'TEST ONLY verified physical presence','confirmed'=>true];
+        $this->postJson('/manage/attendance/manual',$manual)->assertOk()->assertJsonPath('result','success');
+        $this->get('/manage/reports?attendance=present&kind=bulk')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',3));
+        $record=DB::table('attendance_records')->where('participant_id',$roster[2]['id'])->whereNull('voided_at')->sole();
+        $manual['attendance_id']=$record->id;$manual['request_id']=(string)\Illuminate\Support\Str::uuid();$manual['reason']='TEST ONLY verified erroneous check-in';
+        $this->postJson('/manage/attendance/manual',$manual)->assertOk()->assertJsonPath('result','success');
+        $this->get('/manage/reports?attendance=present&kind=bulk')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',2));
+        $this->assertDatabaseCount('attendance_records',3);self::assertSame($q->token_hash,DB::table('qr_credentials')->where('id',$q->id)->value('token_hash'));
+
         $archived=DB::table('congress_editions')->insertGetId(['edition_number'=>500,'year'=>2034,'title'=>'TEST ONLY archive','slug'=>'test-only-archive','status'=>'archived','is_current'=>false,'created_at'=>now(),'updated_at'=>now()]);
         $this->get('/manage/reports?edition='.$archived)->assertForbidden();
         $this->get('/manage/reports/csv?edition='.$archived)->assertForbidden();

@@ -49,6 +49,48 @@ final class IndividualAttendance
             return ['reference'=>$r->reference_code,'institution'=>$r->institution_name_snapshot,'members'=>$members];
         });
     }
+    /** Search only eligible slots in the current edition; no contact details or tokens. */
+    public function manualSearch($user,string $term): array {
+        $e=$this->current();abort_unless($e&&$user->can('mritcong.attendance.manage',$e->id),403);
+        return DB::table('participants as p')->join('registrations as r','r.id','=','p.registration_id')
+            ->leftJoin('attendance_records as a',function($j){$j->on('a.participant_id','=','p.id')->on('a.occupant_version','=','p.occupant_version')->whereNull('a.voided_at');})
+            ->where('r.congress_edition_id',$e->id)->where('r.status','approved')->where('p.status','active')
+            ->where(function($q)use($term){foreach(['p.full_name','p.participant_code','r.reference_code','r.institution_name_snapshot'] as $column){$q->orWhereRaw("strpos(lower($column), lower(?)) > 0",[$term]);}})
+            ->orderBy('p.full_name')->orderBy('p.id')->limit(51)
+            ->get(['p.id','p.full_name','p.participant_code','p.occupant_version','r.reference_code','r.institution_name_snapshot','r.kind','a.id as attendance_id','a.checked_in_at','a.source'])->all();
+    }
+    /** Manual check-in or one-way void. Both share the QR scanner's edition lock. */
+    public function manual($user,int $participant,int $version,string $requestId,string $reason,?int $attendanceId=null): array {
+        return DB::transaction(function()use($user,$participant,$version,$requestId,$reason,$attendanceId){
+            abort_unless(DB::table('users')->where('id',$user->id)->where('is_active',true)->whereNotNull('email_verified_at')->lockForUpdate()->first(),403);
+            $e=$this->current(true);abort_unless($e&&$user->can('mritcong.attendance.manage',$e->id),403);
+            $operation=$attendanceId===null?'manual_check_in':'correction';
+            $fingerprint=hash('sha256',json_encode([$operation,$participant,$version,$attendanceId,$reason],JSON_THROW_ON_ERROR));
+            $prior=DB::table('attendance_scan_requests')->where('request_id',$requestId)->first();
+            if($prior){abort_unless((int)$prior->actor_user_id===(int)$user->id&&(int)$prior->congress_edition_id===(int)$e->id&&hash_equals($prior->request_fingerprint,$fingerprint),409);return json_decode($prior->response_metadata,true,512,JSON_THROW_ON_ERROR);}
+            abort_unless($this->open($e),409,'Attendance is closed.');
+            $r=DB::table('registrations')->where('congress_edition_id',$e->id)->where('status','approved')->whereIn('id',DB::table('participants')->where('id',$participant)->select('registration_id'))->lockForUpdate()->first();abort_unless($r,404);
+            $p=DB::table('participants')->where('id',$participant)->where('registration_id',$r->id)->where('status','active')->lockForUpdate()->first();abort_unless($p,404);
+            abort_unless((int)$p->occupant_version===$version,409,'The roster changed. Search again.');
+            $active=DB::table('attendance_records')->where('participant_id',$p->id)->whereNull('voided_at')->lockForUpdate()->first();
+            $now=now();$state='success';$message='Attendance recorded.';$recordId=null;
+            if($attendanceId!==null){
+                abort_unless($active&&(int)$active->id===$attendanceId&&(int)$active->occupant_version===$version,409,'The attendance record changed. Search again.');
+                abort_if(DB::table('evaluation_submissions')->where('participant_id',$p->id)->exists()||DB::table('certificates')->where('participant_id',$p->id)->exists(),409,'Evaluation or certificate history requires a separate authorized correction.');
+                // Revoking unused evaluation access prevents old sessions becoming valid after a new check-in.
+                DB::table('participant_access_credentials')->where('participant_id',$p->id)->where('purpose','evaluation')->whereNull('revoked_at')->update(['revoked_at'=>$now,'revoked_by'=>$user->id,'revocation_reason'=>'Erroneous attendance voided']);
+                DB::table('attendance_records')->where('id',$active->id)->update(['voided_at'=>$now,'voided_by'=>$user->id,'void_reason'=>$reason]);
+                $recordId=$active->id;$message='Erroneous check-in voided. History retained.';
+            }elseif($active){$state='already_scanned';$message='Already checked in.';}
+            $result=['result'=>$state,'message'=>$message];
+            $id=DB::table('attendance_scan_requests')->insertGetId(['request_id'=>$requestId,'congress_edition_id'=>$e->id,'actor_user_id'=>$user->id,'operation'=>$operation,'request_fingerprint'=>$fingerprint,'result'=>$state,'response_metadata'=>json_encode($result,JSON_THROW_ON_ERROR),'created_at'=>$now,'completed_at'=>$now]);
+            if($attendanceId===null&&!$active){
+                $recordId=DB::table('attendance_records')->insertGetId(['public_id'=>(string)Str::uuid(),'congress_edition_id'=>$e->id,'registration_id'=>$r->id,'participant_id'=>$p->id,'occupant_version'=>$p->occupant_version,'qr_credential_id'=>null,'scan_request_id'=>$id,'source'=>'manual','recorded_by'=>$user->id,'checked_in_at'=>$now,'recorded_at'=>$now,'reason'=>$reason]);
+            }
+            if($recordId!==null)DB::table('audit_logs')->insert(['public_id'=>(string)Str::uuid(),'congress_edition_id'=>$e->id,'actor_user_id'=>$user->id,'actor_type'=>'personnel','actor_role'=>'registration_committee','module'=>'attendance','action'=>$attendanceId===null?'attendance.manual_check_in':'attendance.void','subject_type'=>'attendance_record','subject_id'=>(string)$recordId,'result'=>'success','reason'=>$reason,'request_id'=>$requestId,'metadata'=>json_encode(['participant_id'=>$p->id,'occupant_version'=>$version],JSON_THROW_ON_ERROR),'occurred_at'=>$now]);
+            return $result;
+        },3);
+    }
     public function scan($user,string $token,string $requestId,string $source, ?array $selected=null): array {
         return DB::transaction(function()use($user,$token,$requestId,$source,$selected){
             abort_unless(DB::table('users')->where('id',$user->id)->where('is_active',true)->whereNotNull('email_verified_at')->lockForUpdate()->first(),403);

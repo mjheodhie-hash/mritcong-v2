@@ -196,6 +196,31 @@ final class IndividualRegistrationTest extends IntegrationTestCase
         $data['request_id']=(string)\Illuminate\Support\Str::uuid();$data['token']=str_repeat('a',64);
         $this->postJson($url,$data)->assertOk()->assertJsonPath('result','invalid');
         $this->assertDatabaseCount('attendance_records',1);
+        $p=DB::table('participants')->where('registration_id',$r->id)->sole();
+        $search='/manage/attendance/manual-search';$manual='/manage/attendance/manual';
+        $this->postJson($search,['query'=>$r->reference_code])->assertOk()->assertJsonPath('matches.0.id',$p->id);
+        $active=DB::table('attendance_records')->sole();
+        $payload=['participant_id'=>$p->id,'version'=>$p->occupant_version,'attendance_id'=>$active->id,'request_id'=>(string)\Illuminate\Support\Str::uuid(),'reason'=>'TEST ONLY verified erroneous scan','confirmed'=>true];
+        $this->adminBrowser();$this->postJson($search,['query'=>$r->reference_code])->assertForbidden();$this->postJson($manual,$payload)->assertForbidden();
+        $this->adminBrowser($committee);
+        $this->postJson($manual,array_replace($payload,['version'=>$p->occupant_version+1]))->assertStatus(409);
+        $this->postJson($manual,$payload)->assertOk()->assertJsonPath('result','success');
+        $this->postJson($manual,$payload)->assertOk()->assertJsonPath('result','success');
+        $this->assertNotNull(DB::table('attendance_records')->where('id',$active->id)->value('voided_at'));
+        $this->assertDatabaseHas('audit_logs',['action'=>'attendance.void','subject_id'=>(string)$active->id]);
+        $payload['request_id']=(string)\Illuminate\Support\Str::uuid();
+        $this->postJson($manual,$payload)->assertStatus(409);
+        $payload['attendance_id']=null;$payload['reason']='TEST ONLY verified physical presence';
+        $this->postJson($manual,$payload)->assertOk()->assertJsonPath('result','success');
+        $this->postJson($manual,$payload)->assertOk()->assertJsonPath('result','success');
+        $this->assertDatabaseCount('attendance_records',2);
+        $this->assertDatabaseHas('attendance_records',['participant_id'=>$p->id,'source'=>'manual','qr_credential_id'=>null,'voided_at'=>null]);
+        $payload['request_id']=(string)\Illuminate\Support\Str::uuid();
+        $this->postJson($manual,$payload)->assertOk()->assertJsonPath('result','already_scanned');
+        $this->assertDatabaseCount('attendance_records',2);
+        $this->assertDatabaseCount('qr_credentials',1);
+        DB::table('edition_settings')->where('id',$this->setting)->update(['attendance_enabled'=>false]);
+        $payload['request_id']=(string)\Illuminate\Support\Str::uuid();$this->postJson($manual,$payload)->assertStatus(409);
     }
 
 }

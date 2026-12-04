@@ -199,6 +199,11 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         $this->postJson('/manage/certificates/'.$cert->id.'/revoke',['password'=>'Integration-only!42','confirmed'=>true,'reason'=>'TEST ONLY revocation'])->assertRedirect();
         $this->post('/certificate/verify',['code'=>$verification])->assertOk()->assertSee('Not verified');
         $this->get('/manage/certificates/'.$cert->id.'/download')->assertNotFound();
+        $this->adminBrowser($committee);
+        $attendance=DB::table('attendance_records')->where('participant_id',$p->id)->sole();
+        $this->postJson('/manage/attendance/manual',['participant_id'=>$p->id,'version'=>$p->occupant_version,'attendance_id'=>$attendance->id,'request_id'=>(string)\Illuminate\Support\Str::uuid(),'reason'=>'TEST ONLY requested correction','confirmed'=>true])->assertStatus(409);
+        $this->assertDatabaseHas('attendance_records',['id'=>$attendance->id,'voided_at'=>null]);
+
     }
 
 }

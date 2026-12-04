@@ -14,8 +14,19 @@ final class AttendanceController extends Controller
         $e=$service->current();$user=$request->user();
         abort_unless($e?$user->can('mritcong.attendance.view',$e->id):$user->can('mritcong.admin'),403);
         $rows=$e?DB::table('attendance_records as a')->join('participants as p','p.id','=','a.participant_id')->join('registrations as r','r.id','=','a.registration_id')
-            ->where('a.congress_edition_id',$e->id)->whereNull('a.voided_at')->orderByDesc('a.checked_in_at')->paginate(25,['a.id','a.checked_in_at','p.full_name','r.reference_code','r.institution_name_snapshot']):null;
+            ->where('a.congress_edition_id',$e->id)->whereNull('a.voided_at')->orderByDesc('a.checked_in_at')->paginate(25,['a.id','a.checked_in_at','a.source','p.full_name','r.reference_code','r.institution_name_snapshot']):null;
         return Inertia::render('admin/attendance',['edition'=>$e?->title,'open'=>$e?$service->open($e):false,'canScan'=>$e?$user->can('mritcong.attendance.manage',$e->id):false,'rows'=>$rows,'csrf'=>csrf_token()]);
+    }
+    public function manualSearch(Request $request,IndividualAttendance $service){
+        $v=$request->validate(['query'=>'required|string|min:2|max:150']);
+        abort_unless(mb_strlen(trim($v['query']))>=2,422,'Enter at least two search characters.');
+        $matches=$service->manualSearch($request->user(),trim($v['query']));
+        return response()->json(['matches'=>array_slice($matches,0,50),'truncated'=>count($matches)>50])->header('Cache-Control','private, no-store');
+    }
+    public function manual(Request $request,IndividualAttendance $service){
+        $v=$request->validate(['participant_id'=>'required|integer|min:1','version'=>'required|integer|min:1','request_id'=>'required|uuid','reason'=>'required|string|min:10|max:1000','confirmed'=>'accepted','attendance_id'=>'nullable|integer|min:1']);
+        abort_unless(mb_strlen(trim($v['reason']))>=10,422,'Provide a verified reason.');
+        return response()->json($service->manual($request->user(),(int)$v['participant_id'],(int)$v['version'],$v['request_id'],trim($v['reason']),isset($v['attendance_id'])?(int)$v['attendance_id']:null))->header('Cache-Control','private, no-store');
     }
     public function scan(Request $request,IndividualAttendance $service){
         $v=$request->validate(['token'=>['required','string','regex:/\A[a-f0-9]{64}\z/D'],'request_id'=>'required|uuid','source'=>'required|in:camera,qr_image,keyboard_scanner','selected'=>'sometimes|required|array|min:1|max:500','selected.*.id'=>'required|integer|distinct|min:1','selected.*.version'=>'required|integer|min:1']);
