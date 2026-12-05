@@ -1,0 +1,94 @@
+<?php
+
+namespace App\Services;
+
+use DateTimeImmutable;
+use DateTimeZone;
+use Illuminate\Support\Facades\DB;
+
+/** A deliberately limited, opt-in hosted QA delivery policy. Never rewrites recipients. */
+final class QaMailPolicy
+{
+    public const QUEUE = 'mritcong-qa-mail';
+
+    public function __construct(private readonly array $settings) {}
+
+    public static function current(): self
+    {
+        return new self((array) config('mail.qa'));
+    }
+
+    public static function enforced(): bool
+    {
+        return app()->isProduction() || config('mail.qa.enabled') === true;
+    }
+
+    private function recipients(): array
+    {
+        $raw = $this->settings['recipients'] ?? '';
+        if (!is_string($raw)) return [];
+        $list = array_map(static fn ($email) => strtolower(trim($email)), explode(',', $raw));
+        if (count($list) > 30 || count($list) !== count(array_unique($list))) return [];
+        foreach ($list as $email) {
+            if (str_contains($email, '*') || !filter_var($email, FILTER_VALIDATE_EMAIL)) return [];
+        }
+        return $list;
+    }
+
+    private function cutoff(): ?DateTimeImmutable
+    {
+        $value = $this->settings['not_before'] ?? '';
+        if (!is_string($value) || !preg_match('/\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\z/D', $value)) return null;
+        $date = DateTimeImmutable::createFromFormat('!Y-m-d\TH:i:s\Z', $value, new DateTimeZone('UTC'));
+        return $date && $date->format('Y-m-d\TH:i:s\Z') === $value ? $date : null;
+    }
+
+    public function valid(): bool
+    {
+        $slug = $this->settings['edition_slug'] ?? '';
+        return ($this->settings['enabled'] ?? false) === true
+            && is_string($slug) && preg_match('/\Aqa-[a-z0-9]+(?:-[a-z0-9]+)*\z/D', $slug) === 1
+            && $this->recipients() !== [] && $this->cutoff() !== null;
+    }
+
+    public function allowsRecipient(string $email): bool
+    {
+        return $this->valid() && in_array(strtolower($email), $this->recipients(), true);
+    }
+
+    public function allowsEdition(?object $edition): bool
+    {
+        return $this->valid() && $edition !== null && $edition->slug === $this->settings['edition_slug']
+            && $edition->status === 'published' && (bool) $edition->is_current;
+    }
+
+    public static function currentEditionAllowed(): bool
+    {
+        return !self::enforced() || self::current()->allowsEdition(DB::table('congress_editions')->where('status', 'published')->where('is_current', true)->first());
+    }
+
+    public function allowsMessage(object $message, ?object $edition): bool
+    {
+        if (!$this->allowsEdition($edition) || (int) $message->congress_edition_id !== (int) $edition->id
+            || !in_array($message->kind, ['committee_invitation', 'registration_approved', 'certificate_issued'], true)
+            || !$this->allowsRecipient((string) $message->recipient_email)) return false;
+        try {
+            $created = new DateTimeImmutable((string) $message->created_at, new DateTimeZone('UTC'));
+            return !empty($message->created_at) && $created >= $this->cutoff();
+        } catch (\Throwable) { return false; }
+    }
+
+    public static function permitsMessage(object $message, ?object $edition): bool
+    {
+        return !self::enforced() || self::current()->allowsMessage($message, $edition);
+    }
+
+    public static function permitsDispatch(int $id): bool
+    {
+        if (!self::enforced()) return true;
+        $message = DB::table('email_messages')->where('id', $id)->where('status', 'pending')->first();
+        if (!$message) return false;
+        $edition = DB::table('congress_editions')->where('id', $message->congress_edition_id)->first();
+        return self::current()->allowsMessage($message, $edition);
+    }
+}

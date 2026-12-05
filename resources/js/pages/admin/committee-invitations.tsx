@@ -9,7 +9,7 @@ const panel='rounded-xl border border-slate-200 bg-white p-5';
 const field='mt-1 block w-full rounded-md border border-slate-300 bg-white p-2 text-[#032902]';
 const button='rounded-md bg-[#1c8c02] px-4 py-2 font-semibold text-white disabled:opacity-50';
 const roleLabel=(role:string)=>role==='registration_committee'?'Registration Committee':'Competition Committee';
-const labels:Record<string,string>={issuance_enabled:'Invitation feature enabled',https_application_url:'HTTPS application URL',debug_disabled:'Debug mode disabled',argon2id_hashing:'Argon2id password hashing',smtp_configured:'SMTP sender configured',database_queue:'Database queue configured',personnel_privacy_published:'Published personnel privacy notice',current_edition:'Published current congress edition'};
+const labels:Record<string,string>={issuance_enabled:'Invitation feature enabled',https_application_url:'HTTPS application URL',debug_disabled:'Debug mode disabled',argon2id_hashing:'Argon2id password hashing',mail_transport_configured:'Email sender configured',database_queue:'Database queue configured',personnel_privacy_published:'Published personnel privacy notice',current_edition:'Published current congress edition'};
 export default function CommitteeInvitations({readiness,hours,editions,invitations,status}:Props){
     const issue=useForm({full_name:'',email:'',congress_edition_id:editions[0]?.id.toString()??'',committee_role:'registration_committee',reason:'',current_password:'',confirm:false});
     const action=useForm({reason:'',current_password:'',confirm:false});

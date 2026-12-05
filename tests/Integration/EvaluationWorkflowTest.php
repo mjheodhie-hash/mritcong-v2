@@ -100,17 +100,37 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         $this->withCookie($session->getName(),$session->getId())->withCredentials();
     }
 
-    public function test_evaluation_access_submission_and_report_are_scoped(): void
+    public static function deliveryModes(): array
     {
+        return ['in-memory SMTP' => [false], 'restricted Brevo QA' => [true]];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('deliveryModes')]
+    public function test_evaluation_access_submission_and_report_are_scoped(bool $qa): void
+    {
+        if ($qa) DB::table('congress_editions')->where('id', $this->edition)->update(['slug'=>'qa-integration-delivery']);
         $r=$this->submit();
         $claim=DB::table('payment_claims')->where('registration_id',$r->id)->sole();
         $this->adminBrowser();
         self::assertFalse(app(\App\Services\CongressDelivery::class)->ready());
         self::assertSame('array',config('mail.default'));
-        config(['app.url'=>'https://mritcong.example.com','app.debug'=>false,'mritcong-delivery.enabled'=>true,'mail.default'=>'smtp','mail.mailers'=>['smtp'=>['transport'=>'array','host'=>'smtp.example.invalid','username'=>'sender@example.invalid','password'=>'TEST ONLY']],'mail.from.address'=>'sender@example.invalid','mail.from.name'=>'TEST ONLY']);
-        \Illuminate\Support\Facades\Mail::purge('smtp');
-        $transport=\Illuminate\Support\Facades\Mail::mailer('smtp')->getSymfonyTransport();
-        self::assertInstanceOf(\Illuminate\Mail\Transport\ArrayTransport::class,$transport);
+        config(['app.url'=>'https://mritcong.example.com','app.debug'=>false,'mritcong-delivery.enabled'=>true,'mail.from.address'=>'sender@example.invalid','mail.from.name'=>'TEST ONLY']);
+        if ($qa) {
+            $http = new \Illuminate\Http\Client\Factory;
+            $http->preventStrayRequests();
+            $http->fake(['https://api.brevo.com/v3/smtp/email'=>\Illuminate\Http\Client\Factory::response(['messageId'=>'<qa-test@example.invalid>'],201)]);
+            app()->instance(\Illuminate\Http\Client\Factory::class,$http);
+            config(['mail.default'=>'array','mail.mailers'=>['array'=>['transport'=>'array'],'brevo'=>['transport'=>'brevo','key'=>'TEST ONLY']],
+                'mail.qa'=>['enabled'=>true,'edition_slug'=>'qa-integration-delivery','recipients'=>$r->contact_email,'not_before'=>now()->utc()->subMinute()->format('Y-m-d\\TH:i:s\\Z')]]);
+            Mail::purge('brevo');
+            $count = fn()=>count($http->recorded());
+        } else {
+            config(['mail.default'=>'smtp','mail.mailers'=>['smtp'=>['transport'=>'array','host'=>'smtp.example.invalid','username'=>'sender@example.invalid','password'=>'TEST ONLY']]]);
+            Mail::purge('smtp');
+            $transport=Mail::mailer('smtp')->getSymfonyTransport();
+            self::assertInstanceOf(\Illuminate\Mail\Transport\ArrayTransport::class,$transport);
+            $count = fn()=>$transport->messages()->count();
+        }
         self::assertTrue(app(\App\Services\CongressDelivery::class)->ready());
         $templateId=DB::table('email_template_versions')->insertGetId(['template_key'=>'registration_approved','version'=>1,'subject_template'=>'TEST ONLY approval subject','body_template'=>'TEST ONLY extra instructions','status'=>'published','created_by'=>$this->admin,'published_by'=>$this->admin,'published_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);
         DB::table('edition_settings')->where('id',$this->setting)->update(['approval_email_enabled'=>true]);
@@ -121,13 +141,30 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         self::assertSame($r->contact_email,$ticketMail->recipient_email);
         self::assertSame($templateId,(int)$ticketMail->email_template_version_id);
         DB::table('email_template_versions')->where('id',$templateId)->update(['status'=>'retired','retired_at'=>now()]);
-        $job=new \App\Jobs\SendCongressDelivery($ticketMail->id);config(['mritcong-delivery.enabled'=>false]);$job->handle(app(\App\Services\CongressDelivery::class));$this->assertDatabaseHas('email_messages',['id'=>$ticketMail->id,'status'=>'pending']);self::assertCount(0,$transport->messages());config(['mritcong-delivery.enabled'=>true]);$job->handle(app(\App\Services\CongressDelivery::class));$job->handle(app(\App\Services\CongressDelivery::class));
+        $job=new \App\Jobs\SendCongressDelivery($ticketMail->id);config(['mritcong-delivery.enabled'=>false]);$job->handle(app(\App\Services\CongressDelivery::class));$this->assertDatabaseHas('email_messages',['id'=>$ticketMail->id,'status'=>'pending']);self::assertSame(0,$count());config(['mritcong-delivery.enabled'=>true]);
+        if ($qa) {
+            config(['mail.qa.recipients'=>'outsider@example.invalid']);
+            $job->handle(app(\App\Services\CongressDelivery::class));
+            $this->assertDatabaseHas('email_messages',['id'=>$ticketMail->id,'status'=>'pending']);
+            self::assertSame(0,$count());
+            config(['mail.qa.recipients'=>$r->contact_email]);
+        }
+        $job->handle(app(\App\Services\CongressDelivery::class));$job->handle(app(\App\Services\CongressDelivery::class));
         $this->assertDatabaseHas('email_messages',['id'=>$ticketMail->id,'status'=>'accepted','payload_ciphertext'=>null]);
-        self::assertCount(1,$transport->messages());
-        $message=$transport->messages()->first()->getOriginalMessage();self::assertSame('image/png',$message->getAttachments()[0]->getMediaType().'/'.$message->getAttachments()[0]->getMediaSubtype());
-        self::assertSame('TEST ONLY approval subject',$message->getSubject());
-        self::assertStringContainsString('TEST ONLY extra instructions',$message->getTextBody());
-        self::assertStringContainsString('Do not post it publicly',$message->getTextBody());
+        self::assertSame(1,$count());
+        if ($qa) {
+            $payload=$http->recorded()[0][0]->data();
+            self::assertSame($r->contact_email,$payload['to'][0]['email']);
+            self::assertSame($r->reference_code.'.png',$payload['attachment'][0]['name']);
+            self::assertStringStartsWith("\x89PNG\r\n\x1a\n",base64_decode($payload['attachment'][0]['content'],true));
+            $subject=$payload['subject'];$text=$payload['textContent'];
+        } else {
+            $message=$transport->messages()->first()->getOriginalMessage();self::assertSame('image/png',$message->getAttachments()[0]->getMediaType().'/'.$message->getAttachments()[0]->getMediaSubtype());
+            $subject=$message->getSubject();$text=$message->getTextBody();
+        }
+        self::assertSame('TEST ONLY approval subject',$subject);
+        self::assertStringContainsString('TEST ONLY extra instructions',$text);
+        self::assertStringContainsString('Do not post it publicly',$text);
         $token=\Illuminate\Support\Facades\Crypt::decryptString($q->token_ciphertext);
         self::assertSame(hash('sha256',$token),$q->token_hash);
         self::assertNotSame($token,$q->token_ciphertext);
@@ -222,7 +259,16 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         $certificateMail=DB::table('email_messages')->where('kind','certificate_issued')->sole();
         self::assertSame($p->email,$certificateMail->recipient_email);
         $job=new \App\Jobs\SendCongressDelivery($certificateMail->id);$job->handle(app(\App\Services\CongressDelivery::class));$job->handle(app(\App\Services\CongressDelivery::class));
-        self::assertCount(2,$transport->messages());$message=$transport->messages()->last()->getOriginalMessage();self::assertSame('application/pdf',$message->getAttachments()[0]->getMediaType().'/'.$message->getAttachments()[0]->getMediaSubtype());
+        self::assertSame(2,$count());
+        if ($qa) {
+            $payload=$http->recorded()[1][0]->data();
+            self::assertSame($p->email,$payload['to'][0]['email']);
+            self::assertSame($cert->reference_code.'.pdf',$payload['attachment'][0]['name']);
+            self::assertSame($pdf,base64_decode($payload['attachment'][0]['content'],true));
+            self::assertSame(2,DB::table('email_delivery_attempts')->where('provider','brevo')->where('status','accepted')->count());
+        } else {
+            $message=$transport->messages()->last()->getOriginalMessage();self::assertSame('application/pdf',$message->getAttachments()[0]->getMediaType().'/'.$message->getAttachments()[0]->getMediaSubtype());
+        }
         $this->assertDatabaseHas('email_messages',['id'=>$certificateMail->id,'status'=>'accepted','payload_ciphertext'=>null]);
         $this->assertDatabaseCount('email_delivery_attempts',2);
         $verification=\Illuminate\Support\Facades\Crypt::decryptString($cert->verification_token_ciphertext);

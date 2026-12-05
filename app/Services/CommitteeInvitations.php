@@ -28,17 +28,11 @@ final class CommitteeInvitations
             'https_application_url' => (bool) $publicUrl,
             'debug_disabled' => config('app.debug') === false,
             'argon2id_hashing' => config('hashing.driver') === 'argon2id' && in_array('argon2id', password_algos(), true),
-            'smtp_configured' => config('mail.default') === 'smtp'
-                && !filled(config('mail.mailers.smtp.url'))
-                && filled(config('mail.mailers.smtp.host')) && filled(config('mail.mailers.smtp.username'))
-                && filled(config('mail.mailers.smtp.password'))
-                && filter_var(config('mail.from.address'), FILTER_VALIDATE_EMAIL) !== false
-                && config('mail.from.address') === config('mail.mailers.smtp.username')
-                && filled(config('mail.from.name')),
+            'mail_transport_configured' => DeliveryTransport::configured(),
             'database_queue' => config('queue.default') === 'database'
                 && (int) config('queue.connections.database.retry_after') > 60,
             'personnel_privacy_published' => app(PersonnelPrivacy::class)->current() !== null,
-            'current_edition' => DB::table('congress_editions')->where('status', 'published')->where('is_current', true)->exists(),
+            'current_edition' => DB::table('congress_editions')->where('status', 'published')->where('is_current', true)->exists() && QaMailPolicy::currentEditionAllowed(),
         ];
         return ['ready' => !in_array(false, $checks, true), 'checks' => $checks];
     }
@@ -86,6 +80,10 @@ final class CommitteeInvitations
 
     private function createInvitation(int $admin, array $data, ?object $previous = null): int
     {
+        if (QaMailPolicy::enforced() && (!QaMailPolicy::current()->allowsRecipient($data['email'])
+            || !QaMailPolicy::current()->allowsEdition(DB::table('congress_editions')->where('id', $data['congress_edition_id'])->first()))) {
+            $this->reject('Hosted QA email is restricted to approved recipients and the designated QA congress.');
+        }
         $now = now(); $expires = $now->addHours(self::HOURS);
         $token = bin2hex(random_bytes(32)); $publicId = (string) Str::uuid();
         $id = DB::table('committee_invitations')->insertGetId([
@@ -126,7 +124,12 @@ final class CommitteeInvitations
     public function dispatch(int $messageId): void
     {
         // The durable outbox record survives a queue dispatch failure.
-        try { SendCommitteeInvitation::dispatch($messageId); }
+        try {
+            if (!QaMailPolicy::permitsDispatch($messageId)) return;
+            $job = new SendCommitteeInvitation($messageId);
+            if (QaMailPolicy::enforced()) $job->onQueue(QaMailPolicy::QUEUE);
+            \Illuminate\Support\Facades\Bus::dispatch($job);
+        }
         catch (Throwable) { /* Recover pending records with the explicit outbox command. */ }
     }
 

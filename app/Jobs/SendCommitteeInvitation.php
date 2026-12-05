@@ -4,6 +4,8 @@ namespace App\Jobs;
 
 use App\Models\EmailMessage;
 use App\Services\CommitteeInvitations;
+use App\Services\DeliveryTransport;
+use App\Services\QaMailPolicy;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Carbon;
@@ -31,7 +33,7 @@ final class SendCommitteeInvitation implements ShouldQueue
             $edition = DB::table('congress_editions')->where('id', $snapshot->congress_edition_id)->lockForUpdate()->first();
             $invite = DB::table('committee_invitations')->where('id', $snapshot->committee_invitation_id)->lockForUpdate()->first();
             $message = EmailMessage::query()->whereKey($this->messageId)->lockForUpdate()->first();
-            if (!$message || $message->status->value !== 'pending' || $message->available_at->isFuture()) return null;
+            if (!$message || $message->status->value !== 'pending' || $message->available_at->isFuture() || !QaMailPolicy::permitsMessage($message, $edition)) return null;
             if (!$invite || !$edition || $edition->status !== 'published' || !$edition->is_current || $invite->revoked_at || $invite->accepted_at
                 || now()->gte(Carbon::parse($invite->expires_at)) || $message->expires_at?->isPast()
                 || $message->recipient_email !== $invite->email || $message->sender_email !== config('mail.from.address')) {
@@ -42,13 +44,14 @@ final class SendCommitteeInvitation implements ShouldQueue
             $message->forceFill(['status' => 'sending', 'lease_token' => $lease, 'lease_expires_at' => $started->addSeconds(120), 'attempt_count' => 1])->save();
             DB::table('email_delivery_attempts')->insert([
                 'public_id' => (string) Str::uuid(), 'email_message_id' => $message->id, 'attempt_number' => 1,
-                'provider' => 'smtp', 'status' => 'started', 'started_at' => $started, 'created_at' => $started,
+                'provider' => DeliveryTransport::provider(), 'status' => 'started', 'started_at' => $started, 'created_at' => $started,
             ]);
             return ['lease' => $lease, 'invite' => $invite, 'edition' => $edition, 'message' => $message];
         });
         if (!$claimed) return;
         $message = $claimed['message']; $invite = $claimed['invite'];
-        $status = 'uncertain'; $code = 'smtp_outcome_unknown';
+        $status = 'uncertain'; $code = DeliveryTransport::provider().'_outcome_unknown';
+        $providerMessageId = null;
         try {
             // Only the database stores the encrypted secret. Jobs contain a message ID, never the token.
             $token = $message->payload_ciphertext['token'] ?? null;
@@ -56,25 +59,28 @@ final class SendCommitteeInvitation implements ShouldQueue
                 $status = 'failed'; $code = 'invalid_payload';
             } else {
                 $valid = DB::table('committee_invitations')->where('id', $invite->id)->whereNull('revoked_at')->whereNull('accepted_at')->where('expires_at', '>', now())->exists();
-                if (!$valid) { $status = 'cancelled'; $code = 'invitation_inactive'; }
+                if (!$valid || !QaMailPolicy::permitsMessage($message, DB::table('congress_editions')->where('id', $message->congress_edition_id)->first())) { $status = 'cancelled'; $code = 'invitation_inactive'; }
                 else {
                     $link = rtrim(config('app.url'), '/').'/personnel/invitations/'.$invite->public_id.'#'.$token;
-                    config(['mail.mailers.smtp.timeout' => 30]);
-                    $sent = Mail::mailer('smtp')->send('emails.committee-invitation', [
+                    if (DeliveryTransport::provider() === 'smtp') config(['mail.mailers.smtp.timeout' => 30]);
+                    $sent = Mail::mailer(DeliveryTransport::provider())->send('emails.committee-invitation', [
                         'fullName' => $invite->full_name, 'editionTitle' => $claimed['edition']->title,
                         'committeeRole' => $invite->committee_role === 'registration_committee' ? 'Registration Committee' : 'Competition Committee',
                         'activationUrl' => $link, 'expiry' => Carbon::parse($invite->expires_at)->timezone('Asia/Manila')->format('F j, Y, g:i A').' PHT',
                     ], function ($mail) use ($message) {
                         $mail->from($message->sender_email, $message->sender_name)->to($message->recipient_email, $message->recipient_name)->subject('MRITCONG personnel invitation');
                     });
-                    if ($sent !== null) { $status = 'accepted'; $code = null; }
+                    if ($sent !== null) {
+                        $status = 'accepted'; $code = null;
+                        if (DeliveryTransport::provider() === 'brevo') $providerMessageId = $sent->getMessageId();
+                    }
                 }
             }
         } catch (Throwable) {
-            // SMTP can accept a message before the connection fails. Never automatically send another token on ambiguity.
-            $status = 'uncertain'; $code = 'smtp_outcome_unknown';
+            // A provider can accept a message before the connection fails. Never automatically send another token on ambiguity.
+            $status = 'uncertain'; $code = DeliveryTransport::provider().'_outcome_unknown';
         }
-        DB::transaction(function () use ($status, $code, $claimed) {
+        DB::transaction(function () use ($status, $code, $claimed, $providerMessageId) {
             $row = DB::table('email_messages')->where('id', $this->messageId)->lockForUpdate()->first();
             if (!$row || $row->status !== 'sending' || $row->lease_token !== $claimed['lease']) return;
             $now = now();
@@ -83,7 +89,7 @@ final class SendCommitteeInvitation implements ShouldQueue
             if (in_array($status, ['accepted','failed','cancelled'], true)) $values[$status.'_at'] = $now;
             DB::table('email_messages')->where('id', $row->id)->update($values);
             DB::table('email_delivery_attempts')->where('email_message_id', $row->id)->where('attempt_number', 1)->where('status', 'started')->update([
-                'status' => $status === 'cancelled' ? 'failed' : $status, 'finished_at' => $now, 'error_code' => $code, 'retryable' => false,
+                'status' => $status === 'cancelled' ? 'failed' : $status, 'finished_at' => $now, 'error_code' => $code, 'retryable' => false, 'provider_message_id' => $providerMessageId,
             ]);
         });
     }

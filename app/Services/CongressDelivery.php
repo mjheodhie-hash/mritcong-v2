@@ -18,18 +18,30 @@ final class CongressDelivery
             && !preg_match('/\.(?:local|localhost|test|invalid|example|internal)$/',$host)
             && !isset($url['user']) && !isset($url['pass']) && !isset($url['query']) && !isset($url['fragment'])
             && in_array($url['path']??'',['','/'],true)
-            && config('mail.default')==='smtp' && !filled(config('mail.mailers.smtp.url'))
-            && filled(config('mail.mailers.smtp.host')) && filled(config('mail.mailers.smtp.username')) && filled(config('mail.mailers.smtp.password'))
-            && filter_var(config('mail.from.address'),FILTER_VALIDATE_EMAIL)!==false && config('mail.from.address')===config('mail.mailers.smtp.username') && filled(config('mail.from.name'))
+            && DeliveryTransport::configured() && QaMailPolicy::currentEditionAllowed()
             && config('queue.default')==='database' && (int)config('queue.connections.database.retry_after')>60;
     }
     public function queue(int $id): void
     {
-        try { SendCongressDelivery::dispatch($id); } catch (\Throwable) { /* Durable pending record remains recoverable. */ }
+        try {
+            if (!QaMailPolicy::permitsDispatch($id)) return;
+            $job = new SendCongressDelivery($id);
+            if (QaMailPolicy::enforced()) $job->onQueue(QaMailPolicy::QUEUE);
+            \Illuminate\Support\Facades\Bus::dispatch($job);
+        } catch (\Throwable) { /* Durable pending record remains recoverable. */ }
     }
     private function record(array $data): void
     {
         $now=now();$data['email_template_version_id']=app(SystemCustomization::class)->templateId($data['kind'],(int)$data['congress_edition_id']);
+        // Record an explicit cancellation rather than a misleading pending email for a non-QA recipient.
+        if (QaMailPolicy::enforced() && !QaMailPolicy::permitsMessage((object) ($data + ['created_at' => $now]), DB::table('congress_editions')->where('id', $data['congress_edition_id'])->first())) {
+            DB::table('email_messages')->insert($data + [
+                'public_id'=>(string)Str::uuid(),'sender_email'=>config('mail.from.address'),'sender_name'=>config('mail.from.name'),
+                'payload_ciphertext'=>null,'payload_purged_at'=>$now,'status'=>'cancelled','cancelled_at'=>$now,'last_error_code'=>'qa_scope_blocked',
+                'available_at'=>$now,'expires_at'=>$now->copy()->addDays(7),'max_attempts'=>1,'created_at'=>$now,'updated_at'=>$now,
+            ]);
+            return;
+        }
         $id=DB::table('email_messages')->insertGetId($data+[
             'public_id'=>(string)Str::uuid(),'sender_email'=>config('mail.from.address'),'sender_name'=>config('mail.from.name'),
             'payload_ciphertext'=>Crypt::encryptString(json_encode(['reference'=>$data['idempotency_key']],JSON_THROW_ON_ERROR)),

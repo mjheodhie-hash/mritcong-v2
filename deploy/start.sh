@@ -5,7 +5,13 @@ fail(){ printf '%s\n' "Startup blocked: $1" >&2; exit 1; }
 [[ "${PORT:-8080}" == 8080 ]] || fail 'Set PORT=8080.'
 [[ "${APP_ENV:-}" == production && "${APP_DEBUG:-}" == false ]] || fail 'Use production and debug=false.'
 [[ "${SESSION_SECURE_COOKIE:-}" == true ]] || fail 'Secure cookies are required.'
-[[ "${MRITCONG_DELIVERY_ENABLED:-false}" == false && "${MRITCONG_INVITATIONS_ENABLED:-false}" == false && "${MAIL_MAILER:-}" == array ]] || fail 'Keep all mail disabled for this restricted deployment.'
+# The default Laravel mailer remains in memory; only explicitly scoped outbox jobs can use Brevo.
+[[ "${MAIL_MAILER:-}" == array ]] || fail 'Default mailer must remain array.'
+case "${MRITCONG_QA_MAIL_ENABLED:-false}" in
+    false) [[ "${MRITCONG_DELIVERY_ENABLED:-false}" == false && "${MRITCONG_INVITATIONS_ENABLED:-false}" == false ]] || fail 'Keep live outbox flags disabled outside hosted QA.' ;;
+    true) [[ "${MRITCONG_DELIVERY_ENABLED:-false}" == true && "${MRITCONG_INVITATIONS_ENABLED:-false}" == true && -n "${BREVO_API_KEY:-}" ]] || fail 'QA requires both delivery flags and a Brevo API key.' ;;
+    *) fail 'Set MRITCONG_QA_MAIL_ENABLED to true or false.' ;;
+esac
 [[ -n "${APP_KEY:-}" && -n "${DB_PASSWORD:-}" ]] || fail 'Missing required application or database secret.'
 [[ "${APP_URL:-}" =~ ^https://[a-zA-Z0-9-]+\.up\.railway\.app/?$ ]] || fail 'Set APP_URL to the exact generated HTTPS Railway domain.'
 [[ "${DB_CONNECTION:-}" == pgsql && "${DB_HOST:-}" =~ ^[a-zA-Z0-9.-]+\.pooler\.supabase\.com$ && "${DB_PORT:-}" == 5432 && "${DB_DATABASE:-}" == postgres && "${DB_SSLMODE:-}" == verify-full && -z "${DB_URL:-}" ]] || fail 'Use the Supabase session pooler, separate DB variables and verified TLS.'
@@ -43,7 +49,7 @@ unset MRITCONG_PREVIEW_PASSWORD MRITCONG_DB_CA_PEM
 mkdir -p storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs bootstrap/cache
 chown -R www-data:www-data storage bootstrap/cache
 chmod 750 storage/app/private
-# No migration, seed, key generation, outbox recovery or queue worker on startup.
+# No migration, seed, key generation or automatic outbox recovery on startup.
 runuser -u www-data -- php deploy/preflight.php
 
 # Ensure Apache uses only the PHP-compatible MPM.
@@ -51,4 +57,27 @@ a2dismod mpm_event mpm_worker
 a2enmod mpm_prefork
 
 apache2ctl -t "${apache_args[@]}"
-exec apache2-foreground "${apache_args[@]}"
+if [[ "${MRITCONG_QA_MAIL_ENABLED:-false}" == false ]]; then
+    exec apache2-foreground "${apache_args[@]}"
+fi
+# One container, one dedicated worker. Never drain the default/historical queue.
+# If either process exits, terminate the other and let the platform restart the service.
+apache2-foreground "${apache_args[@]}" &
+web_pid=$!
+# setpriv drops privileges without a wrapper process, so signals reach the PHP worker.
+setpriv --reuid=www-data --regid=www-data --init-groups -- \
+    php artisan queue:work database --queue=mritcong-qa-mail --sleep=3 --tries=1 --timeout=60 --memory=192 --quiet &
+worker_pid=$!
+shutdown() {
+    trap - TERM INT
+    kill -TERM "$web_pid" "$worker_pid" 2>/dev/null || true
+    wait "$web_pid" 2>/dev/null || true
+    wait "$worker_pid" 2>/dev/null || true
+}
+trap 'shutdown; exit 0' TERM INT
+printf '%s\n' 'Restricted QA email worker started.'
+set +e
+wait -n "$web_pid" "$worker_pid"
+set -e
+shutdown
+fail 'Web server or QA worker stopped; restart required.'

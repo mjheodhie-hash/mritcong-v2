@@ -212,6 +212,76 @@ final class EmailOutboxTest extends IntegrationTestCase
         $this->assertDatabaseCount('email_delivery_attempts', 1);
     }
 
+    public function test_brevo_invitation_uses_fake_http_and_records_provider_id_once(): void
+    {
+        $http = new \Illuminate\Http\Client\Factory;
+        $http->preventStrayRequests();
+        $endpoint = 'https://api.brevo.com/v3/smtp/email';
+        $id = '<test-provider@example.invalid>';
+        $http->fake([$endpoint => \Illuminate\Http\Client\Factory::response(['messageId' => $id], 201)]);
+        app()->instance(\Illuminate\Http\Client\Factory::class, $http);
+        config(['mail.default' => 'brevo', 'mail.mailers' => ['brevo' => [
+            'transport' => 'brevo', 'key' => 'TEST ONLY not a credential',
+        ]]]);
+        Mail::purge('brevo');
+        self::assertInstanceOf(\App\Mail\BrevoTransport::class, Mail::mailer('brevo')->getSymfonyTransport());
+        self::assertTrue(app(CommitteeInvitations::class)->readiness()['ready']);
+        $message = $this->issue();
+        $token = $message->payload_ciphertext['token'];
+        $this->runJob($message);
+        $this->runJob($message);
+        $this->assertTerminal($message, 'accepted');
+        $this->assertDatabaseHas('email_delivery_attempts', [
+            'email_message_id' => $message->id, 'provider' => 'brevo',
+            'provider_message_id' => $id, 'status' => 'accepted', 'retryable' => false,
+        ]);
+        self::assertCount(1, $http->recorded());
+        $payload = $http->recorded()[0][0]->data();
+        self::assertSame(self::RECIPIENT, $payload['to'][0]['email']);
+        self::assertStringContainsString('#'.$token, $payload['htmlContent']);
+        self::assertNull($message->delivered_at);
+    }
+
+    public function test_hosted_qa_mail_uses_only_the_dedicated_queue_and_approved_new_messages(): void
+    {
+        $old = $this->issue('old@example.invalid');
+        self::assertSame('default', DB::table('jobs')->sole()->queue);
+        $this->travelTo(now()->addMinute());
+        DB::table('congress_editions')->where('id', $this->edition)->update(['slug' => 'qa-integration-email-test']);
+        $http = new \Illuminate\Http\Client\Factory;
+        $http->preventStrayRequests();
+        $http->fake(['https://api.brevo.com/v3/smtp/email' => \Illuminate\Http\Client\Factory::response(['messageId' => '<qa-provider@example.invalid>'], 201)]);
+        app()->instance(\Illuminate\Http\Client\Factory::class, $http);
+        config([
+            'mail.default' => 'array',
+            'mail.mailers' => ['array'=>['transport'=>'array'], 'brevo'=>['transport'=>'brevo','key'=>'TEST ONLY']],
+            'mail.qa' => ['enabled'=>true,'edition_slug'=>'qa-integration-email-test','recipients'=>self::RECIPIENT.',old@example.invalid','not_before'=>now()->utc()->format('Y-m-d\\TH:i:s\\Z')],
+        ]);
+        Mail::purge('brevo');
+        self::assertTrue(app(CommitteeInvitations::class)->readiness()['ready']);
+        $this->runJob($old);
+        self::assertSame('pending', $old->fresh()->status->value);
+        self::assertCount(0, $http->recorded());
+        try {
+            $this->issue('outsider@example.invalid');
+            self::fail('Unapproved invitation was accepted.');
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            self::assertArrayHasKey('invitation', $e->errors());
+        }
+        $message = $this->issue();
+        self::assertSame(1, DB::table('jobs')->where('queue', \App\Services\QaMailPolicy::QUEUE)->count());
+        $job = Queue::connection('database')->pop(\App\Services\QaMailPolicy::QUEUE);
+        self::assertNotNull($job);
+        $job->fire();
+        self::assertTrue($job->isDeleted());
+        $this->runJob($message);
+        $this->assertTerminal($message, 'accepted');
+        self::assertCount(1, $http->recorded());
+        self::assertSame(self::RECIPIENT, $http->recorded()[0][0]->data()['to'][0]['email']);
+        self::assertSame(1, DB::table('jobs')->where('queue', 'default')->count());
+        self::assertSame('array', config('mail.default'));
+    }
+
     public function test_transport_exception_is_uncertain_and_never_automatically_retried(): void
     {
         $message = $this->issue();

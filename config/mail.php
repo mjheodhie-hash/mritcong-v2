@@ -16,6 +16,14 @@ return [
 
     'default' => env('MAIL_MAILER', 'log'),
 
+    // Hosted QA uses only explicitly selected Brevo outbox messages; default mail stays in memory.
+    'qa' => [
+        'enabled' => env('MRITCONG_QA_MAIL_ENABLED', false),
+        'edition_slug' => env('MRITCONG_QA_EDITION_SLUG', ''),
+        'recipients' => env('MRITCONG_QA_RECIPIENTS', ''),
+        'not_before' => env('MRITCONG_QA_MAIL_NOT_BEFORE', ''),
+    ],
+
     /*
     |--------------------------------------------------------------------------
     | Mailer Configurations
@@ -36,6 +44,11 @@ return [
     */
 
     'mailers' => [
+
+        'brevo' => [
+            'transport' => 'brevo',
+            'key' => env('BREVO_API_KEY'),
+        ],
 
         'smtp' => [
             'transport' => 'smtp',

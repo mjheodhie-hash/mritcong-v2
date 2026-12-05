@@ -2,7 +2,11 @@
 
 namespace App\Providers;
 
+use App\Mail\BrevoTransport;
+use App\Services\QaMailPolicy;
 use Carbon\CarbonImmutable;
+use Illuminate\Http\Client\Factory;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\ServiceProvider;
@@ -24,6 +28,11 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->configureDefaults();
+
+        Mail::extend('brevo', fn (array $config) => new BrevoTransport(
+            app(Factory::class), (string) ($config['key'] ?? ''), (string) config('mail.from.address'),
+            QaMailPolicy::enforced() ? static fn (string $recipient): bool => QaMailPolicy::current()->allowsRecipient($recipient) : null,
+        ));
     }
 
     /**
