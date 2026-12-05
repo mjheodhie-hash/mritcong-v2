@@ -18,6 +18,7 @@ return [
 
     // Hosted QA uses only explicitly selected Brevo outbox messages; default mail stays in memory.
     'qa' => [
+        'creation_edition_number' => env('MRITCONG_QA_CREATION_EDITION_NUMBER', ''),
         'enabled' => env('MRITCONG_QA_MAIL_ENABLED', false),
         'edition_slug' => env('MRITCONG_QA_EDITION_SLUG', ''),
         'recipients' => env('MRITCONG_QA_RECIPIENTS', ''),

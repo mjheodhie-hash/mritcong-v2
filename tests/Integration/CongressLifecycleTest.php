@@ -89,7 +89,7 @@ final class CongressLifecycleTest extends IntegrationTestCase
 
     private function confirmation(int $id, array $changes = []): array
     {
-        return array_replace(['revision' => $this->revision($id), 'reason' => 'Integration test only', 'confirmed' => true, 'password' => self::PASSWORD], $changes);
+        return array_replace(['revision' => $this->revision($id), 'confirmed' => true], $changes);
     }
 
     private function auditCount(int $id, string $action): int
@@ -127,7 +127,7 @@ final class CongressLifecycleTest extends IntegrationTestCase
         $this->postJson(self::URL, $this->fields(101, ['capacity' => 0, 'end_date' => '2035-01-19']))->assertUnprocessable()->assertJsonValidationErrors(['capacity', 'end_date']);
         $this->assertDatabaseCount('congress_editions', 0);
         $id = $this->createDraft();
-        $this->postJson(self::URL, $this->fields())->assertUnprocessable()->assertJsonValidationErrors(['edition_number', 'slug']);
+        $this->postJson(self::URL, $this->fields())->assertUnprocessable()->assertJsonValidationErrors(['edition_number']);
         $this->assertDatabaseCount('congress_editions', 1);
         self::assertSame(1, $this->auditCount($id, 'edition.created'));
     }
@@ -143,11 +143,10 @@ final class CongressLifecycleTest extends IntegrationTestCase
         self::assertSame(1, $this->auditCount($id, 'edition.updated'));
     }
 
-    public function test_publication_requires_password_complete_details_and_future_dates(): void
+    public function test_publication_requires_confirmation_complete_details_and_future_dates(): void
     {
         $this->actingAs($this->admin);
         $id = $this->createDraft();
-        $this->postJson(self::URL.'/'.$id.'/publish', $this->confirmation($id, ['password' => 'incorrect']))->assertUnprocessable()->assertJsonValidationErrors('password');
         $this->postJson(self::URL.'/'.$id.'/publish', $this->confirmation($id, ['confirmed' => false]))->assertUnprocessable()->assertJsonValidationErrors('confirmed');
         $incomplete = $this->createDraft(102, ['theme' => null]);
         $this->postJson(self::URL.'/'.$incomplete.'/publish', $this->confirmation($incomplete))->assertUnprocessable();
@@ -183,6 +182,56 @@ final class CongressLifecycleTest extends IntegrationTestCase
         $this->actingAs($committee)->withSession([PersonnelManagement::SESSION_GENERATION => 0]);
         $this->postJson(self::URL, $this->fields())->assertForbidden();
         $this->assertDatabaseCount('congress_editions', 0);
+    }
+
+    public function test_one_creation_workflow_generates_official_and_configured_qa_identifiers(): void
+    {
+        $this->actingAs($this->admin);
+        $fields = $this->fields(11);
+        unset($fields['title'], $fields['slug']);
+        $missingHost = $fields;
+        unset($missingHost['host_institution']);
+        $this->postJson(self::URL, $missingHost)->assertUnprocessable()->assertJsonValidationErrors('host_institution');
+        foreach (['', '   ', str_repeat('a', 256), ['not a string']] as $invalidHost) {
+            $this->postJson(self::URL, [...$fields, 'host_institution' => $invalidHost])->assertUnprocessable()->assertJsonValidationErrors('host_institution');
+        }
+        $this->assertDatabaseCount('congress_editions', 0);
+        $fields['host_institution'] = 'TEST ONLY host institution A';
+        $this->postJson(self::URL, $fields)->assertRedirect(self::URL);
+        $official = DB::table('congress_editions')->where('edition_number', 11)->first();
+        self::assertSame('11th MIMAROPA Regional IT Congress', $official->title);
+        self::assertSame('11th-mimaropa-regional-it-congress', $official->slug);
+        self::assertSame('TEST ONLY host institution A', $official->host_institution);
+        $this->patchJson(self::URL.'/'.$official->id, [...$fields, 'host_institution' => '', 'revision' => $this->revision($official->id)])->assertUnprocessable()->assertJsonValidationErrors('host_institution');
+        $this->patchJson(self::URL.'/'.$official->id, [...$fields, 'edition_number' => 22, 'host_institution' => 'TEST ONLY renamed host', 'slug' => 'qa-forged', 'title' => 'Forged', 'revision' => $this->revision($official->id)])->assertRedirect(self::URL);
+        $this->assertDatabaseHas('congress_editions', ['id' => $official->id, 'title' => '22nd MIMAROPA Regional IT Congress', 'slug' => $official->slug, 'host_institution' => 'TEST ONLY renamed host']);
+        $this->postJson(self::URL, [...$fields, 'edition_number' => 32768])->assertUnprocessable()->assertJsonValidationErrors('edition_number');
+        $this->postJson(self::URL, [...$fields, 'edition_number' => 23, 'host_institution' => 'TEST ONLY host institution B', 'is_qa' => true, 'slug' => 'qa-forged'])->assertRedirect(self::URL);
+        $this->assertDatabaseHas('congress_editions', ['edition_number' => 23, 'slug' => '23rd-mimaropa-regional-it-congress', 'host_institution' => 'TEST ONLY host institution B']);
+        config(['mail.qa.creation_edition_number' => 'invalid']);
+        $this->postJson(self::URL, [...$fields, 'edition_number' => 99])->assertStatus(503);
+        config(['mail.qa.creation_edition_number' => '99']);
+        $this->postJson(self::URL, [...$fields, 'edition_number' => 98])->assertUnprocessable()->assertJsonValidationErrors('edition_number');
+        $this->postJson(self::URL, [...$fields, 'edition_number' => 99, 'capacity' => 0])->assertUnprocessable()->assertJsonValidationErrors('capacity');
+        $this->postJson(self::URL, [...$fields, 'edition_number' => 99])->assertRedirect(self::URL);
+        $qa = DB::table('congress_editions')->where('slug', 'like', 'qa-%')->first();
+        self::assertSame(99, (int) $qa->edition_number);
+        self::assertSame('99th MIMAROPA Regional IT Congress', $qa->title);
+        self::assertMatchesRegularExpression('/^qa-99th-mimaropa-regional-it-congress-[a-f0-9-]+$/D', $qa->slug);
+        $this->postJson(self::URL, [...$fields, 'edition_number' => 99])->assertUnprocessable()->assertJsonValidationErrors('edition_number');
+        config(['mail.qa.creation_edition_number' => '']);
+        $this->patchJson(self::URL.'/'.$qa->id, [...$fields, 'edition_number' => 99, 'slug' => 'forged', 'revision' => $this->revision($qa->id)])->assertRedirect(self::URL);
+        $this->assertDatabaseHas('congress_editions', ['id' => $qa->id, 'slug' => $qa->slug]);
+        $this->get(self::URL, ['X-Inertia' => 'true', 'X-Inertia-Version' => (string) app(\App\Http\Middleware\HandleInertiaRequests::class)->version(request())])->assertOk()->assertJsonPath('props.nextEditionNumber', 24);
+        $this->postJson(self::URL.'/'.$qa->id.'/publish', $this->confirmation($qa->id))->assertRedirect(self::URL);
+        $this->get('/', ['X-Inertia' => 'true', 'X-Inertia-Version' => (string) app(\App\Http\Middleware\HandleInertiaRequests::class)->version(request())])->assertOk()->assertJsonPath('props.edition.is_qa', true)->assertJsonPath('props.edition.number', 99);
+        $policy = new \App\Services\QaMailPolicy(['enabled' => true, 'edition_slug' => $qa->slug, 'recipients' => 'qa@example.invalid', 'not_before' => '2035-01-10T00:00:00Z']);
+        self::assertTrue($policy->allowsEdition(DB::table('congress_editions')->where('id', $qa->id)->first()));
+        self::assertFalse($policy->allowsEdition($official));
+        $this->travelTo(Carbon::parse('2035-01-22 10:00:00', 'Asia/Manila'));
+        $this->postJson(self::URL.'/'.$qa->id.'/archive', $this->confirmation($qa->id))->assertRedirect(self::URL);
+        $this->get('/', ['X-Inertia' => 'true', 'X-Inertia-Version' => (string) app(\App\Http\Middleware\HandleInertiaRequests::class)->version(request())])->assertOk()->assertJsonPath('props.edition', null);
+        $this->get('/dashboard', ['X-Inertia' => 'true', 'X-Inertia-Version' => (string) app(\App\Http\Middleware\HandleInertiaRequests::class)->version(request())])->assertOk()->assertJsonPath('props.stats.totalCongresses', 2)->assertJsonPath('props.stats.pastCongresses', 0)->assertJsonPath('props.history', []);
     }
 
     public function test_admin_without_privacy_acknowledgment_is_blocked(): void

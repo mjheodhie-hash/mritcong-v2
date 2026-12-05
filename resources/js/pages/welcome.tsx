@@ -3,7 +3,7 @@ import { ArrowRight, CalendarDays, ClipboardList, GraduationCap, Info, ScanLine,
 import PublicLayout from '@/layouts/public-layout';
 import PolicyDocument from '@/components/policy-document';
 
-type Edition = { number: number; year: number; title: string; theme: string | null; tagline: string | null; description: string | null; host: string | null; venue: string | null; venue_address: string | null; start_date: string | null; end_date: string | null; status: 'published' | 'archived' };
+type Edition = { number: number; year: number; title: string; theme: string | null; is_qa: boolean; description: string | null; host: string | null; venue: string | null; venue_address: string | null; start_date: string | null; end_date: string | null; status: 'published' | 'archived' };
 type RegistrationState = { state: 'archived' | 'closed' | 'not_configured' | 'scheduled' | 'configured_open'; opens_at: string | null; closes_at: string | null };
 type ScheduleItem = { id: number; title: string; description: string | null; speaker_name: string | null; speaker_designation: string | null; venue: string | null; starts_at: string; ends_at: string | null };
 type Competition = { title: string; format: string; mechanics: string | null; venue: string | null };
@@ -29,10 +29,9 @@ export default function Welcome({ edition, registration, schedule, competitions,
             <section id="home" className="mrit-hero">
                 <div className="mrit-container mrit-hero-grid">
                     <div>
-                        <span className="mrit-eyebrow mrit-hero-pill">{edition ? (edition.status === 'archived' ? 'Past Congress' : 'Current Congress') : 'MIMAROPA Regional IT Congress'}</span>
+                        <span className="mrit-eyebrow mrit-hero-pill">{edition ? (edition.is_qa ? 'Authorized testing only' : edition.status === 'archived' ? 'Past Congress' : 'Current Congress') : 'MIMAROPA Regional IT Congress'}</span>
                         <h1 className={edition ? "mrit-edition-title" : undefined}>{edition ? edition.title : <>Learn. Compete. <em>Connect.</em></>}</h1>
                         <p className="mrit-lead">{edition?.theme || 'Your central platform for congress information, participant registration, competitions, attendance and evaluation.'}</p>
-                        {edition?.tagline && <p className="mrit-lead">{edition.tagline}</p>}
                         {edition && <div className="mrit-edition-meta"><span><CalendarDays size={18} aria-hidden="true" />{edition.start_date ? dateLabel(edition.start_date) : 'Date not published'}{edition.end_date && edition.end_date !== edition.start_date ? ` – ${dateLabel(edition.end_date)}` : ''}</span>{edition.venue && <span>{edition.venue}</span>}{edition.host && <span>{edition.host}</span>}</div>}
                         <div className="mrit-actions">
                             <a href="#register" className="mrit-button mrit-button--primary">Registration information <ArrowRight size={18} aria-hidden="true" /></a>

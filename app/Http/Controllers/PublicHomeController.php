@@ -15,7 +15,7 @@ class PublicHomeController extends Controller
         $now = CarbonImmutable::now('Asia/Manila');
         $edition = DB::table('congress_editions')
             ->where('status', 'published')->where('is_current', true)->first();
-        $edition ??= DB::table('congress_editions')->where('status', 'archived')
+        $edition ??= DB::table('congress_editions')->where('status', 'archived')->where('slug', 'not like', 'qa-%')
             ->orderByRaw('end_date DESC NULLS LAST')->orderByDesc('edition_number')->first();
         $setting = $edition ? EditionSetting::forEdition($edition->id)->published()->orderByDesc('version')->first() : null;
         $current = $edition && $edition->status === 'published' && $edition->is_current;
@@ -58,7 +58,7 @@ class PublicHomeController extends Controller
         return Inertia::render('welcome', [
             'edition' => $edition ? [
                 'number'=>(int)$edition->edition_number, 'year'=>(int)$edition->year, 'title'=>$edition->title,
-                'theme'=>$edition->theme,'tagline'=>$edition->tagline,'description'=>$edition->description,
+                'theme'=>$edition->theme,'is_qa'=>str_starts_with($edition->slug, 'qa-'),'description'=>$edition->description,
                 'host'=>$edition->host_institution,'venue'=>$edition->venue,'venue_address'=>$edition->venue_address,
                 'start_date'=>$edition->start_date,'end_date'=>$edition->end_date,'status'=>$edition->status,
             ] : null,

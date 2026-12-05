@@ -20,12 +20,12 @@ final class DashboardController extends Controller
         $delivery = null;
         if ($workspace['role'] === 'system_administrator') {
             $stats = [
-                'totalCongresses' => DB::table('congress_editions')->count(),
-                'pastCongresses' => DB::table('congress_editions')->where('status', 'archived')->count(),
-                'activeCongresses' => DB::table('congress_editions')->where('status', 'published')->where('is_current', true)->count(),
+                'totalCongresses' => DB::table('congress_editions')->where('slug', 'not like', 'qa-%')->count(),
+                'pastCongresses' => DB::table('congress_editions')->where('slug', 'not like', 'qa-%')->where('status', 'archived')->count(),
+                'activeCongresses' => DB::table('congress_editions')->where('slug', 'not like', 'qa-%')->where('status', 'published')->where('is_current', true)->count(),
                 'committeeAccounts' => DB::table('users')->where('account_type', 'committee')->where('is_active', true)->count(),
             ];
-            $recent = DB::table('congress_editions')->where('status', 'archived')
+            $recent = DB::table('congress_editions')->where('slug', 'not like', 'qa-%')->where('status', 'archived')
                 ->orderByRaw('end_date DESC NULLS LAST')->orderByDesc('edition_number')->limit(5)
                 ->get(['id', 'title', 'start_date', 'end_date', 'venue'])->map(fn ($edition) => [
                     'id' => (int) $edition->id, 'title' => $edition->title,
