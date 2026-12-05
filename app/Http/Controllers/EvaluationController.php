@@ -24,7 +24,7 @@ final class EvaluationController extends Controller
         abort_unless(DB::table('users')->where('id',$r->user()->id)->where('is_active',true)->whereNotNull('email_verified_at')->lockForUpdate()->first(),403);
     }
     private function noStore($response) {return $response->header('Cache-Control','private, no-store')->header('Referrer-Policy','no-referrer')->header('X-Robots-Tag','noindex, nofollow');}
-    private function audit(Request $r,int $edition,string $action,string $subject,int $id,string $reason): void {
+    private function audit(Request $r,int $edition,string $action,string $subject,int $id,?string $reason): void {
         DB::table('audit_logs')->insert(['public_id'=>(string)Str::uuid(),'congress_edition_id'=>$edition,'actor_user_id'=>$r->user()->id,'actor_type'=>'personnel','actor_role'=>$r->user()->account_type,'module'=>'evaluation','action'=>$action,'subject_type'=>$subject,'subject_id'=>(string)$id,'result'=>'success','reason'=>$reason,'occurred_at'=>now()]);
     }
     public function index(Request $r) {
@@ -36,7 +36,7 @@ final class EvaluationController extends Controller
         return Inertia::render('admin/evaluation',['edition'=>$e?->title,'version'=>$v?->version,'title'=>$v?->title,'instructions'=>$v?->instructions,'questions'=>$questions,'rows'=>$rows,'open'=>$e?$this->open($e):false,'admin'=>$r->user()->can('mritcong.admin'),'csrf'=>csrf_token()]);
     }
     public function publish(Request $r) {
-        $v=$r->validate(['title'=>'required|string|max:200','instructions'=>'nullable|string|max:4000','questions'=>'required|array|min:1|max:30','questions.*.prompt'=>'required|string|max:500','questions.*.type'=>'required|in:scale,long_text','expected_version'=>'required|integer|min:0','password'=>'required|current_password','confirmed'=>'accepted','reason'=>'required|string|max:1000']);
+        $v=$r->validate(['title'=>'required|string|max:200','instructions'=>'nullable|string|max:4000','questions'=>'required|array|min:1|max:30','questions.*.prompt'=>'required|string|max:500','questions.*.type'=>'required|in:scale,long_text','expected_version'=>'required|integer|min:0','confirmed'=>'accepted']);
         DB::transaction(function()use($r,$v){
             $this->lockActor($r);abort_unless($r->user()->can('mritcong.admin'),403);$e=$this->current(true);abort_unless($e,409);
             $old=$this->version($e->id);abort_unless((int)($old?->version??0)===(int)$v['expected_version'],409,'Questionnaire changed. Reload.');
@@ -44,7 +44,7 @@ final class EvaluationController extends Controller
             if($old)DB::table('evaluation_versions')->where('id',$old->id)->update(['status'=>'retired','retired_at'=>now(),'updated_at'=>now()]);
             $id=DB::table('evaluation_versions')->insertGetId(['congress_edition_id'=>$e->id,'version'=>$next,'title'=>$v['title'],'instructions'=>$v['instructions']??null,'status'=>'published','created_by'=>$r->user()->id,'published_by'=>$r->user()->id,'published_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);
             foreach($v['questions'] as $i=>$q)DB::table('evaluation_questions')->insert(['evaluation_version_id'=>$id,'question_key'=>'q'.($i+1),'prompt'=>$q['prompt'],'question_type'=>$q['type'],'is_required'=>true,'configuration'=>json_encode($q['type']==='scale'?['min'=>1,'max'=>5]:['max_length'=>2000]),'sort_order'=>$i,'created_at'=>now(),'updated_at'=>now()]);
-            $this->audit($r,$e->id,'evaluation.publish','evaluation_version',$id,$v['reason']);
+            $this->audit($r,$e->id,'evaluation.publish','evaluation_version',$id,null);
         });return back(303);
     }
     public function issue(Request $r,int $participant) {

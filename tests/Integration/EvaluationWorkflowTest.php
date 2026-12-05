@@ -198,7 +198,7 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         $p=DB::table('participants')->where('registration_id',$r->id)->sole();
         $this->postJson('/manage/evaluation/publish',[])->assertForbidden();
         $this->adminBrowser();
-        $this->postJson('/manage/evaluation/publish',['title'=>'TEST ONLY evaluation','instructions'=>'TEST ONLY instructions','questions'=>[['prompt'=>'TEST ONLY rating','type'=>'scale']],'expected_version'=>0,'password'=>'Integration-only!42','confirmed'=>true,'reason'=>'TEST ONLY approved'])->assertRedirect();
+        $this->postJson('/manage/evaluation/publish',['title'=>'TEST ONLY evaluation','instructions'=>'TEST ONLY instructions','questions'=>[['prompt'=>'TEST ONLY rating','type'=>'scale']],'expected_version'=>0,'confirmed'=>true])->assertRedirect();
         $version=DB::table('evaluation_versions')->where('congress_edition_id',$this->edition)->sole();
         $question=DB::table('evaluation_questions')->where('evaluation_version_id',$version->id)->sole();
         $access='/manage/evaluation/'.$p->id.'/access';
@@ -252,7 +252,7 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         self::assertStringContainsString('<v>500</v>',$unsafe);
         $this->postJson('/manage/certificates/'.$p->id.'/issue',['confirmed'=>true,'reason'=>'TEST ONLY issue'])->assertStatus(409);
         $this->adminBrowser();
-        $this->post('/manage/certificates/publish',['title'=>'TEST ONLY certificate','artwork'=>UploadedFile::fake()->image('artwork.jpg',1600,900),'expected_version'=>0,'password'=>'Integration-only!42','confirmed'=>true,'reason'=>'TEST ONLY template'])->assertRedirect();
+        $this->post('/manage/certificates/publish',['title'=>'TEST ONLY certificate','artwork'=>UploadedFile::fake()->image('artwork.jpg',1600,900),'expected_version'=>0,'confirmed'=>true])->assertRedirect();
         DB::table('edition_settings')->where('id',$this->setting)->update(['certificate_generation_enabled'=>true,'certificate_delivery_enabled'=>true]);
         $this->postJson('/manage/certificates/'.$p->id.'/issue',['confirmed'=>true,'reason'=>'TEST ONLY issue'])->assertRedirect();
         $this->postJson('/manage/certificates/'.$p->id.'/issue',['confirmed'=>true,'reason'=>'TEST ONLY repeated'])->assertRedirect();

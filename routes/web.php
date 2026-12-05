@@ -5,6 +5,7 @@ use App\Http\Controllers\DashboardController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', PublicHomeController::class)->name('home');
+Route::get('/email-logo/{version}/{digest}.png', [\App\Http\Controllers\Admin\SystemCustomizationController::class,'logo'])->whereNumber('version')->where('digest','[a-f0-9]{64}')->middleware('throttle:120,1')->name('email-logo.show');
 
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('dashboard', DashboardController::class)->middleware('can:mritcong.workspace')->name('dashboard');

@@ -30,7 +30,7 @@ final class EmailTemplateContent
         },$text) ?? throw new InvalidArgumentException('Invalid template text.');
     }
 
-    public static function encode(string $kind,string $subject,string $body,string $sender,string $color,string $header,string $footer): string
+    public static function encode(string $kind,string $subject,string $body,string $sender,string $color,string $header,string $footer, ?string $logo = null): string
     {
         foreach ([$sender,$header,$footer] as $line) {
             if (mb_strlen($line)>150 || preg_match('/[\x00-\x1F\x7F]/',$line)) throw new InvalidArgumentException('Use single-line sender, heading and footer text (up to 150 characters).');
@@ -41,23 +41,56 @@ final class EmailTemplateContent
         $body=PolicyContent::normalizeEmail($body);
         // Validate placeholders in the text, not in attributes. Links must remain literal HTTP(S) URLs.
         self::expand(PolicyContent::plainEmail($body),[],$kind);
-        $stored=self::PREFIX.json_encode(['body'=>$body,'sender'=>trim($sender),'color'=>$color,'header'=>trim($header),'footer'=>trim($footer)],JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
-        if (strlen($stored)>85000) throw new InvalidArgumentException('Email template is too large.');
+        $document=['body'=>$body,'sender'=>trim($sender),'color'=>$color,'header'=>trim($header),'footer'=>trim($footer)];
+        if ($logo !== null) { self::logoBytes($logo); $document['logo']=$logo; }
+        $stored=self::PREFIX.json_encode($document,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
+        if (strlen($stored)>220000) throw new InvalidArgumentException('Email template is too large.');
         return $stored;
     }
 
     public static function read(string $kind,string $subject,string $stored): ?array
     {
         if (!str_starts_with($stored,self::PREFIX)) return null;
-        if (strlen($stored)>85000) throw new InvalidArgumentException('Email template is too large.');
+        if (strlen($stored)>220000) throw new InvalidArgumentException('Email template is too large.');
         $data=json_decode(substr($stored,strlen(self::PREFIX)),true,8,JSON_THROW_ON_ERROR);
-        if (!is_array($data) || count($data)!==5) throw new InvalidArgumentException('Invalid email template.');
+        if (!is_array($data) || !in_array(count($data),[5,6],true) || array_diff(array_keys($data),['body','sender','color','header','footer','logo'])) throw new InvalidArgumentException('Invalid email template.');
         foreach (['body','sender','color','header','footer'] as $key) if (!is_string($data[$key]??null)) throw new InvalidArgumentException('Invalid email template.');
-        self::encode($kind,$subject,$data['body'],$data['sender'],$data['color'],$data['header'],$data['footer']);
+        if (array_key_exists('logo',$data) && !is_string($data['logo'])) throw new InvalidArgumentException('Invalid logo.');
+        self::encode($kind,$subject,$data['body'],$data['sender'],$data['color'],$data['header'],$data['footer'],$data['logo']??null);
         return $data;
     }
 
-    public static function render(string $kind,string $subject,array $data,array $values,string $mandatory): array
+    /** Decode a small raster upload, strip metadata and re-encode as PNG. */
+    public static function normalizeLogo(string $bytes): string
+    {
+        $size=@getimagesizefromstring($bytes);
+        if (strlen($bytes)>524288 || !$size || !in_array($size[2],[IMAGETYPE_PNG,IMAGETYPE_JPEG],true) || min($size[0],$size[1])<1 || max($size[0],$size[1])>512) throw new InvalidArgumentException('Use a PNG or JPEG, at most 512 by 512 pixels and 512 KB.');
+        $image=@imagecreatefromstring($bytes);
+        if (!$image) throw new InvalidArgumentException('Invalid image.');
+        if (!imageistruecolor($image) && !imagepalettetotruecolor($image)) throw new InvalidArgumentException('Invalid image palette.');
+        imagealphablending($image,false); imagesavealpha($image,true);
+        ob_start();
+        try { $ok=imagepng($image,null,9); $png=ob_get_contents(); }
+        finally { ob_end_clean(); }
+        if (!$ok || !is_string($png) || strlen($png)>98304) throw new InvalidArgumentException('Use a simpler image (optimized PNG must be at most 96 KB).');
+        return base64_encode($png);
+    }
+
+    public static function logoBytes(string $logo): string
+    {
+        if (strlen($logo)>131072) throw new InvalidArgumentException('Logo is too large.');
+        $bytes=base64_decode($logo,true);
+        $size=$bytes!==false?@getimagesizefromstring($bytes):false;
+        if (!$size || $size[2]!==IMAGETYPE_PNG || min($size[0],$size[1])<1 || max($size[0],$size[1])>512 || base64_encode($bytes)!==$logo) throw new InvalidArgumentException('Invalid stored PNG.');
+        return $bytes;
+    }
+
+    public static function logoUrl(int $id,string $logo): string
+    {
+        return rtrim(config('app.url'),'/').'/email-logo/'.$id.'/'.hash('sha256',self::logoBytes($logo)).'.png';
+    }
+
+    public static function render(string $kind,string $subject,array $data,array $values,string $mandatory, ?string $logoUrl = null): array
     {
         $replace=fn(string $s)=>self::expand($s,$values,$kind);
         $subject=$replace($subject);
@@ -67,9 +100,10 @@ final class EmailTemplateContent
         $plain=PolicyContent::plainEmail($data['body'],$replace);
         $rich=PolicyContent::emailHtml($data['body'],$replace);
         $escape=fn(string $s)=>htmlspecialchars($s,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
+        $logo=$logoUrl?'<img src="'.$escape($logoUrl).'" alt="Congress logo" width="96" style="display:block;max-width:96px;height:auto;margin:12px auto">':'';
         $header=$data['header']!==''?'<h1 style="margin:0;padding:18px;color:#fff;background:'.$data['color'].'">'.$escape($data['header']).'</h1>':'';
         $footer=$data['footer']!==''?'<p style="border-top:1px solid #ddd;padding-top:16px">'.$escape($data['footer']).'</p>':'';
-        return ['subject'=>$subject,'body'=>$mandatory."\n\n".$plain,'html'=>'<!doctype html><html lang="en"><body style="font-family:Arial,sans-serif;color:#222;line-height:1.6">'.$header.'<div style="padding:16px"><p>'.nl2br($escape($mandatory)).'</p>'.$rich.$footer.'</div></body></html>',
-            'additional_html'=>$rich,'additional_text'=>$plain,'color'=>$data['color'],'header'=>$data['header'],'footer'=>$data['footer']];
+        return ['subject'=>$subject,'body'=>$mandatory."\n\n".$plain,'html'=>'<!doctype html><html lang="en"><body style="font-family:Arial,sans-serif;color:#222;line-height:1.6">'.$logo.$header.'<div style="padding:16px"><p>'.nl2br($escape($mandatory)).'</p>'.$rich.$footer.'</div></body></html>',
+            'additional_html'=>$rich,'additional_text'=>$plain,'color'=>$data['color'],'header'=>$data['header'],'footer'=>$data['footer'],'logo_url'=>$logoUrl];
     }
 }

@@ -23,7 +23,7 @@ final class SystemCustomizationController extends Controller
             foreach(SystemCustomization::TEMPLATES as $kind=>$subject) {
                 $templates[$kind]=$custom->scope('email_template_versions',$id)->where('template_key',$kind)->orderByDesc('version')->get(['id','version','status','subject_template','body_template'])->map(function($row) use($kind) {
                     try { $data=EmailTemplateContent::read($kind,$row->subject_template,$row->body_template); } catch (\Throwable) { $data=null; }
-                    if ($data) { $row->body_template=$data['body']; $row->design=$data; }
+                    if ($data) { $row->body_template=$data['body']; $data['logo_url']=isset($data['logo'])?EmailTemplateContent::logoUrl((int)$row->id,$data['logo']):null; unset($data['logo']); $row->design=$data; }
                     return $row;
                 });
             }
@@ -33,12 +33,32 @@ final class SystemCustomizationController extends Controller
         return Inertia::render('admin/system-customization',['scopes'=>$scopes,'defaults'=>SystemCustomization::COLORS,'subjects'=>SystemCustomization::TEMPLATES,'senderDefault'=>config('mail.from.name'),'variables'=>array_map(fn($kind)=>EmailTemplateContent::variables($kind),array_combine(array_keys(SystemCustomization::TEMPLATES),array_keys(SystemCustomization::TEMPLATES)))]);
     }
 
+    // Published email branding is intentionally public; never return any template text or recipient data.
+    public function logo(int $version, string $digest)
+    {
+        $row=DB::table('email_template_versions')->where('id',$version)->whereIn('status',['published','retired'])->first();
+        abort_unless($row,404);
+        try {
+            $data=EmailTemplateContent::read($row->template_key,$row->subject_template,$row->body_template);
+            $bytes=isset($data['logo'])?EmailTemplateContent::logoBytes($data['logo']):null;
+        } catch (\Throwable) { abort(404); }
+        abort_unless($bytes!==null && hash_equals(hash('sha256',$bytes),$digest),404);
+        return response($bytes,200,['Content-Type'=>'image/png','X-Content-Type-Options'=>'nosniff','Cache-Control'=>'no-store']);
+    }
+
     public function publish(Request $request, SystemCustomization $custom)
     {
         $v=$request->validate(['kind'=>'required|in:branding,committee_invitation,registration_approved,certificate_issued','scope'=>'required|in:global,edition',
             'edition_id'=>'nullable|integer','base_version'=>'required|integer|min:0',
-            'colors'=>'required_if:kind,branding|array','subject'=>'required_unless:kind,branding|nullable|string|max:150','body'=>'nullable|string|max:80000','sender'=>'nullable|string|max:150','email_color'=>'nullable|string|max:7','email_header'=>'nullable|string|max:150','email_footer'=>'nullable|string|max:150']);
+            'colors'=>'required_if:kind,branding|array','subject'=>'required_unless:kind,branding|nullable|string|max:150','body'=>'nullable|string|max:80000','sender'=>'nullable|string|max:150','email_color'=>'nullable|string|max:7','email_header'=>'nullable|string|max:150','email_footer'=>'nullable|string|max:150','email_logo'=>'nullable|file|mimes:png,jpg,jpeg|max:512','remove_logo'=>'sometimes|boolean']);
         $branding=$v['kind']==='branding';
+        $logo=null; $remove=(bool)($v['remove_logo']??false);
+        if ($request->hasFile('email_logo')) {
+            if ($branding || $remove || !isset($v['sender'])) throw ValidationException::withMessages(['email_logo'=>'Select either upload or remove on an email template.']);
+            try { $logo=EmailTemplateContent::normalizeLogo(file_get_contents($request->file('email_logo')->getRealPath())); }
+            catch (\Throwable) { throw ValidationException::withMessages(['email_logo'=>'Upload a PNG or JPEG up to 512 by 512 pixels and 512 KB, with an optimized PNG size up to 96 KB.']); }
+        }
+        if ($remove && ($branding || !isset($v['sender']))) throw ValidationException::withMessages(['email_logo'=>'Remove a logo from an email template only.']);
         if ($branding) $data=array_intersect_key(SystemCustomization::palette($v['colors']),SystemCustomization::COLORS);
         else {
             try {
@@ -51,7 +71,7 @@ final class SystemCustomizationController extends Controller
             } catch (\Throwable) { throw ValidationException::withMessages(['body'=>'Check the subject, sender, color contrast, supported variables and message formatting.']); }
             $data=['subject_template'=>trim($v['subject']),'body_template'=>trim($body),'template_key'=>$v['kind']];
         }
-        DB::transaction(function() use($request,$custom,$v,$branding,$data){
+        DB::transaction(function() use($request,$custom,$v,$branding,$data,$logo,$remove){
             $admin=DB::table('users')->where('id',$request->user()->id)->where('account_type','super_admin')->where('is_active',true)->whereNotNull('email_verified_at')->lockForUpdate()->first();
             abort_unless($admin,403);
             $edition=null;
@@ -65,6 +85,14 @@ final class SystemCustomizationController extends Controller
             if(!$branding)$scope->where('template_key',$v['kind']);
             $latest=(int)(clone $scope)->max('version');
             if($latest!==(int)$v['base_version']) throw ValidationException::withMessages(['base_version'=>'Configuration changed. Reload before publishing.']);
+            if (!$branding && isset($v['sender'])) {
+                $prior=(clone $scope)->where('status','published')->first();
+                try {
+                    $old=$prior?EmailTemplateContent::read($v['kind'],$prior->subject_template,$prior->body_template):null;
+                    $selected=$remove?null:($logo??$old['logo']??null);
+                    $data['body_template']=EmailTemplateContent::encode($v['kind'],$v['subject'],$v['body']??'',$v['sender'],$v['email_color']??'#032902',$v['email_header']??'',$v['email_footer']??'',$selected);
+                } catch (\Throwable) { throw ValidationException::withMessages(['email_logo'=>'Unable to preserve the current logo. Check the template or remove the logo.']); }
+            }
             $now=now();
             (clone $scope)->where('status','published')->update(['status'=>'retired','retired_at'=>$now,'updated_at'=>$now]);
             $id=DB::table($table)->insertGetId($data+['congress_edition_id'=>$edition,'version'=>$latest+1,'status'=>'published','created_by'=>$admin->id,'published_by'=>$admin->id,'published_at'=>$now,'created_at'=>$now,'updated_at'=>$now]);

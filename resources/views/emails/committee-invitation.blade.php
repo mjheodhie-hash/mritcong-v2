@@ -1,4 +1,5 @@
 <!doctype html><html lang="en"><body style="font-family:Arial,sans-serif;color:#032902;line-height:1.65">
+@if(!empty($customContent['logo_url']))<img src="{{ $customContent['logo_url'] }}" alt="Congress logo" width="96" style="display:block;max-width:96px;height:auto;margin:12px auto">@endif
 <h1 style="color:{{ $customContent['color'] ?? '#1c8c02' }}">{{ $customContent['header'] ?? 'MRITCONG' }}</h1>
 <h2>Personnel invitation</h2>
 <p>Hello {{ $fullName }},</p>

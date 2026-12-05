@@ -479,4 +479,45 @@ final class ConfigurationVersioningTest extends IntegrationTestCase
         self::assertNull($custom->renderMail($message,['subject'=>'Original','body'=>'Mandatory content']));
     }
 
+    public function test_email_logo_is_versioned_validated_and_public_without_template_data(): void
+    {
+        $this->actingAs($this->admin);
+        $url='/admin/system-customization';
+        $payload=['kind'=>'registration_approved','scope'=>'global','base_version'=>0,'subject'=>'TEST ONLY subject','body'=>'TEST ONLY private template text','sender'=>'TEST ONLY sender','email_color'=>'#032902','email_header'=>'TEST ONLY','email_footer'=>''];
+        $this->post($url,$payload+['email_logo'=>UploadedFile::fake()->create('bad.svg',1,'image/svg+xml')],['Accept'=>'application/json'])->assertUnprocessable()->assertJsonValidationErrors('email_logo');
+        $this->post($url,$payload+['email_logo'=>UploadedFile::fake()->image('large.png',513,20)],['Accept'=>'application/json'])->assertUnprocessable()->assertJsonValidationErrors('email_logo');
+        $this->post($url,$payload+['email_logo'=>UploadedFile::fake()->image('logo.png',32,32)],['Accept'=>'application/json'])->assertRedirect($url);
+        $custom=app(\App\Services\SystemCustomization::class);
+        $id=$custom->templateId('registration_approved',999);
+        $message=(object)['email_template_version_id'=>$id,'kind'=>'registration_approved','congress_edition_id'=>999,'sender_name'=>'TEST ONLY sender'];
+        $content=$custom->renderMail($message,['subject'=>'Original','body'=>'Mandatory text']);
+        $logoPath=parse_url($content['logo_url'],PHP_URL_PATH);
+        $first=$this->get($logoPath)->assertOk()->assertHeader('Content-Type','image/png')->getContent();
+        self::assertStringStartsWith("\x89PNG\r\n\x1a\n",$first);
+        self::assertStringNotContainsString('TEST ONLY private template text',$first);
+        self::assertStringContainsString($content['logo_url'],$content['html']);
+        $this->postJson($url,array_replace($payload,['base_version'=>1]))->assertRedirect($url);
+        $next=$custom->templateId('registration_approved',999);
+        $message->email_template_version_id=$next;
+        $kept=$custom->renderMail($message,['subject'=>'Original','body'=>'Mandatory text']);
+        self::assertNotSame($content['logo_url'],$kept['logo_url']);
+        self::assertSame($first,$this->get(parse_url($kept['logo_url'],PHP_URL_PATH))->assertOk()->getContent());
+        // The unnamed route throttles share the authenticated user's request counter.
+        // Four publications (including validation failures) and two image reads consume six attempts.
+        $this->post($url,array_replace($payload,['base_version'=>2,'email_logo'=>UploadedFile::fake()->image('replacement.jpg',24,24)]),['Accept'=>'application/json'])->assertStatus(429);
+        self::assertSame($next,$custom->templateId('registration_approved',999));
+        $this->assertDatabaseHas('email_template_versions',['id'=>$next,'version'=>2,'status'=>'published']);
+        $this->travel(61)->seconds();
+        $this->post($url,array_replace($payload,['base_version'=>2,'email_logo'=>UploadedFile::fake()->image('replacement.jpg',24,24)]),['Accept'=>'application/json'])->assertRedirect($url);
+        $message->email_template_version_id=$custom->templateId('registration_approved',999);
+        $replacement=$custom->renderMail($message,['subject'=>'Original','body'=>'Mandatory text']);
+        self::assertNotSame($first,$this->get(parse_url($replacement['logo_url'],PHP_URL_PATH))->assertOk()->getContent());
+        $this->postJson($url,array_replace($payload,['base_version'=>3,'remove_logo'=>true]))->assertRedirect($url);
+        $message->email_template_version_id=$custom->templateId('registration_approved',999);
+        $removed=$custom->renderMail($message,['subject'=>'Original','body'=>'Mandatory text']);
+        self::assertNull($removed['logo_url']);
+        self::assertSame($first,$this->get($logoPath)->assertOk()->getContent());
+        $this->get('/email-logo/'.$id.'/'.str_repeat('0',64).'.png')->assertNotFound();
+    }
+
 }

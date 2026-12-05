@@ -112,7 +112,7 @@ final class SystemCustomization
             $data=EmailTemplateContent::read($message->kind,$template->subject_template,$template->body_template);
             if ($data) {
                 if (($message->sender_name??$data['sender'])!==$data['sender']) return null;
-                return array_replace($content,EmailTemplateContent::render($message->kind,$template->subject_template,$data,$values,$content['body']));
+                return array_replace($content,EmailTemplateContent::render($message->kind,$template->subject_template,$data,$values,$content['body'],isset($data['logo'])?EmailTemplateContent::logoUrl((int)$template->id,$data['logo']):null));
             }
         } catch (\Throwable) { return null; }
         if (!self::validMail($template->subject_template,$template->body_template)) return null;
