@@ -79,9 +79,7 @@ final class CompetitionController extends Controller
     }
     private function during($opens,$closes): bool { return $opens&&$closes&&now()->gte(CarbonImmutable::parse($opens))&&now()->lt(CarbonImmutable::parse($closes)); }
     private function policy(int $edition,string $audience): ?object {
-        $q=DB::table('privacy_policies')->where('audience',$audience)->where('status','published');
-        $p=(clone $q)->where('congress_edition_id',$edition)->first()??$q->whereNull('congress_edition_id')->first();
-        return $p&&!blank($p->content)&&hash_equals($p->content_hash,hash('sha256',$p->content))?$p:null;
+        return app(\App\Services\RegistrationPrivacy::class)->resolve($edition,$audience);
     }
     private function config(?object $e,?int $version=null,bool $internal=false): ?array {
         if(!$e||!$e->end_date||$e->end_date<CarbonImmutable::now('Asia/Manila')->toDateString())return null;

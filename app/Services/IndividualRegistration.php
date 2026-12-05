@@ -29,15 +29,13 @@ final class IndividualRegistration
             || blank($s->registration_terms) || blank($s->no_refund_policy)) return null;
         // Unsupported custom requirements must not be silently bypassed.
         if (!empty($s->participant_fields) || ($kind==='bulk' && !empty($s->bulk_registration_options))) return null;
-        $privacy = DB::table('privacy_policies')->where('audience','participant')->where('status','published')
-            ->where('congress_edition_id',$edition->id)->first()
-            ?? DB::table('privacy_policies')->where('audience','participant')->where('status','published')->whereNull('congress_edition_id')->first();
-        if (!$privacy || blank($privacy->content) || !hash_equals($privacy->content_hash,hash('sha256',$privacy->content))) return null;
+        $policies = app(RegistrationPrivacy::class);
+        $privacy = $policies->resolve($edition->id, 'participant');
+        if (!$privacy) return null;
         $representative = null;
         if ($kind==='bulk') {
-            $representative = DB::table('privacy_policies')->where('audience','representative')->where('status','published')->where('congress_edition_id',$edition->id)->first()
-                ?? DB::table('privacy_policies')->where('audience','representative')->where('status','published')->whereNull('congress_edition_id')->first();
-            if (!$representative || blank($representative->content) || !hash_equals($representative->content_hash,hash('sha256',$representative->content))) return null;
+            $representative = $policies->resolve($edition->id, 'representative');
+            if (!$representative) return null;
         }
         $early = $s->early_bird_enabled && $s->early_bird_ends_at && $now->lt($s->early_bird_ends_at)
             && (!$s->early_bird_starts_at || $now->gte($s->early_bird_starts_at));

@@ -98,6 +98,31 @@ final class IndividualRegistrationTest extends IntegrationTestCase
         $this->withCookie($session->getName(),$session->getId())->withCredentials();
     }
 
+    public function test_unified_registration_policy_replaces_legacy_without_rewriting_history(): void
+    {
+        $service=app(IndividualRegistration::class);
+        $old=$service->configuration();
+        self::assertNotNull($old);
+        $ticket=$service->ticket($old);
+        $this->adminBrowser();
+        $url='/admin/registration-privacy';
+        $text=str_repeat('TEST ONLY unified registration policy content. ',4);
+        $content=\App\Services\PolicyContent::PREFIX.json_encode([['tag'=>'p','children'=>[['tag'=>'strong','children'=>[$text]]]]],JSON_THROW_ON_ERROR);
+        $payload=['audience'=>'registration','base_version'=>1,'content'=>$content];
+        $this->postJson($url,array_replace($payload,['content'=>\App\Services\PolicyContent::PREFIX.json_encode([['tag'=>'script','children'=>[$text]]])]))->assertUnprocessable()->assertJsonValidationErrors('content');
+        $this->postJson($url,$payload)->assertRedirect();
+        $new=$service->configuration();
+        self::assertNotNull($new);
+        self::assertSame('Registration Privacy Policy',$new['privacy']->title);
+        self::assertNotSame($old['privacy']->id,$new['privacy']->id);
+        self::assertSame($new['privacy']->id,app(\App\Services\RegistrationPrivacy::class)->resolve($this->edition,'representative')->id);
+        self::assertFalse($service->validTicket($ticket,$new));
+        $this->assertDatabaseHas('privacy_policies',['id'=>$old['privacy']->id,'status'=>'retired','content_hash'=>$old['privacy']->content_hash]);
+        $this->postJson($url,$payload)->assertUnprocessable()->assertJsonValidationErrors('content');
+        $this->assertDatabaseCount('registrations',0);
+        $this->assertDatabaseHas('audit_logs',['action'=>'privacy.published','actor_user_id'=>$this->admin]);
+    }
+
     public function test_policy_gate_blocks_unacknowledged_submission_and_stale_agreements(): void
     {
         $service=app(IndividualRegistration::class);

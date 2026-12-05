@@ -95,7 +95,7 @@ export default function Welcome({ edition, registration, schedule, competitions,
             </section>
             <section className="mrit-section mrit-section--tint">
                 <div className="mrit-container mrit-path-grid">
-                    <article id="privacy" className="mrit-public-card"><h2>Privacy Notices</h2>{publicPolicies.length ? publicPolicies.map(policy => <details key={policy.audience}><summary>{policy.title} · Version {policy.version} ({policy.audience})</summary><div className="mt-3"><PolicyDocument content={policy.content}/></div></details>) : <p>No public privacy notice has been published for this congress. This page does not accept registration submissions.</p>}</article>
+                    <article id="privacy" className="mrit-public-card"><h2>Privacy Notices</h2>{publicPolicies.length ? publicPolicies.map(policy => <details key={policy.audience}><summary>{policy.title} · Version {policy.version}</summary><div className="mt-3"><PolicyDocument content={policy.content}/></div></details>) : <p>No public privacy notice has been published for this congress. This page does not accept registration submissions.</p>}</article>
                     <article id="contact" className="mrit-public-card"><h2>Organizer contact</h2><p>Official contact details will be provided through the authorized congress information channels. No unverified contact details are listed here.</p></article>
                 </div>
             </section>

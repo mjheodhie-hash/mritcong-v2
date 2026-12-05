@@ -13,7 +13,7 @@
     @if ($policy)
         <h2>{{ $policy->title }}</h2>
         <p>Version {{ $policy->version }}</p>
-        <div class="notice" tabindex="0" role="region" aria-label="Personnel privacy notice">{{ $policy->content }}</div>
+        <div class="notice" tabindex="0" role="region" aria-label="Personnel privacy notice">{!! \App\Services\PolicyContent::html($policy->content) !!}</div>
         @if ($errors->any())
             <div role="alert" class="error">{{ $errors->first() }}</div>
         @endif

@@ -45,14 +45,14 @@ class PublicHomeController extends Controller
         })->where('c.congress_edition_id', $edition->id)->where('c.is_active', true)->where('v.status', 'published')
             ->orderBy('v.title')->get(['v.title','v.format','v.mechanics','v.venue'])->values() : collect();
         $policies = collect();
-        if ($edition) {
+        $privacy = app(\App\Services\RegistrationPrivacy::class);
+        $unified = $current ? $privacy->unified() : null;
+        if ($unified) {
+            if ($privacy->valid($unified)) $policies->push(['audience'=>'registration','title'=>$unified->title,'version'=>(int)$unified->version,'content'=>$unified->content]);
+        } elseif ($edition) {
             foreach (['participant','representative'] as $audience) {
-                $policy = DB::table('privacy_policies')->where('audience', $audience)->where('status','published')
-                    ->where('congress_edition_id', $edition->id)->orderByDesc('version')->first(['title','version','content']);
-                // Global policies apply only to the current edition. Do not apply a new global policy retroactively to archives.
-                if (!$policy && $current) $policy = DB::table('privacy_policies')->where('audience',$audience)->where('status','published')
-                    ->whereNull('congress_edition_id')->orderByDesc('version')->first(['title','version','content']);
-                if ($policy) $policies->push(['audience'=>$audience,'title'=>$policy->title,'version'=>(int)$policy->version,'content'=>$policy->content]);
+                $policy = $current ? $privacy->resolve($edition->id,$audience) : DB::table('privacy_policies')->where('audience',$audience)->where('status','published')->where('congress_edition_id',$edition->id)->orderByDesc('version')->first();
+                if ($privacy->valid($policy)) $policies->push(['audience'=>$audience,'title'=>$policy->title,'version'=>(int)$policy->version,'content'=>$policy->content]);
             }
         }
         return Inertia::render('welcome', [

@@ -8,7 +8,7 @@
 @if($error)<p role="alert" class="error">{{ $error }}</p>@endif
 @if($policy && !$error)
 <p>Review the current personnel privacy notice before setting your password. This invitation must be opened from the email sent to your authorized address.</p>
-<h2>{{ $policy->title }} · Version {{ $policy->version }}</h2><div class="notice" tabindex="0" role="region" aria-label="Personnel privacy notice">{{ $policy->content }}</div>
+<h2>{{ $policy->title }} · Version {{ $policy->version }}</h2><div class="notice" tabindex="0" role="region" aria-label="Personnel privacy notice">{!! \App\Services\PolicyContent::html($policy->content) !!}</div>
 <form method="POST" action="{{ route('personnel.invitations.activate',['invitation'=>$invitation]) }}" id="activate-form" autocomplete="off">
 @csrf
 <input type="hidden" name="token" id="token" value="">

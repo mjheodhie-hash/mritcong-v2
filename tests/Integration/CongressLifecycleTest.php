@@ -234,6 +234,56 @@ final class CongressLifecycleTest extends IntegrationTestCase
         $this->get('/dashboard', ['X-Inertia' => 'true', 'X-Inertia-Version' => (string) app(\App\Http\Middleware\HandleInertiaRequests::class)->version(request())])->assertOk()->assertJsonPath('props.stats.totalCongresses', 2)->assertJsonPath('props.stats.pastCongresses', 0)->assertJsonPath('props.history', []);
     }
 
+    private function privacyBrowser(User $user): void
+    {
+        // Each identity gets a fresh database-backed browser session.
+        $guard = $this->app['auth']->guard('web');
+        $guard->forgetUser();
+        $session = $this->app['session']->driver();
+        $session->invalidate();
+        $session->regenerateToken();
+        $user = $user->fresh();
+        $this->actingAs($user, 'web');
+        $session->put($guard->getName(), $user->id);
+        if ($user->account_type === \App\Enums\AccountType::Committee) {
+            $session->put(PersonnelManagement::SESSION_GENERATION, (int) $user->session_generation);
+        }
+        $session->save();
+        $this->withCookie($session->getName(), $session->getId())->withCredentials();
+        $this->assertAuthenticatedAs($user, 'web');
+    }
+
+    public function test_personnel_policy_direct_publication_and_safe_rich_rendering(): void
+    {
+        $url='/admin/registration-privacy';
+        $text=str_repeat('TEST ONLY personnel policy text. ',5);
+        $prefix=\App\Services\PolicyContent::PREFIX;
+        $content=$prefix.json_encode([['tag'=>'p','children'=>[['tag'=>'strong','children'=>[$text]],['tag'=>'a','href'=>'https://example.invalid/privacy','children'=>['Contact']],'<script>literal</script>']]],JSON_THROW_ON_ERROR);
+        $payload=['audience'=>'personnel','base_version'=>1,'content'=>$content];
+        $this->postJson($url,$payload)->assertUnauthorized();
+        $committee=$this->personnel('committee');$this->acknowledge($committee);
+        $this->privacyBrowser($committee);
+        $this->postJson($url,$payload)->assertForbidden();
+        $this->assertAuthenticatedAs($committee, 'web');
+        $this->assertDatabaseCount('privacy_policies', 1);
+        $this->privacyBrowser($this->admin);
+        $unsafe=$prefix.json_encode([['tag'=>'a','href'=>'javascript:alert(1)','children'=>[$text]]]);
+        $this->postJson($url,array_replace($payload,['content'=>$unsafe]))->assertUnprocessable()->assertJsonValidationErrors('content');
+        $this->assertDatabaseCount('privacy_policies', 1);
+        $this->postJson($url,$payload)->assertRedirect(route('personnel.privacy.show'));
+        $privacy=app(PersonnelPrivacy::class);$current=$privacy->current();
+        self::assertSame(2,(int)$current->version);
+        self::assertSame('Personnel Privacy Policy',$current->title);
+        self::assertFalse($privacy->acknowledged($this->admin->id,$current));
+        $this->assertDatabaseHas('privacy_acknowledgments',['privacy_policy_id'=>$this->policyId,'user_id'=>$this->admin->id]);
+        $this->get('/personnel/privacy')->assertOk()->assertSee('<strong>'.$text.'</strong>',false)->assertSee('href="https://example.invalid/privacy"',false)->assertDontSee('<script>literal</script>',false)->assertSee('&lt;script&gt;literal&lt;/script&gt;',false);
+        $this->getJson(self::URL)->assertForbidden();
+        $this->postJson(route('personnel.privacy.store'), ['acknowledge'=>true, 'policy_id'=>(int)$current->id, 'policy_hash'=>$current->content_hash])->assertRedirect(config('fortify.home', '/dashboard'));
+        self::assertTrue($privacy->acknowledged($this->admin->id,$current));
+        $this->getJson(self::URL)->assertOk();
+        $this->assertDatabaseHas('privacy_acknowledgments',['privacy_policy_id'=>$current->id,'user_id'=>$this->admin->id]);
+    }
+
     public function test_admin_without_privacy_acknowledgment_is_blocked(): void
     {
         // A newly published policy requires a new acknowledgment; preserve the old one.

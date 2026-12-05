@@ -1,4 +1,5 @@
 import { Fragment } from 'react';
+import { readRich, renderRich } from './policy-rich-text';
 
 // Deliberately limited, text-only formatting. React escapes all content.
 // Supports headings (# through ###), numbered/bulleted paragraphs and **bold**.
@@ -10,6 +11,8 @@ function inline(text: string) {
             : <Fragment key={i}>{part}</Fragment>);
 }
 export default function PolicyDocument({ content }: { content: string }) {
+    const rich=readRich(content);
+    if(rich)return <div className="space-y-2 break-words text-sm leading-relaxed">{renderRich(rich)}</div>;
     return <div className="space-y-2 break-words text-sm leading-relaxed">
         {content.split(/\r?\n/).map((line, i) => {
             const heading = line.match(/^#{1,3}\s+(.+)$/);

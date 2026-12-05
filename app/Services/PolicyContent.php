@@ -1,0 +1,76 @@
+<?php
+
+namespace App\Services;
+
+use InvalidArgumentException;
+
+/** Versioned, bounded rich-text tree; never stores executable HTML. */
+final class PolicyContent
+{
+    public const PREFIX = "MRITCONG-RICH-V1\n";
+    private const TAGS = ['p','h2','h3','strong','em','u','ul','ol','li','a','br','div'];
+
+    public static function normalize(string $content): string
+    {
+        if (!str_starts_with($content,self::PREFIX)) return $content;
+        [$nodes,$text] = self::decode($content);
+        if (mb_strlen(trim($text)) < 100) throw new InvalidArgumentException('Enter at least 100 characters of policy text.');
+        if (preg_match('/\[(?:CONFIRM|INSERT|TODO|TBD)[^\]]*\]/i',$text)) throw new InvalidArgumentException('Remove unresolved placeholders.');
+        return self::PREFIX.json_encode($nodes, JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
+    }
+
+    private static function decode(string $content): array
+    {
+        if (strlen($content)>80000) throw new InvalidArgumentException('Policy is too large.');
+        $nodes=json_decode(substr($content,strlen(self::PREFIX)),true,24,JSON_THROW_ON_ERROR);
+        $count=0; $text='';
+        $nodes=self::validateNodes($nodes,0,$count,$text);
+        return [$nodes,$text];
+    }
+
+    private static function validateNodes(mixed $nodes,int $depth,int &$count,string &$text): array
+    {
+        if (!is_array($nodes)||!array_is_list($nodes)||$depth>12) throw new InvalidArgumentException('Invalid policy formatting.');
+        $result=[];
+        foreach($nodes as $node){
+            if(++$count>2000) throw new InvalidArgumentException('Too many formatting elements.');
+            if(is_string($node)){
+                if(str_contains($node,"\0")) throw new InvalidArgumentException('Invalid policy text.');
+                $text.=$node; $result[]=$node; continue;
+            }
+            if(!is_array($node)||!is_string($node['tag']??null)||!in_array($node['tag'],self::TAGS,true)) throw new InvalidArgumentException('Unsupported policy formatting.');
+            $tag=$node['tag'];
+            if(array_diff(array_keys($node),$tag==='a'?['tag','children','href']:['tag','children'])) throw new InvalidArgumentException('Unsupported formatting attributes.');
+            $out=['tag'=>$tag,'children'=>self::validateNodes($node['children']??null,$depth+1,$count,$text)];
+            if($tag==='br'&&$out['children']) throw new InvalidArgumentException('Invalid line break.');
+            if($tag==='a'){
+                $href=$node['href']??null;
+                if(!is_string($href)||strlen($href)>2048||!preg_match('~\Ahttps?://[^\s\\\\]+\z~iD',$href)||!filter_var($href,FILTER_VALIDATE_URL)||!parse_url($href,PHP_URL_HOST)||parse_url($href,PHP_URL_USER)!==null||parse_url($href,PHP_URL_PASS)!==null) throw new InvalidArgumentException('Only valid HTTP or HTTPS links are allowed.');
+                $out['href']=$href;
+            }
+            $result[]=$out;
+        }
+        return $result;
+    }
+
+    public static function html(string $content): string
+    {
+        // Legacy content is always escaped, exactly as before.
+        if(!str_starts_with($content,self::PREFIX)) return htmlspecialchars($content, ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
+        try { [$nodes]=self::decode($content); return self::render($nodes); }
+        catch (\Throwable) { return htmlspecialchars($content,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8'); }
+    }
+
+    private static function render(array $nodes): string
+    {
+        $out='';
+        foreach($nodes as $node){
+            if(is_string($node)){ $out.=htmlspecialchars($node,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8'); continue; }
+            $tag=$node['tag'];
+            if($tag==='br'){ $out.='<br>'; continue; }
+            $attr=$tag==='a'?' href="'.htmlspecialchars($node['href'],ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8').'" rel="noopener noreferrer"':'';
+            $out.='<'.$tag.$attr.'>'.self::render($node['children']).'</'.$tag.'>';
+        }
+        return $out;
+    }
+}

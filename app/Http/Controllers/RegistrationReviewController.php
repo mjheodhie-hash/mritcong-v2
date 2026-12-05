@@ -149,8 +149,8 @@ class RegistrationReviewController extends Controller
         if(!$s || !$s->bulk_substitution_enabled || !$s->substitution_closes_at || blank($s->substitution_policy) || blank($s->no_refund_policy) || now()->gte(\Carbon\CarbonImmutable::parse($s->substitution_closes_at)) || now('Asia/Manila')->toDateString()>$e->end_date)return null;
         $policies=[];
         foreach(['participant','representative'] as $audience){
-            $p=DB::table('privacy_policies')->where('audience',$audience)->where('status','published')->where('congress_edition_id',$e->id)->first() ?? DB::table('privacy_policies')->where('audience',$audience)->where('status','published')->whereNull('congress_edition_id')->first();
-            if(!$p || blank($p->content) || !hash_equals($p->content_hash,hash('sha256',$p->content)))return null;
+            $p=app(\App\Services\RegistrationPrivacy::class)->resolve($e->id,$audience);
+            if(!$p)return null;
             $policies[$audience]=['id'=>$p->id,'hash'=>$p->content_hash,'content'=>$p->content];
         }
         $revision=hash('sha256',json_encode([$s->id,$s->substitution_policy,$s->no_refund_policy,$policies],JSON_THROW_ON_ERROR));

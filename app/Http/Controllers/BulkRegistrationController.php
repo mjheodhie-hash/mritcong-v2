@@ -27,7 +27,7 @@ final class BulkRegistrationController extends Controller
     }
     public function show(Request $r,IndividualRegistration $s){
         $c=$s->configuration(false,'bulk',$this->actor($r));$t=$r->session()->get($this->key($r,self::TICKET));$agreed=$c&&$s->validTicket($t,$c);
-        $policy=fn($p)=>['title'=>$p->title,'version'=>$p->version,'content'=>$p->content];
+        $policy=fn($p)=>['id'=>(int)$p->id,'title'=>$p->title,'version'=>$p->version,'content'=>$p->content];
         return Inertia::render('public/bulk-registration',['internal'=>(bool)$this->actor($r),'walkIn'=>(bool)($c['walkIn']??false),'configuration'=>$c?['title'=>$c['edition']->title,'revision'=>$c['revision'],'fee'=>$c['fee'],'participant'=>$policy($c['privacy']),'representative'=>$policy($c['representative']),'terms'=>$c['s']->registration_terms,'refund'=>$c['s']->no_refund_policy,'institutions'=>$agreed?$c['institutions']:[],'methods'=>$agreed?$c['methods']->map(fn($m)=>['id'=>$m->id,'provider_name'=>$m->provider_name,'account_name'=>$m->account_name,'account_number'=>$m->account_number,'instructions'=>$m->instructions,'qr'=>filled($m->payment_qr_path)?$this->path($r).'/payment-qr/'.$m->id:null]):[],'evidenceLimit'=>min((int)$c['s']->supporting_document_max_bytes,5*1024*1024),'min'=>(int)$c['s']->minimum_bulk_size,'max'=>min(500,(int)$c['s']->roster_max_rows,(int)($c['s']->maximum_bulk_size??500))]:null,'agreed'=>(bool)$agreed,'ticketKey'=>$agreed?$t['key']:null,'completed'=>$r->session()->get($this->key($r,self::DONE))['reference']??null,'csrf'=>csrf_token()]);
     }
     public function acknowledge(Request $r,IndividualRegistration $s){

@@ -33,7 +33,7 @@ function SidebarContents() {
             {admin && <>
                 <NavMain label="Congress" items={[{ title: 'Congress Management', href: '/admin/congress-editions', icon: CalendarDays }]} />
                 <NavMain label="System" items={[{title:"System Appearance & Email",href:"/admin/system-customization",icon:Settings}]} />
-                <NavMain label="Policies" items={[{title:"Registration Privacy",href:"/admin/registration-privacy",icon:FileText}]} />
+                <NavMain label="Policies" items={[{title:"Privacy Policies",href:"/admin/registration-privacy",icon:FileText}]} />
                 <NavMain label="User Management" items={[{ title: 'Personnel Management', href: '/admin/personnel', icon: UsersRound }, { title: 'Committee Invitations', href: '/admin/committee-invitations', icon: Mail }]} />
             </>}
             <NavMain label="Account" items={account} />

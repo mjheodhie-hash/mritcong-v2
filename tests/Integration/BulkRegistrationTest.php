@@ -103,6 +103,14 @@ final class BulkRegistrationTest extends IntegrationTestCase
         }finally{@unlink($path);}
     }
 
+    private function unifiedPolicyFixture(): int
+    {
+        $now=now();
+        DB::table('privacy_policies')->whereNull('congress_edition_id')->whereIn('audience',['participant','representative'])->where('status','published')->update(['status'=>'retired','retired_at'=>$now,'updated_at'=>$now]);
+        $content=\App\Services\PolicyContent::PREFIX.json_encode([['tag'=>'p','children'=>[str_repeat('TEST ONLY unified registration privacy policy. ',4)]]]);
+        return DB::table('privacy_policies')->insertGetId(['audience'=>'participant','version'=>2,'title'=>\App\Services\RegistrationPrivacy::TITLE,'content'=>$content,'content_hash'=>hash('sha256',$content),'status'=>'published','created_by'=>$this->admin,'published_by'=>$this->admin,'published_at'=>$now,'created_at'=>$now,'updated_at'=>$now]);
+    }
+
     public static function rosterFormats(): array
     {
         return ['CSV'=>[false], 'XLSX'=>[true]];
@@ -117,7 +125,9 @@ final class BulkRegistrationTest extends IntegrationTestCase
         self::assertNull($service->configuration(false,'bulk'));
         $content='TEST ONLY representative privacy notice';
         DB::table('privacy_policies')->insert(['audience'=>'representative','version'=>1,'title'=>'TEST ONLY representative','content'=>$content,'content_hash'=>hash('sha256',$content),'status'=>'published','created_by'=>$this->admin,'published_by'=>$this->admin,'published_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);
+        $unifiedId=$excel?$this->unifiedPolicyFixture():null;
         $c=$service->configuration(false,'bulk');self::assertNotNull($c);
+        if($unifiedId){self::assertSame($unifiedId,(int)$c['privacy']->id);self::assertSame($unifiedId,(int)$c['representative']->id);}
         foreach([4=>0,30=>0,31=>1,62=>2] as $total=>$free)self::assertSame($free,\App\Services\BulkRoster::quote($c,$total)['free']);
         self::assertCount(4,\App\Services\BulkRoster::parseBytes("full_name\nTEST ONLY One\nTEST ONLY Two\nTEST ONLY Three\nTEST ONLY Four\n",$c));
         try {\App\Services\BulkRoster::parseBytes("full_name\n=BAD()\nTEST ONLY Name\n",$c);self::fail('Formula-like row accepted.');}catch(ValidationException $ex){self::assertArrayHasKey('roster',$ex->errors());}
@@ -155,6 +165,7 @@ final class BulkRegistrationTest extends IntegrationTestCase
         $r=DB::table('registrations')->where('kind','bulk')->sole();self::assertSame(4,(int)$r->participant_count);self::assertSame(1,(int)$r->declared_faculty_count);
         $this->assertDatabaseCount('participants',4);$this->assertDatabaseCount('qr_credentials',0);$this->assertDatabaseHas('participants',['registration_id'=>$r->id,'full_name'=>'TEST ONLY Gamma','role'=>'unknown','email'=>null,'contact_number'=>null]);
         $this->assertDatabaseHas('privacy_acknowledgments',['context'=>'bulk_registration','subject_reference'=>$r->public_id]);
+        if($unifiedId)$this->assertDatabaseHas('privacy_acknowledgments',['context'=>'bulk_registration','subject_reference'=>$r->public_id,'privacy_policy_id'=>$unifiedId]);
         $claim=DB::table('payment_claims')->where('registration_id',$r->id)->sole();
         $this->adminBrowser();$this->getJson('/manage/registrations/'.$r->id.'/roster')->assertOk()->assertJsonCount(4);
         $original=DB::table('registration_files')->where('registration_id',$r->id)->where('kind','roster')->sole();
@@ -328,6 +339,7 @@ final class BulkRegistrationTest extends IntegrationTestCase
         if($hasCoach)DB::table('congress_editions')->where('id',$this->edition)->update(['capacity'=>2]);
         $r=$this->submit();$p=DB::table('participants')->where('registration_id',$r->id)->sole();$claim=DB::table('payment_claims')->where('registration_id',$r->id)->sole();
         $content='TEST ONLY representative privacy notice';DB::table('privacy_policies')->insert(['audience'=>'representative','version'=>1,'title'=>'TEST ONLY representative','content'=>$content,'content_hash'=>hash('sha256',$content),'status'=>'published','created_by'=>$this->admin,'published_by'=>$this->admin,'published_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);
+        $unifiedId=($paid||$documents)?$this->unifiedPolicyFixture():null;
         $this->adminBrowser();$this->postJson('/manage/registrations/'.$r->id.'/review',['claim_id'=>$claim->id,'decision'=>'approved','reason'=>'TEST ONLY verified','verified_reference'=>'TESTONLY001','verified_amount'=>'500.00','verified_paid_at'=>now()->setTimezone('Asia/Manila')->subMinute()->format('Y-m-d\TH:i'),'confirmed'=>true])->assertRedirect();
         $coach=null;
         if($hasCoach){
@@ -369,6 +381,7 @@ final class BulkRegistrationTest extends IntegrationTestCase
         }else{$this->postJson($base,$entry)->assertRedirect($base);}
         $x=DB::table('competition_registrations')->sole();self::assertStringStartsWith('ATT-COM-',$x->reference_code);self::assertSame($paid?12550:0,(int)$x->amount_due_centavos);$this->assertDatabaseHas('competition_members',['competition_registration_id'=>$x->id,'participant_id'=>$p->id,'registration_id'=>$r->id,'occupant_version'=>$p->occupant_version]);if($hasCoach)$this->assertDatabaseHas('competition_members',['competition_registration_id'=>$x->id,'participant_id'=>$coach->id,'member_role'=>'coach','occupant_version'=>$coach->occupant_version]);$this->assertDatabaseCount('competition_members',$hasCoach?2:1);$this->assertDatabaseCount('participants',$hasCoach?2:1);$this->assertDatabaseCount('registrations',$hasCoach?2:1);$this->assertDatabaseCount('qr_credentials',$hasCoach?2:1);$this->assertDatabaseCount('competition_policy_acknowledgments',2);
         if($internal){self::assertSame('internal',$x->source);self::assertSame($committee,(int)$x->encoded_by);$this->assertDatabaseHas('competition_policy_acknowledgments',['competition_registration_id'=>$x->id,'method'=>'documented','recorded_by'=>$committee]);$this->assertDatabaseHas('privacy_acknowledgments',['subject_reference'=>$x->public_id,'method'=>'documented','recorded_by'=>$committee]);}
+        if($unifiedId)$this->assertDatabaseHas('privacy_acknowledgments',['subject_reference'=>$x->public_id,'privacy_policy_id'=>$unifiedId]);
         if($documents){$this->assertDatabaseCount('competition_submissions',4);$this->assertDatabaseHas('competition_submissions',['competition_registration_id'=>$x->id,'kind'=>'drive_video','review_status'=>'pending']);}
 
         $this->postJson($base.'/acknowledge',$agreement)->assertRedirect();$session=$this->app['session']->driver();$ticket=$session->get($sessionKey);$this->withCookie($session->getName(),$session->getId());$this->postJson($base,array_replace($entry,['ticket_key'=>$ticket['key']]))->assertUnprocessable();$this->assertDatabaseCount('competition_registrations',1);
