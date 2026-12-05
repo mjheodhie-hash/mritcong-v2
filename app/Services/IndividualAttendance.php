@@ -14,11 +14,9 @@ final class IndividualAttendance
         return ($lock?$q->lockForUpdate():$q)->first();
     }
     public function open(object $edition): bool {
-        $s=DB::table('edition_settings')->where('congress_edition_id',$edition->id)->where('status','published')->first();
-        $now=CarbonImmutable::now('Asia/Manila');
-        return $s && $s->attendance_enabled && $s->attendance_opens_at && $s->attendance_closes_at
-            && $now->gte(CarbonImmutable::parse($s->attendance_opens_at)) && $now->lt(CarbonImmutable::parse($s->attendance_closes_at))
-            && $now->toDateString()>=$edition->start_date && $now->toDateString()<=$edition->end_date;
+        return $edition->status === 'published' && (bool) $edition->is_current
+            && $edition->congress_date !== null
+            && CarbonImmutable::now('Asia/Manila')->toDateString() === $edition->congress_date;
     }
     /** Called inside the payment approval transaction, after approval is persisted. */
     public function issue(object $registration,int $actor): void {

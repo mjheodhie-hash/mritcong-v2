@@ -14,7 +14,7 @@ class CongressEditionController extends Controller
 {
     private const MAX_EDITION = 32767;
 
-    private const FIELDS = ['edition_number', 'year', 'title', 'slug', 'theme', 'tagline', 'description', 'host_institution', 'venue', 'venue_address', 'start_date', 'end_date', 'capacity'];
+    private const FIELDS = ['edition_number', 'year', 'title', 'slug', 'theme', 'tagline', 'description', 'host_institution', 'venue', 'venue_address', 'congress_date', 'legacy_date_range', 'capacity'];
 
     private function snapshot(object $row): array
     {
@@ -47,7 +47,7 @@ class CongressEditionController extends Controller
     public function index()
     {
         return Inertia::render('admin/congress-editions', [
-            'editions' => DB::table('congress_editions')->orderByDesc('edition_number')->get()->map(fn ($row) => [...$this->snapshot($row), 'is_qa' => str_starts_with($row->slug, 'qa-'), 'revision' => $this->revision($row)]),
+            'editions' => DB::table('congress_editions')->orderByDesc('edition_number')->get()->map(fn ($row) => [...$this->snapshot($row), 'legacy_date_range' => $row->legacy_date_range ? json_decode($row->legacy_date_range, true, 512, JSON_THROW_ON_ERROR) : null, 'is_qa' => str_starts_with($row->slug, 'qa-'), 'revision' => $this->revision($row)]),
             'nextEditionNumber' => $this->qaCreationNumber() ?? $this->nextEditionNumber(),
             'qaCreationNumber' => $this->qaCreationNumber(),
             'currentYear' => (int) now('Asia/Manila')->format('Y'),
@@ -58,19 +58,17 @@ class CongressEditionController extends Controller
     {
         $data = $request->validate([
             'edition_number' => ['required', 'integer', 'min:1', 'max:'.self::MAX_EDITION, Rule::unique('congress_editions')->ignore($row?->id)],
-            'year' => ['required', 'integer', 'between:1900,9999'],
+            'congress_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:1900-01-01'],
+            'start_date' => ['prohibited'],
+            'end_date' => ['prohibited'],
             'theme' => ['nullable', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:10000'],
             'host_institution' => ['required', 'string', 'max:255'],
             'venue' => ['nullable', 'string', 'max:255'],
             'venue_address' => ['nullable', 'string', 'max:2000'],
-            'start_date' => ['nullable', 'required_with:end_date', 'date_format:Y-m-d'],
-            'end_date' => ['nullable', 'required_with:start_date', 'date_format:Y-m-d', 'after_or_equal:start_date'],
             'capacity' => ['nullable', 'integer', 'min:1', 'max:1000000'],
         ]);
-        if (!empty($data['start_date']) && (int) substr($data['start_date'], 0, 4) !== (int) $data['year']) {
-            throw ValidationException::withMessages(['start_date' => 'The start date must fall in the edition year.']);
-        }
+        $data['year'] = (int) substr($data['congress_date'], 0, 4);
         $number = (int) $data['edition_number'];
         $qaNumber = $row ? null : $this->qaCreationNumber();
         if ($qaNumber !== null && $number !== $qaNumber) {
@@ -133,13 +131,12 @@ class CongressEditionController extends Controller
             abort_unless($row->status === 'draft', 403, 'Only draft editions may be edited in this checkpoint.');
             $data = $this->validated($request, $row);
             // Keep recorded schedules consistent with any proposed change to edition dates.
-            if (($data['start_date'] ?? null) !== $row->start_date || ($data['end_date'] ?? null) !== $row->end_date) {
+            if ($data['congress_date'] !== $row->congress_date) {
                 $items = \App\Models\EditionScheduleItem::query()->whereHas('editionSetting', fn ($q) => $q->where('congress_edition_id', $edition)->whereIn('status', ['draft', 'published']))->get();
                 foreach ($items as $item) {
-                    $start = $item->starts_at->setTimezone('Asia/Manila')->toDateString();
                     $end = ($item->ends_at ?? $item->starts_at)->setTimezone('Asia/Manila')->toDateString();
-                    if (empty($data['start_date']) || empty($data['end_date']) || $start < $data['start_date'] || $end > $data['end_date']) {
-                        throw ValidationException::withMessages(['start_date' => 'Adjust the draft schedule before changing dates. Published schedule items cannot be moved by editing the edition.']);
+                    if ($end > $data['congress_date']) {
+                        throw ValidationException::withMessages(['congress_date' => 'Adjust the program first. Activities cannot end after the congress date.']);
                     }
                 }
             }
@@ -156,12 +153,15 @@ class CongressEditionController extends Controller
             $this->lockAdmin($request);
             $row = $this->lockedEdition($edition, $request);
             abort_unless($row->status === 'draft', 403);
-            foreach (['theme', 'host_institution', 'venue', 'start_date', 'end_date', 'capacity'] as $field) {
+            foreach (['theme', 'host_institution', 'venue', 'congress_date', 'capacity'] as $field) {
                 if (blank($row->$field)) {
-                    throw ValidationException::withMessages(['confirmed' => 'Complete the theme, host, venue, dates and capacity before publication.']);
+                    throw ValidationException::withMessages(['confirmed' => 'Complete the theme, host, venue, congress date and capacity before publication.']);
                 }
             }
-            if ($row->end_date < now('Asia/Manila')->toDateString()) {
+            if ((int) substr($row->congress_date, 0, 4) !== (int) $row->year) {
+                throw ValidationException::withMessages(['confirmed' => 'Select one official congress date before publication.']);
+            }
+            if ($row->congress_date < now('Asia/Manila')->toDateString()) {
                 throw ValidationException::withMessages(['confirmed' => 'A past edition cannot be made current.']);
             }
             if (DB::table('congress_editions')->where('is_current', true)->exists()) {
@@ -180,8 +180,8 @@ class CongressEditionController extends Controller
             $this->lockAdmin($request);
             $row = $this->lockedEdition($edition, $request);
             abort_unless($row->status === 'published', 403);
-            if (!$row->end_date || $row->end_date >= now('Asia/Manila')->toDateString()) {
-                throw ValidationException::withMessages(['confirmed' => 'Archive only after the congress end date has passed.']);
+            if (!$row->congress_date || $row->congress_date >= now('Asia/Manila')->toDateString()) {
+                throw ValidationException::withMessages(['confirmed' => 'Archive only after the congress date has passed.']);
             }
             DB::table('congress_editions')->where('id', $edition)->update(['status' => 'archived', 'is_current' => false, 'archived_at' => now(), 'updated_at' => now()]);
             $this->audit($request, $edition, 'edition.archived', $row);

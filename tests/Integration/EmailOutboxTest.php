@@ -54,7 +54,7 @@ final class EmailOutboxTest extends IntegrationTestCase
             'edition_number' => 101, 'year' => 2035, 'title' => 'TEST ONLY congress',
             'slug' => 'integration-email-test', 'theme' => 'TEST ONLY',
             'host_institution' => 'TEST ONLY', 'venue' => 'TEST ONLY',
-            'start_date' => '2035-01-20', 'end_date' => '2035-01-21', 'capacity' => 100,
+            'congress_date'=>'2035-01-20', 'capacity' => 100,
             'status' => 'published', 'is_current' => true, 'published_at' => now(),
             'created_at' => now(), 'updated_at' => now(),
         ]);

@@ -16,10 +16,10 @@ class PublicHomeController extends Controller
         $edition = DB::table('congress_editions')
             ->where('status', 'published')->where('is_current', true)->first();
         $edition ??= DB::table('congress_editions')->where('status', 'archived')->where('slug', 'not like', 'qa-%')
-            ->orderByRaw('end_date DESC NULLS LAST')->orderByDesc('edition_number')->first();
+            ->orderByRaw("COALESCE(congress_date, (legacy_date_range->>'end_date')::date, (legacy_date_range->>'start_date')::date) DESC NULLS LAST")->orderByDesc('edition_number')->first();
         $setting = $edition ? EditionSetting::forEdition($edition->id)->published()->orderByDesc('version')->first() : null;
         $current = $edition && $edition->status === 'published' && $edition->is_current;
-        $eligible = $current && $edition->end_date && $edition->end_date >= $now->toDateString();
+        $eligible = $current && $edition->congress_date && $edition->congress_date >= $now->toDateString();
         $registration = [];
         foreach (['individual', 'bulk', 'competition'] as $kind) {
             $opens = $setting?->{$kind.'_opens_at'};
@@ -60,7 +60,7 @@ class PublicHomeController extends Controller
                 'number'=>(int)$edition->edition_number, 'year'=>(int)$edition->year, 'title'=>$edition->title,
                 'theme'=>$edition->theme,'is_qa'=>str_starts_with($edition->slug, 'qa-'),'description'=>$edition->description,
                 'host'=>$edition->host_institution,'venue'=>$edition->venue,'venue_address'=>$edition->venue_address,
-                'start_date'=>$edition->start_date,'end_date'=>$edition->end_date,'status'=>$edition->status,
+                'congress_date' => $edition->congress_date, 'legacy_date_range' => $edition->legacy_date_range ? json_decode($edition->legacy_date_range, true, 512, JSON_THROW_ON_ERROR) : null,'status'=>$edition->status,
             ] : null,
             'registration' => $registration, 'schedule' => $schedule, 'competitions' => $competitions,
             'publicPolicies' => $policies,

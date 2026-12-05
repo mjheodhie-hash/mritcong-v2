@@ -16,7 +16,7 @@ final class WorkspaceContext
 
         $admin = Gate::forUser($user)->allows('mritcong.admin');
         $edition = DB::table('congress_editions')->where('status', 'published')
-            ->where('is_current', true)->first(['id', 'title', 'start_date', 'end_date', 'venue']);
+            ->where('is_current', true)->first(['id', 'title', 'congress_date', 'legacy_date_range', 'venue']);
         $role = $admin ? 'system_administrator' : null;
         if (! $admin && $edition) {
             $role = DB::table('edition_memberships')->where('user_id', $user->id)
@@ -28,7 +28,7 @@ final class WorkspaceContext
         }
         return ['role' => $role, 'currentCongress' => $edition ? [
             'id' => (int) $edition->id, 'title' => $edition->title,
-            'start_date' => $edition->start_date, 'end_date' => $edition->end_date, 'venue' => $edition->venue,
+            'congress_date' => $edition->congress_date, 'legacy_date_range' => $edition->legacy_date_range ? json_decode($edition->legacy_date_range, true, 512, JSON_THROW_ON_ERROR) : null, 'venue' => $edition->venue,
         ] : null];
     }
 }

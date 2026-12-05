@@ -2,15 +2,15 @@ import { Head, Link, useForm } from '@inertiajs/react';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 
-type Fields = { edition_number: string; year: string; theme: string; description: string; host_institution: string; venue: string; venue_address: string; start_date: string; end_date: string; capacity: string };
-type Edition = { id: number; status: 'draft' | 'published' | 'archived'; is_current: boolean; revision: string; title: string; slug: string; is_qa: boolean } & { [K in keyof Fields]: string | number | null };
+type Fields = { edition_number: string; congress_date: string; theme: string; description: string; host_institution: string; venue: string; venue_address: string; capacity: string };
+type Edition = { id: number; status: 'draft' | 'published' | 'archived'; is_current: boolean; revision: string; title: string; slug: string; is_qa: boolean; year: number; congress_date: string | null; legacy_date_range: {start_date: string | null; end_date: string | null} | null } & { [K in Exclude<keyof Fields, 'congress_date'>]: string | number | null };
 const base = '/admin/congress-editions';
-const empty: Fields = { edition_number: '', year: '', theme: '', description: '', host_institution: '', venue: '', venue_address: '', start_date: '', end_date: '', capacity: '' };
+const empty: Fields = { edition_number: '', congress_date: '', theme: '', description: '', host_institution: '', venue: '', venue_address: '', capacity: '' };
 const fields: { key: keyof Fields; label: string; type?: string; required?: boolean; long?: boolean; placeholder?: string }[] = [
-    { key: 'edition_number', label: 'Edition number', type: 'number', required: true }, { key: 'year', label: 'Year', type: 'number', required: true },
+    { key: 'edition_number', label: 'Edition number', type: 'number', required: true }, { key: 'congress_date', label: 'Congress date', type: 'date', required: true },
     { key: 'theme', label: 'Theme', long: true }, { key: 'host_institution', label: 'Host institution', required: true, placeholder: 'e.g. Divine Word College of Calapan, Inc.' }, { key: 'venue', label: 'Venue' },
     { key: 'venue_address', label: 'Venue address', long: true }, { key: 'description', label: 'Description', long: true },
-    { key: 'start_date', label: 'Start date', type: 'date' }, { key: 'end_date', label: 'End date', type: 'date' }, { key: 'capacity', label: 'Capacity', type: 'number' },
+    { key: 'capacity', label: 'Capacity', type: 'number' },
 ];
 const input = 'w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900';
 const primary = 'rounded-md bg-[#1C8C02] px-4 py-2 text-sm font-medium text-white disabled:opacity-50';
@@ -23,8 +23,8 @@ function editionTitle(value: string) {
     return `${n}${suffix} MIMAROPA Regional IT Congress`;
 }
 
-function Editor({ edition, qaCreationNumber, nextEditionNumber, currentYear, close }: { edition?: Edition; qaCreationNumber: number | null; nextEditionNumber: number; currentYear: number; close: () => void }) {
-    const initial = { ...empty, edition_number: String(nextEditionNumber), year: String(currentYear) };
+function Editor({ edition, qaCreationNumber, nextEditionNumber, close }: { edition?: Edition; qaCreationNumber: number | null; nextEditionNumber: number; close: () => void }) {
+    const initial = { ...empty, edition_number: String(nextEditionNumber) };
     if (edition) for (const key of Object.keys(empty) as (keyof Fields)[]) initial[key] = String(edition[key] ?? '');
     const form = useForm({ ...initial, revision: edition?.revision ?? '' });
     function save(e: FormEvent) {
@@ -38,6 +38,8 @@ function Editor({ edition, qaCreationNumber, nextEditionNumber, currentYear, clo
         <p className="mb-4 text-sm text-slate-600">Use confirmed organizer information only. Unconfirmed optional fields may be left blank in drafts.</p>
         {(!edition && qaCreationNumber !== null) && <p className="mb-4 rounded-md bg-amber-50 p-3 text-sm text-amber-900">Hosted QA is configured for edition {qaCreationNumber}. Use authorized test records only.</p>}
         <p className="mb-4 rounded-md bg-slate-50 p-3 text-sm"><strong>Congress title</strong><br/>{editionTitle(form.data.edition_number)}<br/><span className="text-slate-600">Automatically generated</span></p>
+        <p className="mb-3 text-sm text-slate-600">Congress year: {form.data.congress_date.slice(0,4) || 'Select a date'}. Schedule pre-congress activities separately in the program.</p>
+        {edition && !edition.congress_date && edition.legacy_date_range && <p className="mb-3 text-sm text-amber-800">Recorded dates differ. Select the confirmed official congress date before saving.</p>}
         <div className="grid gap-4 md:grid-cols-2">{fields.map(({key,label,type,required,long,placeholder}) => <label key={key} className={`block text-sm font-medium ${long ? 'md:col-span-2' : ''}`}>
             <span className="mb-1 block">{label}{required ? ' *' : ''}</span>
             {long ? <textarea className={input} value={form.data[key]} onChange={e => form.setData(key,e.target.value)} rows={3}/> : <input className={input} type={type ?? 'text'} required={required} placeholder={placeholder} maxLength={key === 'host_institution' ? 255 : undefined} value={form.data[key]} onChange={e => form.setData(key,e.target.value)}/>}
@@ -58,7 +60,7 @@ function Transition({ edition, action, close }: { edition: Edition; action: 'pub
     </form>;
 }
 
-export default function CongressEditions({ editions, nextEditionNumber, currentYear, qaCreationNumber }: { editions: Edition[]; qaCreationNumber: number | null; nextEditionNumber: number; currentYear: number }) {
+export default function CongressEditions({ editions, nextEditionNumber, qaCreationNumber }: { editions: Edition[]; qaCreationNumber: number | null; nextEditionNumber: number }) {
     const [editor,setEditor] = useState<number | 'new' | null>(null);
     const [transition,setTransition] = useState<{id:number; action:'publish'|'archive'} | null>(null);
     const [query,setQuery] = useState('');
@@ -70,11 +72,11 @@ export default function CongressEditions({ editions, nextEditionNumber, currentY
         <main className="min-h-full space-y-5 bg-[#F5F7F2] p-4 text-[#032902] md:p-7">
             <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-widest text-[#1C8C02]">Administration</p><h1 className="text-2xl font-bold">Congress Editions</h1><p className="mt-1 text-sm text-slate-600">Manage congress information and preserve historical editions.</p></div><div className="flex flex-wrap gap-2"><button className={primary} onClick={() => {setEditor('new'); setTransition(null);}}>Create edition</button></div></div>
             <div className="grid gap-3 sm:grid-cols-3">{[['Official editions',editions.filter(e => !e.is_qa).length],['Current edition',editions.find(e => e.is_current)?.title ?? 'None'],['Archived official editions',editions.filter(e => !e.is_qa && e.status === 'archived').length]].map(([label,value]) => <div key={label} className="rounded-xl border border-slate-200 bg-white p-4"><p className="text-sm text-slate-600">{label}</p><p className="mt-1 text-2xl font-bold">{value}</p></div>)}</div>
-            {editor !== null && <Editor key={editor} edition={selected} qaCreationNumber={qaCreationNumber} nextEditionNumber={nextEditionNumber} currentYear={currentYear} close={() => setEditor(null)}/>}
+            {editor !== null && <Editor key={editor} edition={selected} qaCreationNumber={qaCreationNumber} nextEditionNumber={nextEditionNumber} close={() => setEditor(null)}/>}
             <div className="flex flex-wrap gap-3"><label className="flex-1 text-sm">Search editions<input className={input} value={query} onChange={e => setQuery(e.target.value)}/></label><label className="text-sm">Status<select className={input} value={status} onChange={e => setStatus(e.target.value)}><option value="all">All statuses</option><option value="draft">Draft</option><option value="published">Published</option><option value="archived">Archived</option></select></label></div>
             {filtered.length === 0 && <p className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-600">No matching congress editions.</p>}
             {filtered.map(e => <article key={e.id} className="rounded-xl border border-slate-200 bg-white p-5"><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs font-medium text-slate-600">Edition {e.edition_number} · {e.year}{e.is_qa ? ' · Authorized QA' : ''}</p><h2 className="text-lg font-semibold">{e.title}</h2><p className="mt-1 text-sm text-slate-600">{e.theme || 'Theme not configured'}</p></div><span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold capitalize">{e.status}{e.is_current ? ' · Current' : ''}</span></div>
-                <dl className="my-4 grid gap-3 text-sm sm:grid-cols-3"><div><dt className="text-slate-600">Dates</dt><dd>{e.start_date || 'Not configured'}{e.end_date && e.end_date !== e.start_date ? ` to ${e.end_date}` : ''}</dd></div><div><dt className="text-slate-600">Venue</dt><dd>{e.venue || 'Not configured'}</dd></div><div><dt className="text-slate-600">Capacity</dt><dd>{e.capacity ?? 'Not configured'}</dd></div></dl>
+                <dl className="my-4 grid gap-3 text-sm sm:grid-cols-3"><div><dt className="text-slate-600">{!e.congress_date && e.legacy_date_range ? 'Recorded dates (legacy)' : 'Congress date'}</dt><dd>{e.congress_date || (e.legacy_date_range ? `${e.legacy_date_range.start_date ?? 'Unknown'} to ${e.legacy_date_range.end_date ?? 'Unknown'} (official date unconfirmed)` : 'Not configured')}</dd></div><div><dt className="text-slate-600">Venue</dt><dd>{e.venue || 'Not configured'}</dd></div><div><dt className="text-slate-600">Capacity</dt><dd>{e.capacity ?? 'Not configured'}</dd></div></dl>
                 <details className="mb-3 text-sm"><summary className="cursor-pointer">View edition details</summary><div className="mt-2 space-y-1 text-slate-700"><p>Host: {e.host_institution || 'Not configured'}</p>{e.is_qa && <p className="break-all">Testing setup identifier: {e.slug}</p>}<p>Address: {e.venue_address || 'Not configured'}</p><p className="whitespace-pre-wrap">{e.description}</p></div></details>
                 <div className="flex flex-wrap gap-2"><Link href={`${base}/${e.id}/settings`} className={secondary}>{e.status === 'archived' ? 'View settings' : 'Edition settings'}</Link>{e.status === 'draft' && <><button className={secondary} onClick={() => {setEditor(e.id);setTransition(null);window.scrollTo({top:0,behavior:'smooth'});}}>Edit draft</button><button className={secondary} onClick={() => {setEditor(null);setTransition({id:e.id,action:'publish'});}}>Publish</button></>}{e.status === 'published' && <button className={secondary} onClick={() => {setEditor(null);setTransition({id:e.id,action:'archive'});}}>Archive</button>}{e.status === 'archived' && <p className="text-sm text-slate-600">Historical edition · read only</p>}</div>
                 {transition?.id === e.id && <Transition key={`${e.id}-${transition.action}`} edition={e} action={transition.action} close={() => setTransition(null)}/>}

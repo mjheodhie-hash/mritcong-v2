@@ -7,6 +7,8 @@ use RuntimeException;
 
 final class SchemaState
 {
+    public const SINGLE_DAY = '2026_12_06_060000_use_single_congress_date';
+
     public static function tables(Application $app): array
     {
         $db = $app->make('db')->connection('pgsql');
@@ -14,28 +16,39 @@ final class SchemaState
         return $db->table('pg_catalog.pg_tables')->where('schemaname', 'public')->orderBy('tablename')->pluck('tablename')->all();
     }
 
-    public static function expectedMigrations(): array
+    public static function expectedMigrations(bool $legacy = false): array
     {
         $files = glob(dirname(__DIR__, 2).'/database/migrations/*.php');
         $names = array_map(fn ($file) => basename($file, '.php'), $files ?: []);
         sort($names);
-        if (count($names) !== 13) {
-            throw new RuntimeException('Unexpected migration inventory for A7.3.');
+        if (count($names) !== 14 || end($names) !== self::SINGLE_DAY) {
+            throw new RuntimeException('Unexpected migration inventory for single-date A7.3.');
         }
-        return $names;
+        return $legacy ? array_values(array_diff($names,[self::SINGLE_DAY])) : $names;
     }
 
-    public static function check(Application $app): array
+    public static function check(Application $app, bool $legacy = false): array
     {
         $db = $app->make('db')->connection('pgsql');
         $tables = self::tables($app);
         $required = ['migrations', 'users', 'sessions', 'congress_editions', 'edition_settings', 'institutions', 'edition_institutions', 'edition_schedule_items', 'edition_payment_methods', 'edition_memberships', 'committee_invitations', 'privacy_policies', 'privacy_acknowledgments', 'audit_logs', 'email_messages', 'email_delivery_attempts', 'jobs'];
-        if (array_diff($required, $tables) || !$db->getSchemaBuilder()->hasColumn('users', 'session_generation')) {
+        $schema = $db->getSchemaBuilder();
+        if (count($tables) !== 55 || array_diff($required, $tables) || !$schema->hasColumn('users', 'session_generation')) {
             throw new RuntimeException('Required integration tables or session-generation column missing.');
         }
-        if ($db->table('migrations')->orderBy('migration')->pluck('migration')->all() !== self::expectedMigrations()) {
+        if ($db->table('migrations')->orderBy('migration')->pluck('migration')->all() !== self::expectedMigrations($legacy)) {
             throw new RuntimeException('Migration inventory differs from this checkpoint.');
         }
+        foreach (['congress_date','legacy_date_range'] as $column) {
+            if ($schema->hasColumn('congress_editions',$column) === $legacy) throw new RuntimeException('Unexpected congress date schema.');
+        }
+        foreach (['start_date','end_date'] as $column) {
+            if ($schema->hasColumn('congress_editions',$column) !== $legacy) throw new RuntimeException('Unexpected legacy date schema.');
+        }
+        foreach (['attendance_enabled','attendance_opens_at','attendance_closes_at'] as $column) {
+            if ($schema->hasColumn('edition_settings',$column) !== $legacy) throw new RuntimeException('Unexpected attendance timing schema.');
+        }
+        if ($schema->hasColumn('edition_settings','legacy_attendance_window') === $legacy) throw new RuntimeException('Unexpected attendance history schema.');
         $nonempty = [];
         foreach ($tables as $table) {
             if ($table !== 'migrations' && $db->table($table)->exists()) {
@@ -45,6 +58,6 @@ final class SchemaState
         if ($nonempty !== []) {
             throw new RuntimeException('Unexpected retained rows in local test tables: '.implode(', ', $nonempty));
         }
-        return ['migrations' => count(self::expectedMigrations()), 'public_tables' => count($tables), 'application_tables_with_rows' => 0, 'session_generation_column' => true];
+        return ['migrations' => count(self::expectedMigrations($legacy)), 'public_tables' => count($tables), 'application_tables_with_rows' => 0, 'session_generation_column' => true, 'congress_date_column'=>!$legacy, 'attendance_window_columns'=>$legacy];
     }
 }

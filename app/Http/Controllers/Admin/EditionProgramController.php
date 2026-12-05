@@ -52,7 +52,7 @@ class EditionProgramController extends Controller
         abort_if($request->filled('version') && !$selected, 404);
         $assigned = $this->assignments($selected)->keyBy('institution_id');
         return Inertia::render('admin/edition-program', [
-            'edition' => ['id' => $event->id, 'title' => $event->title, 'status' => $event->status, 'start_date' => $event->start_date, 'end_date' => $event->end_date],
+            'edition' => ['id' => $event->id, 'title' => $event->title, 'status' => $event->status, 'congress_date' => $event->congress_date],
             'selectedVersion' => $selected?->version, 'selectedStatus' => $selected?->status->value,
             'versions' => $rows->map(fn ($s) => ['version' => $s->version, 'status' => $s->status->value])->values(),
             'editable' => (bool) (in_array($event->status, ['draft','published'], true) && $draft && $selected && $draft->id === $selected->id && $rows->filter(fn ($s) => $s->status->value === 'draft')->count() === 1),
@@ -126,8 +126,8 @@ class EditionProgramController extends Controller
         if ($end && $end->lt($start)) throw ValidationException::withMessages(['ends_at'=>'End time cannot precede the start time.']);
         DB::transaction(function () use ($request,$edition,$id,$v,$start,$end) {
             [$event,$draft] = $this->locked($request,$edition);
-            if (!$event->start_date || !$event->end_date) throw ValidationException::withMessages(['starts_at'=>'Configure the edition dates first.']);
-            if ($start->toDateString() < $event->start_date || ($end ?? $start)->toDateString() > $event->end_date) throw ValidationException::withMessages(['starts_at'=>'Schedule must fall within the congress dates in Philippine time.']);
+            if (!$event->congress_date) throw ValidationException::withMessages(['starts_at'=>'Configure one official congress date first.']);
+            if (($end ?? $start)->toDateString() > $event->congress_date) throw ValidationException::withMessages(['starts_at'=>'Program activities must end on or before the congress date in Philippine time.']);
             $rows = $this->schedule($draft);
             $item = $id === null ? new EditionScheduleItem : $rows->firstWhere('id',$id);
             abort_unless($item,404);

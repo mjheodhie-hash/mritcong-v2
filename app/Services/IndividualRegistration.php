@@ -21,7 +21,7 @@ final class IndividualRegistration
         $q = DB::table('congress_editions')->where('status','published')->where('is_current',true);
         $edition = ($lock ? $q->lockForUpdate() : $q)->first();
         $now = CarbonImmutable::now('Asia/Manila');
-        if (!$edition || !$edition->end_date || $edition->end_date < $now->toDateString()) return null;
+        if (!$edition || !$edition->congress_date || $edition->congress_date < $now->toDateString()) return null;
         $s = EditionSetting::forEdition($edition->id)->published()->first();
         if ($actor && (!in_array($kind,['individual','bulk'],true) || !app(PersonnelAuthorization::class)->allows($actor,'registration.manage',$edition->id))) return null;
         if (!$s || ($actor ? !$s->internal_participant_enabled : (!$s->{'public_'.$kind.'_enabled'} || !$s->{$kind.'_opens_at'} || !$s->{$kind.'_closes_at'}
@@ -52,7 +52,7 @@ final class IndividualRegistration
         if ($methods->isEmpty() || $institutions->isEmpty()) return null;
         $revision = hash('sha256',json_encode([$edition->id,$s->id,$privacy->id,$privacy->content_hash,
             hash('sha256',$s->registration_terms),hash('sha256',$s->no_refund_policy),$fee,$early,$kind,$representative?->id,$representative?->content_hash],JSON_THROW_ON_ERROR));
-        $walkIn=(bool)($actor && $s->walk_in_enabled && $edition->start_date <= $now->toDateString());
+        $walkIn=(bool)($actor && $s->walk_in_enabled && $edition->congress_date === $now->toDateString());
         if ($actor) $revision=hash('sha256',$revision.':internal:'.$actor->id.':'.(int)$walkIn);
         return compact('edition','s','privacy','fee','early','methods','institutions','revision','kind','representative','walkIn');
     }

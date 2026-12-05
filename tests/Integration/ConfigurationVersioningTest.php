@@ -78,7 +78,7 @@ final class ConfigurationVersioningTest extends IntegrationTestCase
             'edition_number' => $number, 'year' => 2035, 'title' => 'TEST ONLY edition '.$number,
             'slug' => 'integration-test-'.$number, 'theme' => 'TEST ONLY theme',
             'host_institution' => 'TEST ONLY institution', 'venue' => 'TEST ONLY venue',
-            'start_date' => '2035-01-20', 'end_date' => '2035-01-21', 'capacity' => 100,
+            'congress_date' => '2035-01-20', 'capacity' => 100,
         ], $changes);
     }
 
@@ -294,14 +294,14 @@ final class ConfigurationVersioningTest extends IntegrationTestCase
         $id = $this->createDraft();
         $this->saveSettings($id);
         $url = self::URL.'/'.$id.'/program/schedule';
-        $data = $this->scheduleData($id);
-        $this->postJson($url, array_replace($data, ['ends_at' => '2035-01-20T08:00']))->assertUnprocessable()->assertJsonValidationErrors('ends_at');
-        $this->postJson($url, array_replace($data, ['starts_at' => '2035-01-19T09:00']))->assertUnprocessable()->assertJsonValidationErrors('starts_at');
+        $data = $this->scheduleData($id, ['starts_at'=>'2035-01-19T09:00','ends_at'=>'2035-01-19T10:00']);
+        $this->postJson($url, array_replace($data, ['ends_at' => '2035-01-19T08:00']))->assertUnprocessable()->assertJsonValidationErrors('ends_at');
+        $this->postJson($url, array_replace($data, ['starts_at' => '2035-01-21T09:00', 'ends_at' => '2035-01-21T10:00']))->assertUnprocessable()->assertJsonValidationErrors('starts_at');
         $this->postJson($url, $data)->assertRedirect(self::URL.'/'.$id.'/program');
         $item = DB::table('edition_schedule_items')->sole();
-        self::assertSame('2035-01-20 01:00', Carbon::parse($item->starts_at)->utc()->format('Y-m-d H:i'));
-        self::assertSame('2035-01-20T09:00', $this->program($id)['schedule'][0]['starts_at']);
-        $this->patchJson(self::URL.'/'.$id, [...$this->fields(101, ['start_date' => '2035-01-21']), 'revision' => $this->revision($id)])->assertUnprocessable()->assertJsonValidationErrors('start_date');
+        self::assertSame('2035-01-19 01:00', Carbon::parse($item->starts_at)->utc()->format('Y-m-d H:i'));
+        self::assertSame('2035-01-19T09:00', $this->program($id)['schedule'][0]['starts_at']);
+        $this->patchJson(self::URL.'/'.$id, [...$this->fields(101, ['congress_date' => '2035-01-18']), 'revision' => $this->revision($id)])->assertUnprocessable()->assertJsonValidationErrors('congress_date');
         $this->patchJson($url.'/'.$item->id, $this->scheduleData($id, ['title' => 'TEST ONLY revised', 'is_visible' => false]))->assertRedirect(self::URL.'/'.$id.'/program');
         $this->assertDatabaseHas('edition_schedule_items', ['id' => $item->id, 'title' => 'TEST ONLY revised', 'is_visible' => false]);
         $delete = ['revision' => $this->program($id)['revision'], 'confirmed' => true];
@@ -400,14 +400,27 @@ final class ConfigurationVersioningTest extends IntegrationTestCase
         $id=$this->createDraft();
         $this->saveSettings($id,['public_individual_enabled'=>true,'regular_fee'=>'500.00','registration_terms'=>'TEST ONLY terms','no_refund_policy'=>'TEST ONLY refund',
             'individual_opens_at'=>'2035-01-20T09:00','individual_closes_at'=>'2035-01-20T10:00',
-            'attendance_enabled'=>true,'attendance_opens_at'=>'2035-01-20T10:00','attendance_closes_at'=>'2035-01-20T11:00', 'public_competition_enabled'=>true]);
+            'public_competition_enabled'=>true]);
         $this->postJson(self::URL.'/'.$id.'/settings/publish',$this->confirm($this->settings($id)))->assertUnprocessable()->assertJsonValidationErrors('confirmed');
         $this->saveSettings($id,['public_competition_enabled'=>false,'public_bulk_enabled'=>true,'bulk_opens_at'=>'2035-01-20T09:00','bulk_closes_at'=>'2035-01-20T10:00']);
         $this->saveSettings($id,['bulk_substitution_enabled'=>true]);
         $this->postJson(self::URL.'/'.$id.'/settings/publish',$this->confirm($this->settings($id)))->assertUnprocessable()->assertJsonValidationErrors('confirmed');
         $this->saveSettings($id,['substitution_closes_at'=>'2035-01-20T09:30','substitution_policy'=>'TEST ONLY replacements','internal_participant_enabled'=>true,'walk_in_enabled'=>true]);
         $this->publishSettings($id);
-        $this->assertDatabaseHas('edition_settings',['congress_edition_id'=>$id,'status'=>'published','public_individual_enabled'=>true,'public_bulk_enabled'=>true,'attendance_enabled'=>true,'bulk_substitution_enabled'=>true,'internal_participant_enabled'=>true,'walk_in_enabled'=>true]);
+        $this->assertDatabaseHas('edition_settings',['congress_edition_id'=>$id,'status'=>'published','public_individual_enabled'=>true,'public_bulk_enabled'=>true,'bulk_substitution_enabled'=>true,'internal_participant_enabled'=>true,'walk_in_enabled'=>true]);
+    }
+
+    public function test_attendance_requires_no_configurable_window(): void
+    {
+        $this->actingAs($this->admin);
+        $id = $this->createDraft();
+        $page = $this->settings($id);
+        foreach (['attendance_enabled','attendance_opens_at','attendance_closes_at'] as $field) self::assertArrayNotHasKey($field,$page['values']);
+        $this->putJson(self::URL.'/'.$id.'/settings',array_replace($page['values'],['revision'=>$page['revision'],'attendance_opens_at'=>'2035-01-19T09:00','attendance_closes_at'=>'2035-01-21T00:00','attendance_enabled'=>true]))->assertUnprocessable()->assertJsonValidationErrors(['attendance_enabled','attendance_opens_at','attendance_closes_at']);
+        $this->saveSettings($id);
+        $this->publishSettings($id);
+        $this->patchJson(self::URL.'/'.$id,[...$this->fields(101,['congress_date'=>'2035-01-21']),'revision'=>$this->revision($id)])->assertRedirect(self::URL);
+        $this->assertDatabaseHas('congress_editions',['id'=>$id,'congress_date'=>'2035-01-21']);
     }
 
     public function test_branding_publication_is_versioned_contrast_checked_and_admin_only(): void

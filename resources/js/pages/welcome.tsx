@@ -3,7 +3,7 @@ import { ArrowRight, CalendarDays, ClipboardList, GraduationCap, Info, ScanLine,
 import PublicLayout from '@/layouts/public-layout';
 import PolicyDocument from '@/components/policy-document';
 
-type Edition = { number: number; year: number; title: string; theme: string | null; is_qa: boolean; description: string | null; host: string | null; venue: string | null; venue_address: string | null; start_date: string | null; end_date: string | null; status: 'published' | 'archived' };
+type Edition = { number: number; year: number; title: string; theme: string | null; is_qa: boolean; description: string | null; host: string | null; venue: string | null; venue_address: string | null; congress_date: string | null; legacy_date_range: {start_date: string | null; end_date: string | null} | null; status: 'published' | 'archived' };
 type RegistrationState = { state: 'archived' | 'closed' | 'not_configured' | 'scheduled' | 'configured_open'; opens_at: string | null; closes_at: string | null };
 type ScheduleItem = { id: number; title: string; description: string | null; speaker_name: string | null; speaker_designation: string | null; venue: string | null; starts_at: string; ends_at: string | null };
 type Competition = { title: string; format: string; mechanics: string | null; venue: string | null };
@@ -32,7 +32,7 @@ export default function Welcome({ edition, registration, schedule, competitions,
                         <span className="mrit-eyebrow mrit-hero-pill">{edition ? (edition.is_qa ? 'Authorized testing only' : edition.status === 'archived' ? 'Past Congress' : 'Current Congress') : 'MIMAROPA Regional IT Congress'}</span>
                         <h1 className={edition ? "mrit-edition-title" : undefined}>{edition ? edition.title : <>Learn. Compete. <em>Connect.</em></>}</h1>
                         <p className="mrit-lead">{edition?.theme || 'Your central platform for congress information, participant registration, competitions, attendance and evaluation.'}</p>
-                        {edition && <div className="mrit-edition-meta"><span><CalendarDays size={18} aria-hidden="true" />{edition.start_date ? dateLabel(edition.start_date) : 'Date not published'}{edition.end_date && edition.end_date !== edition.start_date ? ` – ${dateLabel(edition.end_date)}` : ''}</span>{edition.venue && <span>{edition.venue}</span>}{edition.host && <span>{edition.host}</span>}</div>}
+                        {edition && <div className="mrit-edition-meta"><span><CalendarDays size={18} aria-hidden="true" />{edition.congress_date ? 'Congress date: ' + dateLabel(edition.congress_date) : edition.legacy_date_range ? `Recorded dates: ${edition.legacy_date_range.start_date ? dateLabel(edition.legacy_date_range.start_date) : 'Unknown'} – ${edition.legacy_date_range.end_date ? dateLabel(edition.legacy_date_range.end_date) : 'Unknown'} (official date unconfirmed)` : 'Date not published'}</span>{edition.venue && <span>{edition.venue}</span>}{edition.host && <span>{edition.host}</span>}</div>}
                         <div className="mrit-actions">
                             <a href="#register" className="mrit-button mrit-button--primary">Registration information <ArrowRight size={18} aria-hidden="true" /></a>
                             <a href="#about" className="mrit-button mrit-button--outline">Explore the congress</a>
@@ -75,7 +75,7 @@ export default function Welcome({ edition, registration, schedule, competitions,
             </section>
             <section id="schedule" className="mrit-section">
                 <div className="mrit-container">
-                    <div className="mrit-section-heading"><span className="mrit-eyebrow">Schedule</span><h2>Congress program</h2><p>{edition?.status === 'archived' ? 'Past congress schedule · Philippine time (PHT)' : 'Congress schedule · Philippine time (PHT)'}</p></div>
+                    <div className="mrit-section-heading"><span className="mrit-eyebrow">Schedule</span><h2>Congress program</h2><p>{edition?.status === 'archived' ? 'Past congress schedule · Philippine time (PHT)' : 'Pre-congress and congress activities · Philippine time (PHT)'}</p></div>
                     {schedule.length ? <div className="mrit-schedule-list">{schedule.map(item => <article className="mrit-public-card mrit-schedule-item" key={item.id}><div className="mrit-schedule-time"><CalendarDays size={20} aria-hidden="true" /><time dateTime={item.starts_at}>{timeLabel(item.starts_at)}</time>{item.ends_at && <time dateTime={item.ends_at}>to {timeLabel(item.ends_at)}</time>}</div><div><h3>{item.title}</h3>{item.description && <p>{item.description}</p>}{item.speaker_name && <p>{item.speaker_name}{item.speaker_designation ? ` · ${item.speaker_designation}` : ''}</p>}{item.venue && <p>{item.venue}</p>}</div></article>)}</div> : <div className="mrit-notice"><span className="mrit-icon-tile"><CalendarDays size={22} aria-hidden="true" /></span><div><strong>Program information</strong><p>No schedule has been published for this congress.</p></div></div>}
                 </div>
             </section>

@@ -63,7 +63,7 @@ final class CongressLifecycleTest extends IntegrationTestCase
             'edition_number' => $number, 'year' => 2035, 'title' => 'TEST ONLY edition '.$number,
             'slug' => 'integration-test-'.$number, 'theme' => 'TEST ONLY theme',
             'host_institution' => 'TEST ONLY institution', 'venue' => 'TEST ONLY venue',
-            'start_date' => '2035-01-20', 'end_date' => '2035-01-21', 'capacity' => 100,
+            'congress_date' => '2035-01-20', 'capacity' => 100,
         ], $changes);
     }
 
@@ -124,12 +124,26 @@ final class CongressLifecycleTest extends IntegrationTestCase
     public function test_validation_and_duplicate_editions_do_not_create_records(): void
     {
         $this->actingAs($this->admin);
-        $this->postJson(self::URL, $this->fields(101, ['capacity' => 0, 'end_date' => '2035-01-19']))->assertUnprocessable()->assertJsonValidationErrors(['capacity', 'end_date']);
+        $this->postJson(self::URL, $this->fields(101, ['capacity' => 0, 'congress_date' => '2035-02-30']))->assertUnprocessable()->assertJsonValidationErrors(['capacity', 'congress_date']);
         $this->assertDatabaseCount('congress_editions', 0);
         $id = $this->createDraft();
         $this->postJson(self::URL, $this->fields())->assertUnprocessable()->assertJsonValidationErrors(['edition_number']);
         $this->assertDatabaseCount('congress_editions', 1);
         self::assertSame(1, $this->auditCount($id, 'edition.created'));
+    }
+
+    public function test_one_congress_date_derives_year_and_preserves_legacy_history(): void
+    {
+        $this->actingAs($this->admin);
+        $id = $this->createDraft(101, ['congress_date' => '2036-01-04']);
+        $this->assertDatabaseHas('congress_editions', ['id'=>$id, 'year'=>2036, 'congress_date'=>'2036-01-04']);
+        $this->postJson(self::URL, $this->fields(102, ['start_date'=>'2035-01-20', 'end_date'=>'2035-01-21']))->assertUnprocessable()->assertJsonValidationErrors(['start_date','end_date']);
+        DB::table('congress_editions')->where('id',$id)->update(['congress_date'=>null,'legacy_date_range'=>json_encode(['start_date'=>'2036-01-04','end_date'=>'2036-01-05'])]);
+        $this->postJson(self::URL.'/'.$id.'/publish', $this->confirmation($id))->assertUnprocessable()->assertJsonValidationErrors('confirmed');
+        $this->assertDatabaseHas('congress_editions', ['id'=>$id, 'status'=>'draft', 'congress_date'=>null]);
+        DB::table('congress_editions')->where('id',$id)->update(['status'=>'archived','archived_at'=>now(),'published_at'=>now()]);
+        $this->patchJson(self::URL.'/'.$id, [...$this->fields(101), 'revision'=>$this->revision($id)])->assertForbidden();
+        $this->assertDatabaseHas('congress_editions', ['id'=>$id, 'congress_date'=>null]);
     }
 
     public function test_stale_revision_is_rejected_without_modification(): void
@@ -150,7 +164,7 @@ final class CongressLifecycleTest extends IntegrationTestCase
         $this->postJson(self::URL.'/'.$id.'/publish', $this->confirmation($id, ['confirmed' => false]))->assertUnprocessable()->assertJsonValidationErrors('confirmed');
         $incomplete = $this->createDraft(102, ['theme' => null]);
         $this->postJson(self::URL.'/'.$incomplete.'/publish', $this->confirmation($incomplete))->assertUnprocessable();
-        $past = $this->createDraft(103, ['start_date' => '2035-01-01', 'end_date' => '2035-01-02']);
+        $past = $this->createDraft(103, ['congress_date' => '2035-01-01']);
         $this->postJson(self::URL.'/'.$past.'/publish', $this->confirmation($past))->assertUnprocessable();
         $this->assertDatabaseCount('edition_settings', 0);
         self::assertSame(0, DB::table('congress_editions')->where('is_current', true)->count());

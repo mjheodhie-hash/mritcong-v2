@@ -31,7 +31,7 @@ final class PublicHomeTest extends IntegrationTestCase
         return DB::table('congress_editions')->insertGetId(array_replace([
             'edition_number'=>$number, 'year'=>2035, 'title'=>'TEST ONLY edition '.$number,
             'slug'=>'test-only-'.$number, 'status'=>$status, 'is_current'=>$current,
-            'start_date'=>'2035-01-20','end_date'=>'2035-01-21', 'theme'=>'TEST ONLY theme',
+            'congress_date'=>'2035-01-20', 'theme'=>'TEST ONLY theme',
             'published_at'=>$status === 'draft' ? null : now(), 'archived_at'=>$status === 'archived' ? now() : null,
             'created_at'=>now(),'updated_at'=>now(),
         ], $overrides));
@@ -66,8 +66,8 @@ final class PublicHomeTest extends IntegrationTestCase
 
     public function test_latest_archive_is_read_only_and_current_published_edition_takes_priority(): void
     {
-        $this->edition(101,'archived',false,['start_date'=>'2034-01-01','end_date'=>'2034-01-01']);
-        $archive = $this->edition(102,'archived',false,['start_date'=>'2034-12-01','end_date'=>'2034-12-01']);
+        $this->edition(101,'archived',false,['congress_date'=>'2034-01-01','year'=>2034]);
+        $archive = $this->edition(102,'archived',false,['congress_date'=>'2034-12-01','year'=>2034]);
         $this->edition(103,'draft');
         $admin = $this->admin();
         $this->settings($archive,$admin,1,'published',['public_individual_enabled'=>true]);
@@ -89,7 +89,7 @@ final class PublicHomeTest extends IntegrationTestCase
         $draft = $this->settings($edition,$admin,2,'draft',['public_individual_enabled'=>true]);
         foreach ([[$published,true,'Visible'],[$published,false,'Hidden'],[$draft,true,'Draft']] as [$version,$visible,$title]) {
             DB::table('edition_schedule_items')->insert(['edition_setting_id'=>$version,'title'=>$title,'is_visible'=>$visible,
-                'starts_at'=>'2035-01-20 01:00:00+00','created_at'=>now(),'updated_at'=>now()]);
+                'starts_at'=>'2035-01-19 01:00:00+00','created_at'=>now(),'updated_at'=>now()]);
         }
         foreach ([['participant','published','Public policy'],['representative','draft','Draft policy'],['personnel','published','Private policy']] as [$audience,$status,$title]) {
             DB::table('privacy_policies')->insert(['congress_edition_id'=>$edition,'audience'=>$audience,'version'=>1,'title'=>$title,
@@ -108,7 +108,7 @@ final class PublicHomeTest extends IntegrationTestCase
         $p = $this->page();
         self::assertSame('closed',$p['registration']['individual']['state']);
         self::assertSame(['Visible'],array_column($p['schedule'],'title'));
-        self::assertSame('2035-01-20T09:00:00+08:00',$p['schedule'][0]['starts_at']);
+        self::assertSame('2035-01-19T09:00:00+08:00',$p['schedule'][0]['starts_at']);
         self::assertSame(['Public competition'],array_column($p['competitions'],'title'));
         self::assertSame(['Public policy'],array_column($p['publicPolicies'],'title'));
         self::assertArrayNotHasKey('created_by',$p['publicPolicies'][0]);

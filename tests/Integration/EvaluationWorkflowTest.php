@@ -41,7 +41,7 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         $this->admin=DB::table('users')->insertGetId(['name'=>'TEST ONLY admin','email'=>'individual-admin@example.invalid',
             'password'=>Hash::make('Integration-only!42'),'email_verified_at'=>$now,'account_type'=>'super_admin','is_active'=>true,'created_at'=>$now,'updated_at'=>$now]);
         $this->edition=DB::table('congress_editions')->insertGetId(['edition_number'=>501,'year'=>$now->year,'title'=>'TEST ONLY congress',
-            'slug'=>'test-only-individual','start_date'=>$now->addDay()->toDateString(),'end_date'=>$now->addDays(2)->toDateString(),
+            'slug'=>'test-only-individual','congress_date'=>\Carbon\CarbonImmutable::now('Asia/Manila')->addDay()->toDateString(),
             'capacity'=>1,'status'=>'published','is_current'=>true,'published_at'=>$now,'created_at'=>$now,'updated_at'=>$now]);
         $this->setting=DB::table('edition_settings')->insertGetId(['congress_edition_id'=>$this->edition,'version'=>1,'status'=>'published',
             'created_by'=>$this->admin,'published_by'=>$this->admin,'published_at'=>$now,'public_individual_enabled'=>true,
@@ -183,7 +183,7 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         $this->adminBrowser($committee);
         $this->postJson($url,$data)->assertOk()->assertJsonPath('result','blocked');
         $this->travel(1)->days();
-        DB::table('edition_settings')->where('id',$this->setting)->update(['attendance_enabled'=>true,'attendance_opens_at'=>now()->subHour(),'attendance_closes_at'=>now()->addHour()]);
+
         $this->adminBrowser($committee);
         $data['request_id']=(string)\Illuminate\Support\Str::uuid();
         $first=$this->postJson($url,$data)->assertOk()->assertJsonPath('result','success')->json();

@@ -18,14 +18,14 @@ class EditionSettingsController extends Controller
         'internal_participant_enabled', 'internal_competition_enabled', 'walk_in_enabled',
         'allow_other_institutions', 'early_bird_enabled', 'bulk_promo_enabled', 'early_bird_bulk_promo_stackable',
         'individual_substitution_enabled', 'bulk_substitution_enabled', 'payment_resubmission_enabled',
-        'attendance_enabled', 'evaluation_enabled', 'certificate_generation_enabled',
+        'evaluation_enabled', 'certificate_generation_enabled',
         'certificate_delivery_enabled', 'approval_email_enabled',
     ];
     private const UNAVAILABLE = [
         'individual_substitution_enabled',
         'payment_resubmission_enabled', 'allow_other_institutions',
     ];
-    private const PERIODS = ['individual', 'bulk', 'competition', 'early_bird', 'attendance', 'evaluation'];
+    private const PERIODS = ['individual', 'bulk', 'competition', 'early_bird', 'evaluation'];
     private const POLICIES = ['registration_terms', 'no_refund_policy', 'substitution_policy'];
     private const NUMBERS = ['minimum_bulk_size', 'maximum_bulk_size', 'promo_paid_slots', 'promo_free_slots', 'roster_max_rows'];
     private const LIMITS = ['roster_max_bytes', 'receipt_max_bytes', 'supporting_document_max_bytes', 'image_max_bytes'];
@@ -85,7 +85,7 @@ class EditionSettingsController extends Controller
         $published = $rows->first(fn ($row) => $row->status->value === 'published');
         $selected = $draft ?? $published ?? $rows->first();
         return Inertia::render('admin/edition-settings', [
-            'edition' => ['id' => $event->id, 'title' => $event->title, 'status' => $event->status, 'capacity' => $event->capacity],
+            'edition' => ['id' => $event->id, 'title' => $event->title, 'status' => $event->status, 'capacity' => $event->capacity, 'congress_date' => $event->congress_date, 'legacy_attendance_window' => $event->status === 'archived' ? $selected?->legacy_attendance_window : null],
             'revision' => $this->revision($event, $rows),
             'draftVersion' => $draft?->version, 'publishedVersion' => $published?->version,
             'selectedVersion' => $selected?->version,
@@ -119,6 +119,7 @@ class EditionSettingsController extends Controller
         foreach (self::NUMBERS as $key) $rules[$key] = [$key === 'maximum_bulk_size' ? 'nullable' : 'required', 'integer', 'min:'.(in_array($key, ['minimum_bulk_size', 'maximum_bulk_size', 'roster_max_rows']) ? '2' : '1'), 'max:10000'];
         foreach (self::LIMITS as $key) $rules[$key] = ['required', 'integer', 'between:1024,52428800'];
         foreach (self::POLICIES as $key) $rules[$key] = ['nullable', 'string', 'max:20000'];
+        foreach (['attendance_enabled','attendance_opens_at','attendance_closes_at'] as $key) $rules[$key] = ['prohibited'];
         foreach ($this->dates() as $key) $rules[$key] = ['nullable', 'date_format:Y-m-d\TH:i'];
         $v = $request->validate($rules);
         $out = ['currency' => 'PHP', 'promo_basis' => $v['promo_basis']];
@@ -169,7 +170,7 @@ class EditionSettingsController extends Controller
             $source = null;
             if (!$draft) {
                 $source = $rows->first(fn ($r) => $r->status->value === 'published') ?? $rows->first();
-                $draft = $source ? $source->replicate(['published_at', 'published_by', 'retired_at']) : new EditionSetting;
+                $draft = $source ? $source->replicate(['published_at', 'published_by', 'retired_at', 'legacy_attendance_window']) : new EditionSetting;
                 $draft->forceFill(['congress_edition_id' => $edition, 'version' => ((int) $rows->max('version')) + 1, 'status' => 'draft', 'created_by' => $request->user()->id, 'published_at' => null, 'published_by' => null, 'retired_at' => null]);
             }
             $draft->forceFill($values)->save();
@@ -190,7 +191,7 @@ class EditionSettingsController extends Controller
     {
         $request->validate(['revision' => ['required', 'string', 'size:64'], 'confirmed' => ['accepted']]);
         DB::transaction(function () use ($request, $edition) {
-            [, $rows] = $this->locked($request, $edition);
+            [$event, $rows] = $this->locked($request, $edition);
             $draft = $rows->first(fn ($r) => $r->status->value === 'draft');
             abort_unless($draft, 409, 'Save a draft first.');
             foreach (self::UNAVAILABLE as $key) {
@@ -215,9 +216,6 @@ class EditionSettingsController extends Controller
             }
             if ($draft->bulk_substitution_enabled && (!$draft->substitution_closes_at || blank($draft->substitution_policy) || blank($draft->no_refund_policy))) {
                 throw ValidationException::withMessages(['confirmed'=>'Bulk substitutions require a cutoff, substitution policy and refund policy.']);
-            }
-            if ($draft->attendance_enabled && (!$draft->attendance_opens_at || !$draft->attendance_closes_at || $draft->attendance_opens_at >= $draft->attendance_closes_at)) {
-                throw ValidationException::withMessages(['confirmed'=>'Attendance needs an opening and closing time.']);
             }
             if ($draft->evaluation_enabled && (!$draft->evaluation_opens_at || !$draft->evaluation_closes_at || $draft->evaluation_opens_at >= $draft->evaluation_closes_at || !DB::table('evaluation_versions')->where('congress_edition_id',$edition)->where('status','published')->exists())) {
                 throw ValidationException::withMessages(['confirmed'=>'Evaluation needs a published questionnaire and valid opening and closing times.']);

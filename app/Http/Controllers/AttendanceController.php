@@ -15,7 +15,7 @@ final class AttendanceController extends Controller
         abort_unless($e?$user->can('mritcong.attendance.view',$e->id):$user->can('mritcong.admin'),403);
         $rows=$e?DB::table('attendance_records as a')->join('participants as p','p.id','=','a.participant_id')->join('registrations as r','r.id','=','a.registration_id')
             ->where('a.congress_edition_id',$e->id)->whereNull('a.voided_at')->orderByDesc('a.checked_in_at')->paginate(25,['a.id','a.checked_in_at','a.source','p.full_name','r.reference_code','r.institution_name_snapshot']):null;
-        return Inertia::render('admin/attendance',['edition'=>$e?->title,'open'=>$e?$service->open($e):false,'canScan'=>$e?$user->can('mritcong.attendance.manage',$e->id):false,'rows'=>$rows,'csrf'=>csrf_token()]);
+        return Inertia::render('admin/attendance',['edition'=>$e?->title,'congressDate'=>$e?->congress_date,'open'=>$e?$service->open($e):false,'canScan'=>$e?$user->can('mritcong.attendance.manage',$e->id):false,'rows'=>$rows,'csrf'=>csrf_token()]);
     }
     public function manualSearch(Request $request,IndividualAttendance $service){
         $v=$request->validate(['query'=>'required|string|min:2|max:150']);

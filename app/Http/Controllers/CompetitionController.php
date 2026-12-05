@@ -81,7 +81,7 @@ final class CompetitionController extends Controller
         return app(\App\Services\RegistrationPrivacy::class)->resolve($edition,$audience);
     }
     private function config(?object $e,?int $version=null,bool $internal=false): ?array {
-        if(!$e||!$e->end_date||$e->end_date<CarbonImmutable::now('Asia/Manila')->toDateString())return null;
+        if(!$e||!$e->congress_date||$e->congress_date<CarbonImmutable::now('Asia/Manila')->toDateString())return null;
         $s=DB::table('edition_settings')->where('congress_edition_id',$e->id)->where('status','published')->first();
         if(!$s||($internal?!$s->internal_competition_enabled:(!$s->public_competition_enabled||!$this->during($s->competition_opens_at,$s->competition_closes_at))))return null;
         $p=$this->policy($e->id,'participant');$rep=$this->policy($e->id,'representative');
@@ -110,7 +110,7 @@ final class CompetitionController extends Controller
         $opens=CarbonImmutable::createFromFormat('Y-m-d\TH:i',$v['opens'],'Asia/Manila')->startOfMinute();$closes=CarbonImmutable::createFromFormat('Y-m-d\TH:i',$v['closes'],'Asia/Manila')->startOfMinute();
         if($opens->gte($closes))throw ValidationException::withMessages(['closes'=>'Closing time must follow opening time.']);
         DB::transaction(function()use($r,$v,$opens,$closes){$u=$this->actor($r);abort_unless($u->account_type==='super_admin'&&$r->user()->can('mritcong.admin'),403);$e=$this->current(true);abort_unless($e,409);
-            if($closes->toDateString()>$e->end_date)throw ValidationException::withMessages(['closes'=>'Registration must close by the congress end date.']);
+            if(!$e->congress_date||$closes->toDateString()>$e->congress_date)throw ValidationException::withMessages(['closes'=>'Registration must close by the official congress date.']);
             $setting=DB::table('edition_settings')->where('congress_edition_id',$e->id)->where('status','published')->first();if($v['fee_centavos']>0&&(!$setting||$this->methods($setting->id)->isEmpty()))throw ValidationException::withMessages(['fee_amount'=>'Publish a configured bank or e-wallet payment method before enabling paid competitions.']);$now=now();$cid=$v['competition_id']??null;
             if($cid){$c=DB::table('competitions')->where('id',$cid)->where('congress_edition_id',$e->id)->lockForUpdate()->first();abort_unless($c,404);$prior=DB::table('competition_versions')->where('competition_id',$cid)->where('status','published')->first();abort_unless($prior&&(int)$prior->version===(int)$v['expected_version'],409);DB::table('competition_versions')->where('id',$prior->id)->update(['status'=>'retired','retired_at'=>$now,'updated_at'=>$now]);$number=(int)$prior->version+1;}
             else{abort_unless((int)$v['expected_version']===0,409);$cid=DB::table('competitions')->insertGetId(['public_id'=>(string)Str::uuid(),'congress_edition_id'=>$e->id,'slug'=>Str::slug($v['title']).'-'.Str::lower(Str::random(12)),'is_active'=>true,'created_at'=>$now,'updated_at'=>$now]);$number=1;}

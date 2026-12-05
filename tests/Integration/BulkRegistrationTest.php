@@ -34,7 +34,7 @@ final class BulkRegistrationTest extends IntegrationTestCase
         $this->admin=DB::table('users')->insertGetId(['name'=>'TEST ONLY admin','email'=>'individual-admin@example.invalid',
             'password'=>Hash::make('Integration-only!42'),'email_verified_at'=>$now,'account_type'=>'super_admin','is_active'=>true,'created_at'=>$now,'updated_at'=>$now]);
         $this->edition=DB::table('congress_editions')->insertGetId(['edition_number'=>501,'year'=>$now->year,'title'=>'TEST ONLY congress',
-            'slug'=>'test-only-individual','start_date'=>$now->addDay()->toDateString(),'end_date'=>$now->addDays(2)->toDateString(),
+            'slug'=>'test-only-individual','congress_date'=>\Carbon\CarbonImmutable::now('Asia/Manila')->addDay()->toDateString(),
             'capacity'=>1,'status'=>'published','is_current'=>true,'published_at'=>$now,'created_at'=>$now,'updated_at'=>$now]);
         $this->setting=DB::table('edition_settings')->insertGetId(['congress_edition_id'=>$this->edition,'version'=>1,'status'=>'published',
             'created_by'=>$this->admin,'published_by'=>$this->admin,'published_at'=>$now,'public_individual_enabled'=>true,
@@ -230,7 +230,7 @@ final class BulkRegistrationTest extends IntegrationTestCase
         self::assertNotNull(DB::table('participant_access_credentials')->where('id',$access)->value('revoked_at'));
         $revisions=DB::table('participant_revisions')->where('registration_id',$r->id)->where('kind','replacement')->get();self::assertCount(2,$revisions);self::assertNotNull($revisions[0]->batch_id);self::assertSame($revisions[0]->batch_id,$revisions[1]->batch_id);
         $this->assertDatabaseCount('participants',4);$this->assertDatabaseCount('payment_transactions',1);$this->assertDatabaseCount('payment_allocations',1);self::assertSame($q->token_hash,DB::table('qr_credentials')->where('id',$q->id)->value('token_hash'));self::assertSame($bytes,Storage::disk('local')->get($original->storage_path));
-        $this->travel(1)->days();DB::table('edition_settings')->where('id',$this->setting)->update(['attendance_enabled'=>true,'attendance_opens_at'=>now()->subHour(),'attendance_closes_at'=>now()->addHour()]);$this->adminBrowser($committee);
+        $this->travel(1)->days();$this->adminBrowser($committee);
         $scan=['token'=>$token,'source'=>'keyboard_scanner','request_id'=>(string)\Illuminate\Support\Str::uuid()];
         $this->postJson('/manage/attendance/scan',$scan)->assertOk()->assertJsonPath('result','selection_required');$this->assertDatabaseCount('attendance_records',0);
         $roster=$this->postJson('/manage/attendance/group-roster',['token'=>$token])->assertOk()->assertJsonCount(4,'members')->json('members');

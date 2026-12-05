@@ -26,10 +26,10 @@ final class DashboardController extends Controller
                 'committeeAccounts' => DB::table('users')->where('account_type', 'committee')->where('is_active', true)->count(),
             ];
             $recent = DB::table('congress_editions')->where('slug', 'not like', 'qa-%')->where('status', 'archived')
-                ->orderByRaw('end_date DESC NULLS LAST')->orderByDesc('edition_number')->limit(5)
-                ->get(['id', 'title', 'start_date', 'end_date', 'venue'])->map(fn ($edition) => [
+                ->orderByRaw("COALESCE(congress_date, (legacy_date_range->>'end_date')::date, (legacy_date_range->>'start_date')::date) DESC NULLS LAST")->orderByDesc('edition_number')->limit(5)
+                ->get(['id', 'title', 'congress_date', 'legacy_date_range', 'venue'])->map(fn ($edition) => [
                     'id' => (int) $edition->id, 'title' => $edition->title,
-                    'start_date' => $edition->start_date, 'end_date' => $edition->end_date, 'venue' => $edition->venue,
+                    'congress_date' => $edition->congress_date, 'legacy_date_range' => $edition->legacy_date_range ? json_decode($edition->legacy_date_range, true, 512, JSON_THROW_ON_ERROR) : null, 'venue' => $edition->venue,
                 ])->values();
         }
         if ($workspace['role'] === 'system_administrator') {

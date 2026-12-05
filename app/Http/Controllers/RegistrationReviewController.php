@@ -146,7 +146,7 @@ class RegistrationReviewController extends Controller
     private function substitutionContext(object $e): ?array
     {
         $s=DB::table('edition_settings')->where('congress_edition_id',$e->id)->where('status','published')->first();
-        if(!$s || !$s->bulk_substitution_enabled || !$s->substitution_closes_at || blank($s->substitution_policy) || blank($s->no_refund_policy) || now()->gte(\Carbon\CarbonImmutable::parse($s->substitution_closes_at)) || now('Asia/Manila')->toDateString()>$e->end_date)return null;
+        if(!$e->congress_date || !$s || !$s->bulk_substitution_enabled || !$s->substitution_closes_at || blank($s->substitution_policy) || blank($s->no_refund_policy) || now()->gte(\Carbon\CarbonImmutable::parse($s->substitution_closes_at)) || now('Asia/Manila')->toDateString()>$e->congress_date)return null;
         $policies=[];
         foreach(['participant','representative'] as $audience){
             $p=app(\App\Services\RegistrationPrivacy::class)->resolve($e->id,$audience);

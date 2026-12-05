@@ -34,7 +34,7 @@ final class IndividualRegistrationTest extends IntegrationTestCase
         $this->admin=DB::table('users')->insertGetId(['name'=>'TEST ONLY admin','email'=>'individual-admin@example.invalid',
             'password'=>Hash::make('Integration-only!42'),'email_verified_at'=>$now,'account_type'=>'super_admin','is_active'=>true,'created_at'=>$now,'updated_at'=>$now]);
         $this->edition=DB::table('congress_editions')->insertGetId(['edition_number'=>501,'year'=>$now->year,'title'=>'TEST ONLY congress',
-            'slug'=>'test-only-individual','start_date'=>$now->addDay()->toDateString(),'end_date'=>$now->addDays(2)->toDateString(),
+            'slug'=>'test-only-individual','congress_date'=>\Carbon\CarbonImmutable::now('Asia/Manila')->addDay()->toDateString(),
             'capacity'=>1,'status'=>'published','is_current'=>true,'published_at'=>$now,'created_at'=>$now,'updated_at'=>$now]);
         $this->setting=DB::table('edition_settings')->insertGetId(['congress_edition_id'=>$this->edition,'version'=>1,'status'=>'published',
             'created_by'=>$this->admin,'published_by'=>$this->admin,'published_at'=>$now,'public_individual_enabled'=>true,
@@ -252,6 +252,25 @@ final class IndividualRegistrationTest extends IntegrationTestCase
         $this->assertDatabaseHas('qr_credentials',['registration_id'=>$r->id,'kind'=>'individual']);
         $this->get('/manage/registrations/'.$r->id.'/ticket')->assertOk()->assertSee('<svg',false);
     }
+    public function test_attendance_is_restricted_to_one_philippine_congress_date(): void
+    {
+        $attendance = app(\App\Services\IndividualAttendance::class);
+        $edition = $attendance->current();
+        self::assertSame('2035-01-11', $edition->congress_date);
+        foreach (['2035-01-10 23:59:59'=>false,'2035-01-11 00:00:00'=>true,'2035-01-11 12:00:00'=>true,'2035-01-11 23:59:59'=>true,'2035-01-12 00:00:00'=>false] as $time=>$open) {
+            $this->travelTo(\Carbon\Carbon::parse($time,'Asia/Manila'));
+            self::assertSame($open,$attendance->open($edition));
+        }
+        $this->travelTo(\Carbon\Carbon::parse('2035-01-11 12:00:00','Asia/Manila'));
+        $inactive = clone $edition;
+        $inactive->is_current = false;
+        self::assertFalse($attendance->open($inactive));
+        $inactive = clone $edition;
+        $inactive->congress_date = null;
+        self::assertFalse($attendance->open($inactive));
+        $this->assertDatabaseCount('attendance_records',0);
+    }
+
     public function test_individual_ticket_and_scan_are_scoped_idempotent_and_preserve_first_time(): void
     {
         $r=$this->submit();
@@ -275,7 +294,7 @@ final class IndividualRegistrationTest extends IntegrationTestCase
         $this->adminBrowser($committee);
         $this->postJson($url,$data)->assertOk()->assertJsonPath('result','blocked');
         $this->travel(1)->days();
-        DB::table('edition_settings')->where('id',$this->setting)->update(['attendance_enabled'=>true,'attendance_opens_at'=>now()->subHour(),'attendance_closes_at'=>now()->addHour()]);
+
         $this->adminBrowser($committee);
         $data['request_id']=(string)\Illuminate\Support\Str::uuid();
         $first=$this->postJson($url,$data)->assertOk()->assertJsonPath('result','success')->json();
@@ -309,7 +328,8 @@ final class IndividualRegistrationTest extends IntegrationTestCase
         $this->postJson($manual,$payload)->assertOk()->assertJsonPath('result','already_scanned');
         $this->assertDatabaseCount('attendance_records',2);
         $this->assertDatabaseCount('qr_credentials',1);
-        DB::table('edition_settings')->where('id',$this->setting)->update(['attendance_enabled'=>false]);
+        $this->travel(1)->days();
+        $this->adminBrowser($committee);
         $payload['request_id']=(string)\Illuminate\Support\Str::uuid();$this->postJson($manual,$payload)->assertStatus(409);
     }
 
