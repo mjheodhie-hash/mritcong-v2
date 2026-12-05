@@ -4,7 +4,10 @@ import type { ReactNode } from 'react';
 export const prefix = 'MRITCONG-RICH-V1\n';
 const tags = ['p','h2','h3','strong','em','u','ul','ol','li','a','br','div'] as const;
 type Tag = typeof tags[number];
-type NodeValue = string | {tag:Tag;children:NodeValue[];href?:string};
+type Alignment = 'left'|'center'|'right'|'justify';
+const alignedTags = ['p','h2','h3','div','li'];
+const validAlignment = (v:unknown):v is Alignment => typeof v==='string'&&['left','center','right','justify'].includes(v);
+type NodeValue = string | {tag:Tag;children:NodeValue[];href?:string;align?:Alignment};
 const safeLink = (value:unknown):value is string => {
     if (typeof value!=='string'||value.length>2048||!/^https?:\/\/[^\s\\]+$/i.test(value)) return false;
     try { const url=new URL(value); return !!url.hostname&&!url.username&&!url.password; } catch { return false; }
@@ -22,6 +25,7 @@ function validNodes(input:unknown,depth=0,budget={count:0}):NodeValue[] {
             if(!('href' in node)||!safeLink(node.href))throw new Error('Invalid link.');
             return {tag,children,href:node.href};
         }
+        if('align' in node){if(!alignedTags.includes(tag)||!validAlignment(node.align))throw new Error('Invalid text alignment.');return {tag,children,align:node.align};}
         return {tag,children};
     });
 }
@@ -31,12 +35,13 @@ export function readRich(content:string):NodeValue[]|null {
 }
 const styles:Partial<Record<Tag,string>>={p:'my-2',h2:'mt-4 text-xl font-bold',h3:'mt-3 text-lg font-bold',ul:'list-disc pl-6',ol:'list-decimal pl-6',a:'underline text-primary',u:'underline'};
 export function renderRich(nodes:NodeValue[]):ReactNode {
-    return nodes.map((node,i)=>typeof node==='string'?<Fragment key={i}>{node}</Fragment>:createElement(node.tag,{key:i,className:styles[node.tag],...(node.tag==='a'?{href:node.href,rel:'noopener noreferrer'}:{})},node.tag==='br'?undefined:renderRich(node.children)));
+    return nodes.map((node,i)=>typeof node==='string'?<Fragment key={i}>{node}</Fragment>:createElement(node.tag,{key:i,className:styles[node.tag],style:node.align?{textAlign:node.align}:undefined,...(node.tag==='a'?{href:node.href,rel:'noopener noreferrer'}:{})},node.tag==='br'?undefined:renderRich(node.children)));
 }
 function appendNodes(parent:HTMLElement,nodes:NodeValue[]) {
     for(const node of nodes){
         if(typeof node==='string'){parent.append(document.createTextNode(node));continue;}
         const el=document.createElement(node.tag);
+        if(node.align)el.style.textAlign=node.align;
         if(node.tag==='a'&&node.href)el.setAttribute('href',node.href);
         appendNodes(el,node.children);parent.append(el);
     }
@@ -50,7 +55,8 @@ function fromDom(parent:Node):NodeValue[] {
         const children=fromDom(node);
         if(!tags.includes(tag))return children;
         if(tag==='a'){const href=node.getAttribute('href');return safeLink(href)?[{tag,children,href}]:children;}
-        return [{tag,children}];
+        const align=node.style.textAlign||node.getAttribute('align');
+        return [{tag,children,...(alignedTags.includes(tag)&&validAlignment(align)?{align}:{})}];
     });
 }
 export default function PolicyRichEditor({initial,onChange}:{initial:string;onChange:(value:string)=>void}) {
@@ -71,7 +77,7 @@ export default function PolicyRichEditor({initial,onChange}:{initial:string;onCh
     }
     const button=(label:string,cmd:string,value?:string)=><button key={label} type="button" className="rounded border px-3 py-1.5 text-sm" onMouseDown={e=>e.preventDefault()} onClick={()=>command(cmd,value)}>{label}</button>;
     return <div className="rounded-xl border"><div className="flex flex-wrap gap-1 border-b p-2" role="toolbar" aria-label="Policy formatting">
-        {button('Bold','bold')}{button('Italic','italic')}{button('Underline','underline')}{button('Heading','formatBlock','h2')}{button('Subheading','formatBlock','h3')}{button('Paragraph','formatBlock','p')}{button('Bullets','insertUnorderedList')}{button('Numbered list','insertOrderedList')}
+        {button('Bold','bold')}{button('Italic','italic')}{button('Underline','underline')}{button('Heading','formatBlock','h2')}{button('Subheading','formatBlock','h3')}{button('Paragraph','formatBlock','p')}{button('Bullets','insertUnorderedList')}{button('Numbered list','insertOrderedList')}{button('Left','justifyLeft')}{button('Center','justifyCenter')}{button('Right','justifyRight')}{button('Justify','justifyFull')}
         <button type="button" className="rounded border px-3 py-1.5 text-sm" onMouseDown={e=>e.preventDefault()} onClick={()=>{const href=window.prompt('Enter an HTTP or HTTPS link');if(safeLink(href))command('createLink',href);}}>Link</button>{button('Remove link','unlink')}{button('Undo','undo')}{button('Redo','redo')}
     </div><div ref={editor} contentEditable suppressContentEditableWarning role="textbox" aria-label="Policy content" aria-multiline="true" className="min-h-64 break-words p-4 text-sm leading-relaxed [&_p]:my-2 [&_h2]:text-xl [&_h2]:font-bold [&_h3]:text-lg [&_h3]:font-bold [&_ul]:list-disc [&_ol]:list-decimal [&_li]:ml-6 [&_a]:underline" onInput={sync} onPaste={e=>{e.preventDefault();command('insertText',e.clipboardData.getData('text/plain'));}} onDrop={e=>e.preventDefault()}/></div>;
 }

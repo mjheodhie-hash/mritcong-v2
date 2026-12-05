@@ -28,10 +28,10 @@ const operational: SwitchKey[] = ['public_individual_enabled','public_bulk_enabl
 
 function SettingsForm({ edition, revision, values, draftVersion, selectedVersion }: Props) {
     const locked = edition.status === 'archived';
-    const form = useForm({...values, revision, reason: ''});
+    const form = useForm({...values, revision});
     function save(e: FormEvent) {
         e.preventDefault();
-        form.put(`${base}/${edition.id}/settings`, {preserveScroll: true, onSuccess: () => form.reset('reason')});
+        form.put(`${base}/${edition.id}/settings`, {preserveScroll: true});
     }
     function toggle(key: SwitchKey) {
         return <label key={key} className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 p-3 text-sm"><span>{switches[key]}</span><input type="checkbox" className="size-4 accent-primary" disabled={locked} checked={form.data[key]} onChange={e => form.setData(key, e.target.checked)}/></label>;
@@ -45,18 +45,18 @@ function SettingsForm({ edition, revision, values, draftVersion, selectedVersion
         <section className={panel}><h2 className="text-lg font-semibold">Participant policies</h2><div className="grid gap-3 md:grid-cols-2">{(['individual_substitution_enabled','bulk_substitution_enabled','payment_resubmission_enabled'] as SwitchKey[]).map(toggle)}{field('substitution_closes_at','datetime-local')}</div>{field('registration_terms','textarea')}{field('no_refund_policy','textarea')}{field('substitution_policy','textarea')}<p className="text-sm text-muted-foreground">Formatting: # headings, **bold**, - bullet lists. Raw HTML is displayed as text.</p><details className="rounded-lg border p-3"><summary className="font-semibold">Policy preview</summary>{(['registration_terms','no_refund_policy','substitution_policy'] as const).map(key=><div key={key} className="mt-3 border-t pt-3"><h3 className="font-semibold">{textFields[key]}</h3><PolicyDocument content={form.data[key]}/></div>)}</details></section>
         <section className={panel}><h2 className="text-lg font-semibold">Operational availability</h2><div className="grid gap-3 md:grid-cols-2">{operational.slice(6).map(toggle)}{(['attendance_opens_at','attendance_closes_at','evaluation_opens_at','evaluation_closes_at'] as TextKey[]).map(k => field(k,'datetime-local'))}</div></section>
         <section className={panel}><h2 className="text-lg font-semibold">Upload limits</h2><p className="text-sm text-slate-600">Limits are stored in bytes. Future upload handlers must also enforce PHP and hosting limits.</p><div className="grid gap-3 md:grid-cols-2">{(['roster_max_rows','roster_max_bytes','receipt_max_bytes','supporting_document_max_bytes','image_max_bytes'] as TextKey[]).map(k => field(k,'number'))}</div></section>
-        {!locked && <section className={panel}><h2 className="text-lg font-semibold">Save configuration draft</h2><p className="text-sm text-slate-600">{draftVersion ? `Update draft version ${draftVersion}.` : selectedVersion ? 'Start a new draft version. Published settings remain unchanged.' : 'Create the first settings draft.'} Saving does not send emails or open registration.</p><label className="block text-sm">Reason for changes<textarea className={input} required maxLength={1000} value={form.data.reason} onChange={e => form.setData('reason',e.target.value)}/></label>{Object.entries(form.errors).map(([key,error]) => <p key={key} role="alert" className="text-sm text-red-700">{key}: {error}</p>)}<button className={primary} disabled={form.processing || !form.isDirty}>Save settings draft</button></section>}
+        {!locked && <section className={panel}><h2 className="text-lg font-semibold">Save configuration draft</h2><p className="text-sm text-slate-600">{draftVersion ? `Update draft version ${draftVersion}.` : selectedVersion ? 'Start a new draft version. Published settings remain unchanged.' : 'Create the first settings draft.'} Saving does not send emails or open registration.</p>{Object.entries(form.errors).map(([key,error]) => <p key={key} role="alert" className="text-sm text-red-700">{key}: {error}</p>)}<button className={primary} disabled={form.processing || !form.isDirty}>Save settings draft</button></section>}
     </form>;
 }
 
 function PublishForm({ edition, revision, values, draftVersion }: Props) {
-    const form = useForm({revision, reason: '', confirmed: false, password: ''});
+    const form = useForm({revision, confirmed: false});
     const unavailable: SwitchKey[] = ['individual_substitution_enabled','payment_resubmission_enabled','allow_other_institutions'];
     const open = unavailable.some(key => values[key]);
     if (edition.status === 'archived' || !draftVersion) return null;
-    return <form className={panel} onSubmit={e => {e.preventDefault(); form.post(`${base}/${edition.id}/settings/publish`, {preserveScroll:true, onFinish: () => form.reset('password')});}}>
+    return <form className={panel} onSubmit={e => {e.preventDefault(); form.post(`${base}/${edition.id}/settings/publish`, {preserveScroll:true});}}>
         <h2 className="text-lg font-semibold">Publish saved settings version {draftVersion}</h2><p className="text-sm text-slate-600">Publication retires the previous version, if any. This acts on the saved draft above, not unsaved form changes. Only supported features can be enabled.</p>{open && <p className="text-sm text-amber-800">Turn off and save unavailable features before publishing.</p>}
-        <label className="block text-sm">Publication reason<textarea required maxLength={1000} className={input} value={form.data.reason} onChange={e => form.setData('reason',e.target.value)}/></label><label className="block text-sm">Current password<input required type="password" autoComplete="current-password" className={input} value={form.data.password} onChange={e => form.setData('password',e.target.value)}/></label><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.data.confirmed} onChange={e => form.setData('confirmed',e.target.checked)}/> I confirm that these saved settings are authorized for publication.</label>{Object.entries(form.errors).map(([key,error]) => <p key={key} role="alert" className="text-sm text-red-700">{error}</p>)}<button className={primary} disabled={open || form.processing || !form.data.confirmed}>Publish settings</button>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.data.confirmed} onChange={e => form.setData('confirmed',e.target.checked)}/> Confirm publication of these saved settings.</label>{Object.entries(form.errors).map(([key,error]) => <p key={key} role="alert" className="text-sm text-red-700">{error}</p>)}<button className={primary} disabled={open || form.processing || !form.data.confirmed}>Publish settings</button>
     </form>;
 }
 

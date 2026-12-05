@@ -284,6 +284,40 @@ final class CongressLifecycleTest extends IntegrationTestCase
         $this->assertDatabaseHas('privacy_acknowledgments',['privacy_policy_id'=>$current->id,'user_id'=>$this->admin->id]);
     }
 
+    public function test_policy_draft_is_private_resumable_and_conflict_checked(): void
+    {
+        $url='/admin/registration-privacy';
+        $privacy=app(PersonnelPrivacy::class);
+        $this->privacyBrowser($this->admin);
+        $prefix=\App\Services\PolicyContent::PREFIX;
+        $short=$prefix.json_encode([['tag'=>'p','align'=>'center','children'=>['TEST ONLY unfinished']]],JSON_THROW_ON_ERROR);
+        $save=['audience'=>'personnel','base_version'=>1,'operation'=>'draft','content'=>$short];
+        $this->postJson($url,$save)->assertRedirect();
+        $draft=DB::table('privacy_policies')->where('status','draft')->sole();
+        self::assertSame(2,(int)$draft->version);
+        self::assertSame($this->policyId,(int)$privacy->current()->id);
+        self::assertTrue($privacy->acknowledged($this->admin->id,$privacy->current()));
+        $this->getJson(self::URL)->assertOk();
+        $next=array_replace($save,['base_version'=>2,'draft_hash'=>$draft->content_hash]);
+        $this->postJson($url,array_replace($next,['operation'=>'publish']))->assertUnprocessable()->assertJsonValidationErrors('content');
+        $unsafe=$prefix.json_encode([['tag'=>'p','align'=>'center; color:red','children'=>['unsafe']]],JSON_THROW_ON_ERROR);
+        $this->postJson($url,array_replace($next,['content'=>$unsafe]))->assertUnprocessable()->assertJsonValidationErrors('content');
+        $body=str_repeat('TEST ONLY updated personnel policy. ',5);
+        $complete=$prefix.json_encode([['tag'=>'p','align'=>'right','children'=>[$body]]],JSON_THROW_ON_ERROR);
+        $this->postJson($url,array_replace($next,['content'=>$complete]))->assertRedirect();
+        $saved=DB::table('privacy_policies')->where('status','draft')->sole();
+        self::assertSame($draft->id,$saved->id);
+        $this->postJson($url,array_replace($next,['content'=>$complete]))->assertUnprocessable()->assertJsonValidationErrors('content');
+        $this->postJson($url,array_replace($next,['draft_hash'=>$saved->content_hash,'content'=>$complete,'operation'=>'publish']))->assertRedirect(route('personnel.privacy.show'));
+        $published=$privacy->current();
+        self::assertSame($draft->id,$published->id);
+        self::assertSame(2,(int)$published->version);
+        self::assertFalse($privacy->acknowledged($this->admin->id,$published));
+        $this->assertDatabaseHas('privacy_acknowledgments',['privacy_policy_id'=>$this->policyId,'user_id'=>$this->admin->id]);
+        $this->assertDatabaseHas('privacy_policies',['id'=>$this->policyId,'status'=>'retired']);
+        $this->get('/personnel/privacy')->assertOk()->assertSee('style="text-align:right"',false);
+    }
+
     public function test_admin_without_privacy_acknowledgment_is_blocked(): void
     {
         // A newly published policy requires a new acknowledgment; preserve the old one.

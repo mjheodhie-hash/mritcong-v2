@@ -79,12 +79,12 @@ class EditionProgramController extends Controller
             'public_id'=>(string) Str::uuid(), 'congress_edition_id'=>$edition, 'actor_user_id'=>$request->user()->id,
             'actor_type'=>'personnel','actor_role'=>'super_admin','module'=>'editions','action'=>$action,'subject_type'=>$subject,'subject_id'=>(string) $id,
             'result'=>'success','before_values'=>$before === null ? null : json_encode($before,JSON_THROW_ON_ERROR),
-            'after_values'=>$after === null ? null : json_encode($after,JSON_THROW_ON_ERROR), 'reason'=>$request->string('reason')->toString(),'occurred_at'=>now(),
+            'after_values'=>$after === null ? null : json_encode($after,JSON_THROW_ON_ERROR), 'reason'=>null,'occurred_at'=>now(),
         ]);
     }
     private function common(): array
     {
-        return ['revision'=>['required','string','size:64'],'reason'=>['required','string','max:1000']];
+        return ['revision'=>['required','string','size:64']];
     }
     public function institutions(Request $request, int $edition)
     {

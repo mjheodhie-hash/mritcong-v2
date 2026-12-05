@@ -139,12 +139,12 @@ final class ConfigurationVersioningTest extends IntegrationTestCase
     private function saveSettings(int $id, array $overrides = []): void
     {
         $page = $this->settings($id);
-        $this->putJson(self::URL.'/'.$id.'/settings', array_replace($page['values'], ['revision' => $page['revision'], 'reason' => 'TEST ONLY'], $overrides))->assertRedirect(self::URL.'/'.$id.'/settings');
+        $this->putJson(self::URL.'/'.$id.'/settings', array_replace($page['values'], ['revision' => $page['revision']], $overrides))->assertRedirect(self::URL.'/'.$id.'/settings');
     }
 
     private function publishSettings(int $id): void
     {
-        $this->postJson(self::URL.'/'.$id.'/settings/publish', $this->confirm($this->settings($id)))->assertRedirect(self::URL.'/'.$id.'/settings');
+        $this->postJson(self::URL.'/'.$id.'/settings/publish', ['revision'=>$this->settings($id)['revision'],'confirmed'=>true])->assertRedirect(self::URL.'/'.$id.'/settings');
     }
 
     private function confirm(array $page): array
@@ -165,7 +165,7 @@ final class ConfigurationVersioningTest extends IntegrationTestCase
 
     private function scheduleData(int $id, array $overrides = []): array
     {
-        return array_replace(['revision' => $this->program($id)['revision'], 'reason' => 'TEST ONLY', 'title' => 'TEST ONLY session', 'starts_at' => '2035-01-20T09:00', 'ends_at' => '2035-01-20T10:00', 'sort_order' => 0, 'is_visible' => true], $overrides);
+        return array_replace(['revision' => $this->program($id)['revision'], 'title' => 'TEST ONLY session', 'starts_at' => '2035-01-20T09:00', 'ends_at' => '2035-01-20T10:00', 'sort_order' => 0, 'is_visible' => true], $overrides);
     }
 
     private function institution(bool $active): int
@@ -175,7 +175,7 @@ final class ConfigurationVersioningTest extends IntegrationTestCase
 
     private function assign(int $id, array $ids): void
     {
-        $this->putJson(self::URL.'/'.$id.'/program/institutions', ['revision' => $this->program($id)['revision'], 'reason' => 'TEST ONLY', 'eligible_ids' => $ids])->assertRedirect(self::URL.'/'.$id.'/program');
+        $this->putJson(self::URL.'/'.$id.'/program/institutions', ['revision' => $this->program($id)['revision'], 'eligible_ids' => $ids])->assertRedirect(self::URL.'/'.$id.'/program');
     }
 
     public function test_settings_draft_validation_revision_and_publication(): void
@@ -199,7 +199,7 @@ final class ConfigurationVersioningTest extends IntegrationTestCase
         $this->saveSettings($id, ['public_individual_enabled' => true]);
         $this->postJson($url.'/publish', $this->confirm($this->settings($id)))->assertUnprocessable()->assertJsonValidationErrors('confirmed');
         $this->saveSettings($id, ['public_individual_enabled' => false]);
-        $this->postJson($url.'/publish', array_replace($this->confirm($this->settings($id)), ['password' => 'wrong']))->assertUnprocessable()->assertJsonValidationErrors('password');
+        $this->postJson($url.'/publish', ['revision'=>$this->settings($id)['revision'],'confirmed'=>false])->assertUnprocessable()->assertJsonValidationErrors('confirmed');
         $this->publishSettings($id);
         $this->assertDatabaseHas('edition_settings', ['id' => $draft, 'status' => 'published', 'regular_fee_centavos' => 12345]);
         self::assertSame(1, $this->auditCount($id, 'edition.settings_published'));
@@ -276,7 +276,7 @@ final class ConfigurationVersioningTest extends IntegrationTestCase
         $active = $this->institution(true);
         $inactive = $this->institution(false);
         $url = self::URL.'/'.$id.'/program/institutions';
-        $data = ['revision' => $this->program($id)['revision'], 'reason' => 'TEST ONLY', 'eligible_ids' => [$active]];
+        $data = ['revision' => $this->program($id)['revision'], 'eligible_ids' => [$active]];
         $this->putJson($url, array_replace($data, ['eligible_ids' => [$inactive]]))->assertUnprocessable()->assertJsonValidationErrors('eligible_ids');
         $this->putJson($url, array_replace($data, ['eligible_ids' => [999999999]]))->assertUnprocessable()->assertJsonValidationErrors('eligible_ids');
         $this->assertDatabaseCount('edition_institutions', 0);
@@ -304,7 +304,7 @@ final class ConfigurationVersioningTest extends IntegrationTestCase
         $this->patchJson(self::URL.'/'.$id, [...$this->fields(101, ['start_date' => '2035-01-21']), 'revision' => $this->revision($id)])->assertUnprocessable()->assertJsonValidationErrors('start_date');
         $this->patchJson($url.'/'.$item->id, $this->scheduleData($id, ['title' => 'TEST ONLY revised', 'is_visible' => false]))->assertRedirect(self::URL.'/'.$id.'/program');
         $this->assertDatabaseHas('edition_schedule_items', ['id' => $item->id, 'title' => 'TEST ONLY revised', 'is_visible' => false]);
-        $delete = ['revision' => $this->program($id)['revision'], 'reason' => 'TEST ONLY', 'confirmed' => true];
+        $delete = ['revision' => $this->program($id)['revision'], 'confirmed' => true];
         $this->deleteJson($url.'/'.$item->id, array_replace($delete, ['confirmed' => false]))->assertUnprocessable()->assertJsonValidationErrors('confirmed');
         $this->deleteJson($url.'/'.$item->id, $delete)->assertRedirect(self::URL.'/'.$id.'/program');
         $this->assertDatabaseCount('edition_schedule_items', 0);
@@ -344,7 +344,7 @@ final class ConfigurationVersioningTest extends IntegrationTestCase
         $this->postJson($paymentUrl.'/'.$newMethod->id, $this->methodData($id, ['provider_name' => 'TEST ONLY new provider']))->assertRedirect($paymentUrl);
         $this->assign($id, []);
         $newItem = DB::table('edition_schedule_items')->where('edition_setting_id', $v2)->sole();
-        $this->deleteJson($programUrl.'/schedule/'.$newItem->id, ['revision' => $this->program($id)['revision'], 'reason' => 'TEST ONLY', 'confirmed' => true])->assertRedirect($programUrl);
+        $this->deleteJson($programUrl.'/schedule/'.$newItem->id, ['revision' => $this->program($id)['revision'], 'confirmed' => true])->assertRedirect($programUrl);
         // The unnamed route throttles share an authenticated user's counter.
         $this->postJson(self::URL.'/'.$id.'/settings/publish', $this->confirm($this->settings($id)))->assertStatus(429);
         $this->assertDatabaseHas('edition_settings', ['id' => $v2, 'status' => 'draft']);

@@ -19,6 +19,14 @@ final class PolicyContent
         return self::PREFIX.json_encode($nodes, JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
     }
 
+    public static function normalizeDraft(string $content): string
+    {
+        if (str_contains($content,"\0")) throw new InvalidArgumentException('Invalid policy text.');
+        if (!str_starts_with($content,self::PREFIX)) return $content;
+        [$nodes]=self::decode($content);
+        return self::PREFIX.json_encode($nodes, JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
+    }
+
     public static function normalizeEmail(string $content): string
     {
         if (!str_starts_with($content,self::PREFIX)) {
@@ -76,8 +84,12 @@ final class PolicyContent
             }
             if(!is_array($node)||!is_string($node['tag']??null)||!in_array($node['tag'],self::TAGS,true)) throw new InvalidArgumentException('Unsupported policy formatting.');
             $tag=$node['tag'];
-            if(array_diff(array_keys($node),$tag==='a'?['tag','children','href']:['tag','children'])) throw new InvalidArgumentException('Unsupported formatting attributes.');
+            if(array_diff(array_keys($node),$tag==='a'?['tag','children','href']:(in_array($tag,['p','h2','h3','div','li'],true)?['tag','children','align']:['tag','children']))) throw new InvalidArgumentException('Unsupported formatting attributes.');
             $out=['tag'=>$tag,'children'=>self::validateNodes($node['children']??null,$depth+1,$count,$text)];
+            if(array_key_exists('align',$node)){
+                if(!in_array($node['align'],['left','center','right','justify'],true)) throw new InvalidArgumentException('Invalid text alignment.');
+                $out['align']=$node['align'];
+            }
             if($tag==='br'&&$out['children']) throw new InvalidArgumentException('Invalid line break.');
             if($tag==='a'){
                 $href=$node['href']??null;
@@ -105,6 +117,7 @@ final class PolicyContent
             $tag=$node['tag'];
             if($tag==='br'){ $out.='<br>'; continue; }
             $attr=$tag==='a'?' href="'.htmlspecialchars($node['href'],ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8').'" rel="noopener noreferrer"':'';
+            if(isset($node['align'])) $attr.=' style="text-align:'.$node['align'].'"';
             $out.='<'.$tag.$attr.'>'.self::render($node['children'],$replace).'</'.$tag.'>';
         }
         return $out;

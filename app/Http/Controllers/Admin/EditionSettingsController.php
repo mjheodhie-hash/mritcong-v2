@@ -112,7 +112,7 @@ class EditionSettingsController extends Controller
 
     private function validateSettings(Request $request): array
     {
-        $rules = ['revision' => ['required', 'string', 'size:64'], 'reason' => ['required', 'string', 'max:1000'],
+        $rules = ['revision' => ['required', 'string', 'size:64'],
             'regular_fee' => ['nullable', 'regex:/^\d{1,7}(?:\.\d{1,2})?$/D'], 'early_bird_fee' => ['nullable', 'regex:/^\d{1,7}(?:\.\d{1,2})?$/D'],
             'promo_basis' => ['required', 'in:paying_slots,total_slots']];
         foreach (self::SWITCHES as $key) $rules[$key] = ['required', 'boolean'];
@@ -155,7 +155,7 @@ class EditionSettingsController extends Controller
             'module' => 'editions', 'action' => $action, 'subject_type' => 'edition_setting', 'subject_id' => (string) $row->id,
             'result' => 'success', 'before_values' => $before === null ? null : json_encode($before, JSON_THROW_ON_ERROR),
             'after_values' => json_encode($this->fields($row) + ['version' => $row->version, 'status' => $row->status->value], JSON_THROW_ON_ERROR),
-            'reason' => $request->string('reason')->toString(), 'occurred_at' => now(),
+            'reason' => null, 'occurred_at' => now(),
         ]);
     }
 
@@ -188,7 +188,7 @@ class EditionSettingsController extends Controller
 
     public function publish(Request $request, int $edition)
     {
-        $request->validate(['revision' => ['required', 'string', 'size:64'], 'reason' => ['required', 'string', 'max:1000'], 'confirmed' => ['accepted'], 'password' => ['required', 'current_password']]);
+        $request->validate(['revision' => ['required', 'string', 'size:64'], 'confirmed' => ['accepted']]);
         DB::transaction(function () use ($request, $edition) {
             [, $rows] = $this->locked($request, $edition);
             $draft = $rows->first(fn ($r) => $r->status->value === 'draft');
