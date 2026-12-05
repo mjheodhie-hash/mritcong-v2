@@ -6,14 +6,11 @@
 @include('personnel.auth-brand')
 <h1>Activate personnel account</h1>
 @if($error)<p role="alert" class="error">{{ $error }}</p>@endif
-@if($policy && !$error)
-<p>Review the current personnel privacy notice before setting your password. This invitation must be opened from the email sent to your authorized address.</p>
-<h2>{{ $policy->title }} · Version {{ $policy->version }}</h2><div class="notice" tabindex="0" role="region" aria-label="Personnel privacy notice">{!! \App\Services\PolicyContent::html($policy->content) !!}</div>
+@if($ready && !$error)
+<p>Set your password to activate your personnel account. You will review and acknowledge the Personnel Privacy Notice when signing in.</p>
 <form method="POST" action="{{ route('personnel.invitations.activate',['invitation'=>$invitation]) }}" id="activate-form" autocomplete="off">
 @csrf
 <input type="hidden" name="token" id="token" value="">
-<input type="hidden" name="policy_id" value="{{ $policy->id }}"><input type="hidden" name="policy_hash" value="{{ $policy->content_hash }}">
-<label class="mrit-personnel-check"><input type="checkbox" name="acknowledge" value="1" required> I have read and acknowledge the personnel privacy notice.</label>
 <label for="password">New password</label><input type="password" id="password" name="password" required minlength="8" maxlength="128" autocomplete="new-password" aria-describedby="requirements">
 <p id="requirements" class="mrit-auth-requirements" aria-live="polite">Use 8–128 characters, including uppercase and lowercase letters, a number and a special character. At least 12 characters are recommended.</p>
 <label for="password_confirmation">Confirm password</label><input type="password" id="password_confirmation" name="password_confirmation" required minlength="8" maxlength="128" autocomplete="new-password">
@@ -34,4 +31,4 @@
 })();
 </script>
 @elseif(!$error)<p>Personnel activation is currently unavailable. Contact the authorized organizer for assistance.</p>@endif
-<p><a href="{{ route('login') }}">Return to personnel login</a></p></main></body></html>
+</main></body></html>

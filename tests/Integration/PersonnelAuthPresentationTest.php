@@ -52,7 +52,7 @@ final class PersonnelAuthPresentationTest extends IntegrationTestCase
     public function test_privacy_page_fails_closed_when_no_policy_exists(): void
     {
         $this->get('/personnel/privacy')->assertStatus(503)
-            ->assertSee('Personnel privacy notice')->assertSee('MRITCONG')
+            ->assertSee('Personnel Privacy Notice')->assertSee('MRITCONG')
             ->assertSee('not available')->assertDontSee('name="acknowledge"', false);
         self::assertNull($this->loginPage()['privacyPolicy']);
         $this->postJson('/login', ['email' => 'auth-presentation@example.invalid', 'password' => 'Integration-only!42'])->assertUnprocessable()->assertJsonValidationErrors('acknowledge');
@@ -64,6 +64,7 @@ final class PersonnelAuthPresentationTest extends IntegrationTestCase
         [$admin, $id, $hash, $content] = $this->fixture();
         $this->get('/personnel/privacy')->assertOk()->assertSee('/brand/mritc-logo.webp')
             ->assertSee($content)->assertDontSee('<b>escaped policy</b>', false)
+            ->assertDontSee('Version 1')
             ->assertSee('name="acknowledge" value="1" required', false)
             ->assertSee('name="policy_hash" value="'.$hash.'"', false);
         $this->post('/personnel/privacy', ['policy_id' => $id, 'policy_hash' => $hash])->assertSessionHasErrors('acknowledge');

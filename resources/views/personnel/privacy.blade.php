@@ -9,10 +9,8 @@
 <body class="mrit-personnel-document">
 <main class="mrit-personnel-card">
     @include('personnel.auth-brand')
-    <h1>Personnel privacy notice</h1>
+    <h1>Personnel Privacy Notice</h1>
     @if ($policy)
-        <h2>{{ $policy->title }}</h2>
-        <p>Version {{ $policy->version }}</p>
         <div class="notice" tabindex="0" role="region" aria-label="Personnel privacy notice">{!! \App\Services\PolicyContent::html($policy->content) !!}</div>
         @if ($errors->any())
             <div role="alert" class="error">{{ $errors->first() }}</div>

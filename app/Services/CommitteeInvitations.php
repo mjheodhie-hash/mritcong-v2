@@ -190,9 +190,9 @@ final class CommitteeInvitations
                 || !hash_equals($invitation->token_hash, hash('sha256', $data['token']))) {
                 $this->reject('This invitation is invalid or no longer available.');
             }
-            $privacy = app(PersonnelPrivacy::class); $policy = $privacy->current(true);
-            if (!$policy || (int) $policy->id !== (int) $data['policy_id'] || !hash_equals($policy->content_hash, $data['policy_hash'])) {
-                $this->reject('The privacy notice has changed. Open your invitation email again and review the current notice.');
+            // Activation sets credentials only. Login records explicit acknowledgment of the current policy.
+            if (!app(PersonnelPrivacy::class)->current(true)) {
+                $this->reject('The personnel privacy notice is unavailable. Contact the organizer.');
             }
             $this->ensureUnusedEmail(Str::lower($invitation->email));
             // Explicit Argon2id hashing via Laravel's configured driver (see installation prerequisites).
@@ -207,17 +207,6 @@ final class CommitteeInvitations
                 'user_id' => $userId, 'congress_edition_id' => $invitation->congress_edition_id,
                 'committee_role' => $invitation->committee_role, 'is_active' => true, 'assigned_by' => $invitation->invited_by,
                 'activated_at' => $now, 'created_at' => $now, 'updated_at' => $now,
-            ]);
-            $ackId = (string) Str::uuid();
-            DB::table('privacy_acknowledgments')->insert([
-                'public_id' => $ackId, 'privacy_policy_id' => $policy->id, 'user_id' => $userId,
-                'congress_edition_id' => null, 'context' => 'personnel_invitation', 'method' => 'online',
-                'policy_content_hash' => $policy->content_hash, 'acknowledged_at' => $now, 'created_at' => $now,
-            ]);
-            DB::table('audit_logs')->insert([
-                'public_id' => (string) Str::uuid(), 'actor_user_id' => $userId, 'actor_type' => 'personnel', 'actor_role' => 'committee',
-                'module' => 'privacy', 'action' => 'personnel.privacy_acknowledged', 'subject_type' => 'privacy_acknowledgment',
-                'subject_id' => $ackId, 'result' => 'success', 'metadata' => json_encode(['policy_id' => $policy->id, 'version' => $policy->version, 'context' => 'personnel_invitation'], JSON_THROW_ON_ERROR), 'occurred_at' => $now,
             ]);
             DB::table('committee_invitations')->where('id', $invitation->id)->update(['accepted_at' => $now, 'accepted_by' => $userId, 'updated_at' => $now]);
             DB::table('email_messages')->where('committee_invitation_id', $invitation->id)->whereIn('status', ['pending','retry_wait'])->update([

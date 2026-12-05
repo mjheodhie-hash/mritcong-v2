@@ -120,8 +120,7 @@ export default function Login({ status, canResetPassword, privacyPolicy }: Props
                 <dialog ref={dialog} className="mrit-login-policy-dialog" aria-labelledby="privacy-dialog-title">
                     <header>
                         <div>
-                            <h2 id="privacy-dialog-title">{privacyPolicy.title}</h2>
-                            <p>Version {privacyPolicy.version}</p>
+                            <h2 id="privacy-dialog-title">Personnel Privacy Notice</h2>
                         </div>
                         <button type="button" className="mrit-login-policy-close" aria-label="Close privacy notice" onClick={() => dialog.current?.close()}><X size={20} /></button>
                     </header>

@@ -143,8 +143,7 @@ final class CommitteeInvitationTest extends IntegrationTestCase
     private function activation(string $token, array $changes = []): array
     {
         return array_replace([
-            'token' => $token, 'policy_id' => $this->policy, 'policy_hash' => $this->policyHash,
-            'acknowledge' => true, 'password' => self::PASSWORD, 'password_confirmation' => self::PASSWORD,
+            'token' => $token, 'password' => self::PASSWORD, 'password_confirmation' => self::PASSWORD,
         ], $changes);
     }
 
@@ -233,7 +232,7 @@ final class CommitteeInvitationTest extends IntegrationTestCase
         $this->assertNoActivation();
     }
 
-    public function test_activation_rejects_invalid_expired_and_stale_policy_submissions(): void
+    public function test_activation_rejects_invalid_expired_weak_password_and_missing_policy(): void
     {
         $this->simulateReadiness();
         $this->actingAs($this->admin);
@@ -243,22 +242,22 @@ final class CommitteeInvitationTest extends IntegrationTestCase
         $this->guest();
         $page = $this->get($url)->assertOk()->assertHeader('Referrer-Policy', 'no-referrer')->assertHeader('X-Frame-Options', 'DENY');
         self::assertStringContainsString('no-store', $page->headers->get('Cache-Control'));
-        $page->assertSee('TEST ONLY privacy notice')->assertDontSee($token);
+        $page->assertSee('Set your password')->assertDontSee($token)->assertDontSee('TEST ONLY privacy notice')
+            ->assertDontSee('name="acknowledge"', false)->assertDontSee('name="policy_id"', false)
+            ->assertDontSee('name="policy_hash"', false)->assertDontSee('Return to personnel login');
         $this->post($url, $this->activation(str_repeat('0', 64)))->assertStatus(422);
-        $this->post($url, $this->activation($token, ['acknowledge' => false]))->assertStatus(422);
         $this->post($url, $this->activation($token, ['password' => 'weak', 'password_confirmation' => 'weak']))->assertStatus(422);
         $this->post($url, $this->activation($token, ['password_confirmation' => 'different']))->assertStatus(422);
-        $stale = $this->activation($token);
         DB::table('privacy_policies')->where('id', $this->policy)->update(['status' => 'retired', 'retired_at' => now()]);
+        $this->post($url, $this->activation($token))->assertStatus(422);
         $this->publishPrivacy(2);
-        $this->post($url, $stale)->assertStatus(422);
         $this->travel(48)->hours();
         $this->post($url, $this->activation($token))->assertStatus(422);
         $this->assertDatabaseHas('committee_invitations', ['id' => $invitation->id, 'accepted_at' => null]);
         $this->assertNoActivation();
     }
 
-    public function test_activation_creates_verified_account_membership_and_single_use_acknowledgment(): void
+    public function test_activation_sets_password_and_login_requires_current_privacy_acknowledgment(): void
     {
         $this->simulateReadiness();
         $this->actingAs($this->admin);
@@ -277,7 +276,7 @@ final class CommitteeInvitationTest extends IntegrationTestCase
         self::assertTrue(Hash::check($password, $user->password));
         self::assertFalse(Hash::check(substr($password, 0, 72), $user->password));
         $this->assertDatabaseHas('edition_memberships', ['user_id' => $user->id, 'congress_edition_id' => $this->edition, 'committee_role' => 'competition_committee', 'is_active' => true]);
-        $this->assertDatabaseHas('privacy_acknowledgments', ['user_id' => $user->id, 'privacy_policy_id' => $this->policy, 'policy_content_hash' => $this->policyHash, 'context' => 'personnel_invitation']);
+        $this->assertDatabaseMissing('privacy_acknowledgments', ['user_id' => $user->id]);
         $this->assertDatabaseHas('committee_invitations', ['id' => $invitation->id, 'accepted_by' => $user->id]);
         $this->assertDatabaseHas('email_messages', ['committee_invitation_id' => $invitation->id, 'status' => 'cancelled', 'payload_ciphertext' => null]);
         $this->assertDatabaseHas('audit_logs', ['action' => 'personnel.invitation_accepted', 'actor_user_id' => $user->id]);
@@ -285,6 +284,22 @@ final class CommitteeInvitationTest extends IntegrationTestCase
         $this->post($url, $data)->assertStatus(422);
         $this->assertDatabaseCount('users', 2);
         $this->assertDatabaseCount('edition_memberships', 1);
+        $this->assertDatabaseCount('privacy_acknowledgments', 1);
+        // Policy publication after invitation/activation must be honored on first login.
+        $oldPolicy = $this->policy; $oldHash = $this->policyHash;
+        DB::table('privacy_policies')->where('id', $oldPolicy)->update(['status' => 'retired', 'retired_at' => now()]);
+        $this->publishPrivacy(2);
+        $session = $this->app['session']->driver();
+        $session->save();
+        $this->withCookie($session->getName(), $session->getId())->withCredentials();
+        $credentials = ['email' => self::EMAIL, 'password' => $password];
+        $this->postJson('/login', $credentials)->assertUnprocessable()->assertJsonValidationErrors('acknowledge');
+        $this->postJson('/login', $credentials + ['acknowledge'=>true, 'policy_id'=>$oldPolicy, 'policy_hash'=>$oldHash])->assertUnprocessable()->assertJsonValidationErrors('acknowledge');
+        $this->assertGuest('web');
+        $this->assertDatabaseMissing('privacy_acknowledgments', ['user_id' => $user->id]);
+        $this->postJson('/login', $credentials + ['acknowledge'=>true, 'policy_id'=>$this->policy, 'policy_hash'=>$this->policyHash])->assertOk()->assertJsonPath('two_factor', false);
+        $this->assertAuthenticated('web');
+        $this->assertDatabaseHas('privacy_acknowledgments', ['user_id'=>$user->id, 'privacy_policy_id'=>$this->policy, 'policy_content_hash'=>$this->policyHash, 'context'=>'personnel_login']);
         $this->assertDatabaseCount('privacy_acknowledgments', 2);
     }
 
