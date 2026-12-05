@@ -132,7 +132,8 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
             $count = fn()=>$transport->messages()->count();
         }
         self::assertTrue(app(\App\Services\CongressDelivery::class)->ready());
-        $templateId=DB::table('email_template_versions')->insertGetId(['template_key'=>'registration_approved','version'=>1,'subject_template'=>'TEST ONLY approval subject','body_template'=>'TEST ONLY extra instructions','status'=>'published','created_by'=>$this->admin,'published_by'=>$this->admin,'published_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);
+        $body=$qa?\App\Services\EmailTemplateContent::encode('registration_approved','TEST ONLY approval subject',\App\Services\PolicyContent::PREFIX.json_encode([['tag'=>'strong','children'=>['TEST ONLY extra instructions']]]),'TEST ONLY custom sender','#032902','TEST ONLY heading','TEST ONLY footer'):'TEST ONLY extra instructions';
+        $templateId=DB::table('email_template_versions')->insertGetId(['template_key'=>'registration_approved','version'=>1,'subject_template'=>'TEST ONLY approval subject','body_template'=>$body,'status'=>'published','created_by'=>$this->admin,'published_by'=>$this->admin,'published_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);
         DB::table('edition_settings')->where('id',$this->setting)->update(['approval_email_enabled'=>true]);
         $this->postJson('/manage/registrations/'.$r->id.'/review',['claim_id'=>$claim->id,'decision'=>'approved','reason'=>'TEST ONLY verified',
             'verified_reference'=>'TESTONLY001','verified_amount'=>'500.00','verified_paid_at'=>now()->setTimezone('Asia/Manila')->subMinute()->format('Y-m-d\TH:i'),'confirmed'=>true])->assertRedirect();
@@ -157,6 +158,8 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
             self::assertSame($r->contact_email,$payload['to'][0]['email']);
             self::assertSame($r->reference_code.'.png',$payload['attachment'][0]['name']);
             self::assertStringStartsWith("\x89PNG\r\n\x1a\n",base64_decode($payload['attachment'][0]['content'],true));
+            self::assertSame('TEST ONLY custom sender',$payload['sender']['name']);
+            self::assertStringContainsString('<strong>TEST ONLY extra instructions</strong>',$payload['htmlContent']);
             $subject=$payload['subject'];$text=$payload['textContent'];
         } else {
             $message=$transport->messages()->first()->getOriginalMessage();self::assertSame('image/png',$message->getAttachments()[0]->getMediaType().'/'.$message->getAttachments()[0]->getMediaSubtype());

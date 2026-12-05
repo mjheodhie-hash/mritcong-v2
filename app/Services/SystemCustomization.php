@@ -8,7 +8,7 @@ use Illuminate\Validation\ValidationException;
 final class SystemCustomization
 {
     public const COLORS = ['primary_color'=>'#032902', 'secondary_color'=>'#1C8C02', 'accent_color'=>'#A4D140', 'muted_accent_color'=>'#D4E78E', 'background_color'=>'#EDF1FD', 'surface_color'=>'#FFFFFF', 'text_color'=>'#032902'];
-    public const TEMPLATES = ['registration_approved'=>'MRITCONG registration approved', 'certificate_issued'=>'MRITCONG certificate of participation'];
+    public const TEMPLATES = ['committee_invitation'=>'MRITCONG personnel invitation', 'registration_approved'=>'MRITCONG registration approved', 'certificate_issued'=>'MRITCONG certificate of participation'];
 
     public function currentEdition(): ?int
     {
@@ -88,15 +88,43 @@ final class SystemCustomization
         return $id === null ? null : (int)$id;
     }
 
-    public function renderMail(object $message, array $content): ?array
+    public function templateFor(object $message): ?object
+    {
+        if (!$message->email_template_version_id) return null;
+        return DB::table('email_template_versions')->where('id',$message->email_template_version_id)->where('template_key',$message->kind)
+            ->whereIn('status',['published','retired'])->where(fn($q)=>$q->whereNull('congress_edition_id')->orWhere('congress_edition_id',$message->congress_edition_id))->first();
+    }
+
+    public function senderName(string $kind,int $edition,?int $templateId): string
+    {
+        $template=$this->templateFor((object)['kind'=>$kind,'congress_edition_id'=>$edition,'email_template_version_id'=>$templateId]);
+        if ($templateId && !$template) throw new \RuntimeException('Email template not found.');
+        $data=$template?EmailTemplateContent::read($kind,$template->subject_template,$template->body_template):null;
+        return $data['sender']??config('mail.from.name');
+    }
+
+    public function renderMail(object $message, array $content, array $values=[]): ?array
     {
         if (!$message->email_template_version_id) return $content;
-        $template = DB::table('email_template_versions')->where('id',$message->email_template_version_id)->where('template_key',$message->kind)
-            ->whereIn('status',['published','retired'])->where(fn($q)=>$q->whereNull('congress_edition_id')->orWhere('congress_edition_id',$message->congress_edition_id))->first();
-        if (!$template || !self::validMail($template->subject_template,$template->body_template)) return null;
+        $template=$this->templateFor($message);
+        if (!$template) return null;
+        try {
+            $data=EmailTemplateContent::read($message->kind,$template->subject_template,$template->body_template);
+            if ($data) {
+                if (($message->sender_name??$data['sender'])!==$data['sender']) return null;
+                return array_replace($content,EmailTemplateContent::render($message->kind,$template->subject_template,$data,$values,$content['body']));
+            }
+        } catch (\Throwable) { return null; }
+        if (!self::validMail($template->subject_template,$template->body_template)) return null;
         $content['subject']=$template->subject_template;
         $content['body'].="\n\n".$template->body_template;
         return $content;
+    }
+
+    public static function mailValues(object $edition,string $recipient): array
+    {
+        return ['recipient_name'=>$recipient,'congress_title'=>$edition->title,'host_institution'=>$edition->host_institution??'',
+            'congress_theme'=>$edition->theme??'','venue'=>$edition->venue??''];
     }
 
     public static function validMail(string $subject, string $body): bool

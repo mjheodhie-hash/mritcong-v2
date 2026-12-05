@@ -6,6 +6,7 @@ use App\Models\EmailMessage;
 use App\Services\CommitteeInvitations;
 use App\Services\DeliveryTransport;
 use App\Services\QaMailPolicy;
+use App\Services\SystemCustomization;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Carbon;
@@ -63,16 +64,21 @@ final class SendCommitteeInvitation implements ShouldQueue
                 else {
                     $link = rtrim(config('app.url'), '/').'/personnel/invitations/'.$invite->public_id.'#'.$token;
                     if (DeliveryTransport::provider() === 'smtp') config(['mail.mailers.smtp.timeout' => 30]);
+                    $role=$invite->committee_role === 'registration_committee' ? 'Registration Committee' : 'Competition Committee';
+                    $content=app(SystemCustomization::class)->renderMail($message,['subject'=>'MRITCONG personnel invitation','body'=>''],SystemCustomization::mailValues($claimed['edition'],$invite->full_name)+['committee_role'=>$role]);
+                    if (!$content) { $status='cancelled'; $code='template_invalid'; }
+                    else {
                     $sent = Mail::mailer(DeliveryTransport::provider())->send('emails.committee-invitation', [
                         'fullName' => $invite->full_name, 'editionTitle' => $claimed['edition']->title,
-                        'committeeRole' => $invite->committee_role === 'registration_committee' ? 'Registration Committee' : 'Competition Committee',
-                        'activationUrl' => $link, 'expiry' => Carbon::parse($invite->expires_at)->timezone('Asia/Manila')->format('F j, Y, g:i A').' PHT',
-                    ], function ($mail) use ($message) {
-                        $mail->from($message->sender_email, $message->sender_name)->to($message->recipient_email, $message->recipient_name)->subject('MRITCONG personnel invitation');
+                        'committeeRole' => $role, 'activationUrl' => $link, 'expiry' => Carbon::parse($invite->expires_at)->timezone('Asia/Manila')->format('F j, Y, g:i A').' PHT',
+                        'customContent'=>$content,
+                    ], function ($mail) use ($message,$content) {
+                        $mail->from($message->sender_email, $message->sender_name)->to($message->recipient_email, $message->recipient_name)->subject($content['subject']);
                     });
                     if ($sent !== null) {
                         $status = 'accepted'; $code = null;
                         if (DeliveryTransport::provider() === 'brevo') $providerMessageId = $sent->getMessageId();
+                    }
                     }
                 }
             }

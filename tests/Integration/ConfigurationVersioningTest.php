@@ -414,7 +414,7 @@ final class ConfigurationVersioningTest extends IntegrationTestCase
     {
         $url='/admin/system-customization';
         $colors=\App\Services\SystemCustomization::COLORS;
-        $payload=['kind'=>'branding','scope'=>'global','base_version'=>0,'colors'=>$colors,'password'=>self::PASSWORD,'confirmed'=>true,'reason'=>'TEST ONLY authorized palette'];
+        $payload=['kind'=>'branding','scope'=>'global','base_version'=>0,'colors'=>$colors];
         $this->postJson($url,$payload)->assertUnauthorized();
         $this->actingAs($this->admin);
         $this->postJson($url,array_replace($payload,['colors'=>array_replace($colors,['primary_color'=>'#FFFFFF'])]))->assertUnprocessable();
@@ -433,7 +433,7 @@ final class ConfigurationVersioningTest extends IntegrationTestCase
     {
         $this->actingAs($this->admin);
         $url='/admin/system-customization';
-        $payload=['kind'=>'registration_approved','scope'=>'global','base_version'=>0,'subject'=>'TEST ONLY approved','body'=>'TEST ONLY additional instructions','password'=>self::PASSWORD,'confirmed'=>true,'reason'=>'TEST ONLY authorized'];
+        $payload=['kind'=>'registration_approved','scope'=>'global','base_version'=>0,'subject'=>'TEST ONLY approved','body'=>'TEST ONLY additional instructions'];
         $this->postJson($url,array_replace($payload,['subject'=>"TEST ONLY\nInvalid"]))->assertUnprocessable();
         $this->postJson($url,$payload)->assertRedirect($url);
         $custom=app(\App\Services\SystemCustomization::class);
@@ -449,4 +449,34 @@ final class ConfigurationVersioningTest extends IntegrationTestCase
         $this->postJson($url,$payload)->assertUnprocessable();
         $this->assertDatabaseHas('email_template_versions',['id'=>$id,'status'=>'retired']);
     }
+    public function test_custom_email_rich_content_sender_and_version_are_safe(): void
+    {
+        $this->actingAs($this->admin);
+        $url='/admin/system-customization';
+        $prefix=\App\Services\PolicyContent::PREFIX;
+        $body=$prefix.json_encode([['tag'=>'strong','children'=>['Hello {{recipient_name}}']],['tag'=>'p','children'=>['For {{congress_title}}']]]);
+        $payload=['kind'=>'committee_invitation','scope'=>'global','base_version'=>0,'subject'=>'Invitation for {{recipient_name}}','body'=>$body,'sender'=>'TEST ONLY host','email_color'=>'#032902','email_header'=>'TEST ONLY heading','email_footer'=>'TEST ONLY footer'];
+        $this->postJson($url,array_replace($payload,['email_color'=>'#FFFFFF']))->assertUnprocessable();
+        $this->postJson($url,array_replace($payload,['sender'=>"Invalid\nSender"]))->assertUnprocessable();
+        $this->postJson($url,array_replace($payload,['subject'=>'{{activation_token}}']))->assertUnprocessable();
+        $unsafe=$prefix.json_encode([['tag'=>'a','href'=>'javascript:alert(1)','children'=>['unsafe']]]);
+        $this->postJson($url,array_replace($payload,['body'=>$unsafe]))->assertUnprocessable();
+        $this->postJson($url,$payload)->assertRedirect($url);
+        $custom=app(\App\Services\SystemCustomization::class);
+        $id=$custom->templateId('committee_invitation',999);
+        self::assertNotNull($id);
+        self::assertSame('TEST ONLY host',$custom->senderName('committee_invitation',999,$id));
+        $message=(object)['email_template_version_id'=>$id,'kind'=>'committee_invitation','congress_edition_id'=>999,'sender_name'=>'TEST ONLY host'];
+        $this->postJson($url,array_replace($payload,['base_version'=>1,'sender'=>'TEST ONLY new host']))->assertRedirect($url);
+        $content=$custom->renderMail($message,['subject'=>'Original','body'=>'Mandatory content','bytes'=>'attachment'],['recipient_name'=>'<script>','congress_title'=>'TEST ONLY congress']);
+        self::assertSame('Invitation for <script>',$content['subject']);
+        self::assertStringContainsString('<strong>Hello &lt;script&gt;</strong>',$content['html']);
+        self::assertStringNotContainsString('<script>',$content['html']);
+        self::assertStringContainsString('Mandatory content',$content['body']);
+        self::assertSame('attachment',$content['bytes']);
+        self::assertSame('TEST ONLY host',$custom->senderName('committee_invitation',999,$id));
+        $message->sender_name='wrong';
+        self::assertNull($custom->renderMail($message,['subject'=>'Original','body'=>'Mandatory content']));
+    }
+
 }

@@ -226,7 +226,13 @@ final class EmailOutboxTest extends IntegrationTestCase
         Mail::purge('brevo');
         self::assertInstanceOf(\App\Mail\BrevoTransport::class, Mail::mailer('brevo')->getSymfonyTransport());
         self::assertTrue(app(CommitteeInvitations::class)->readiness()['ready']);
+        $subject='TEST ONLY invitation for {{recipient_name}}';
+        $body=\App\Services\EmailTemplateContent::encode('committee_invitation',$subject,\App\Services\PolicyContent::PREFIX.json_encode([['tag'=>'strong','children'=>['Welcome {{committee_role}}']]]),'TEST ONLY custom sender','#032902','TEST ONLY heading','TEST ONLY footer');
+        $templateId=DB::table('email_template_versions')->insertGetId(['template_key'=>'committee_invitation','version'=>1,'subject_template'=>$subject,'body_template'=>$body,'status'=>'published','created_by'=>$this->admin,'published_by'=>$this->admin,'published_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);
         $message = $this->issue();
+        self::assertSame($templateId,$message->email_template_version_id);
+        self::assertSame('TEST ONLY custom sender',$message->sender_name);
+        DB::table('email_template_versions')->where('id',$templateId)->update(['status'=>'retired','retired_at'=>now()]);
         $token = $message->payload_ciphertext['token'];
         $this->runJob($message);
         $this->runJob($message);
@@ -238,6 +244,10 @@ final class EmailOutboxTest extends IntegrationTestCase
         self::assertCount(1, $http->recorded());
         $payload = $http->recorded()[0][0]->data();
         self::assertSame(self::RECIPIENT, $payload['to'][0]['email']);
+        self::assertSame('TEST ONLY invitation for TEST ONLY invitee',$payload['subject']);
+        self::assertSame('TEST ONLY custom sender',$payload['sender']['name']);
+        self::assertStringContainsString('<strong>Welcome Registration Committee</strong>',$payload['htmlContent']);
+        self::assertStringContainsString('TEST ONLY footer',$payload['htmlContent']);
         self::assertStringContainsString('#'.$token, $payload['htmlContent']);
         self::assertNull($message->delivered_at);
     }

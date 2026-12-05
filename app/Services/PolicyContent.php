@@ -19,6 +19,42 @@ final class PolicyContent
         return self::PREFIX.json_encode($nodes, JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
     }
 
+    public static function normalizeEmail(string $content): string
+    {
+        if (!str_starts_with($content,self::PREFIX)) {
+            if (mb_strlen($content)>5000 || preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/',$content)) throw new InvalidArgumentException('Invalid email instructions.');
+            return $content;
+        }
+        [$nodes,$text]=self::decode($content);
+        if (mb_strlen($text)>5000 || preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/',$text)) throw new InvalidArgumentException('Invalid email instructions.');
+        return self::PREFIX.json_encode($nodes,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
+    }
+
+    public static function plainEmail(string $content, ?callable $replace=null): string
+    {
+        $replace ??= static fn(string $s)=>$s;
+        if (!str_starts_with($content,self::PREFIX)) return $replace($content);
+        [$nodes]=self::decode($content);
+        $walk=static function(array $nodes) use (&$walk,$replace): string {
+            $out='';
+            foreach ($nodes as $node) {
+                if (is_string($node)) { $out.=$replace($node); continue; }
+                $out.=$walk($node['children']);
+                if ($node['tag']==='a') $out.=' ('.$node['href'].')';
+                if (in_array($node['tag'],['p','h2','h3','li','br','div'],true)) $out.="\n";
+            }
+            return $out;
+        };
+        return $walk($nodes);
+    }
+
+    public static function emailHtml(string $content, callable $replace): string
+    {
+        if (!str_starts_with($content,self::PREFIX)) return nl2br(htmlspecialchars($replace($content),ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8'));
+        [$nodes]=self::decode($content);
+        return self::render($nodes,$replace);
+    }
+
     private static function decode(string $content): array
     {
         if (strlen($content)>80000) throw new InvalidArgumentException('Policy is too large.');
@@ -61,15 +97,15 @@ final class PolicyContent
         catch (\Throwable) { return htmlspecialchars($content,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8'); }
     }
 
-    private static function render(array $nodes): string
+    private static function render(array $nodes, ?callable $replace=null): string
     {
         $out='';
         foreach($nodes as $node){
-            if(is_string($node)){ $out.=htmlspecialchars($node,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8'); continue; }
+            if(is_string($node)){ $out.=htmlspecialchars($replace ? $replace($node) : $node,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8'); continue; }
             $tag=$node['tag'];
             if($tag==='br'){ $out.='<br>'; continue; }
             $attr=$tag==='a'?' href="'.htmlspecialchars($node['href'],ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8').'" rel="noopener noreferrer"':'';
-            $out.='<'.$tag.$attr.'>'.self::render($node['children']).'</'.$tag.'>';
+            $out.='<'.$tag.$attr.'>'.self::render($node['children'],$replace).'</'.$tag.'>';
         }
         return $out;
     }

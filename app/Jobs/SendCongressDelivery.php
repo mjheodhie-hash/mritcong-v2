@@ -36,7 +36,10 @@ final class SendCongressDelivery implements ShouldQueue
             if(!$service->ready()||!QaMailPolicy::permitsMessage($m,DB::table('congress_editions')->where('id',$m->congress_edition_id)->first())||!($content=$service->content($m))){$status='cancelled';$code='credential_or_configuration_invalid';}
             else{
                 if(DeliveryTransport::provider()==='smtp')config(['mail.mailers.smtp.timeout'=>30]);
-                $sent=Mail::mailer(DeliveryTransport::provider())->raw($content['body'],function($mail)use($m,$content){$mail->from($m->sender_email,$m->sender_name)->to($m->recipient_email,$m->recipient_name)->subject($content['subject'])->attachData($content['bytes'],$content['name'],['mime'=>$content['mime']]);});
+                $callback=function($mail)use($m,$content){$mail->from($m->sender_email,$m->sender_name)->to($m->recipient_email,$m->recipient_name)->subject($content['subject'])->attachData($content['bytes'],$content['name'],['mime'=>$content['mime']]);};
+                if (isset($content['html'])) {
+                    $sent=Mail::mailer(DeliveryTransport::provider())->html($content['html'],function($mail)use($callback,$content){$callback($mail);$mail->getSymfonyMessage()->text($content['body']);});
+                } else $sent=Mail::mailer(DeliveryTransport::provider())->raw($content['body'],$callback);
                 if($sent!==null){$status='accepted';$code=null;if(DeliveryTransport::provider()==='brevo')$providerMessageId=$sent->getMessageId();}
             }
         }catch(\Throwable){/* A transport failure may occur after acceptance. Never retry automatically. */}

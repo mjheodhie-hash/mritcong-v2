@@ -92,13 +92,15 @@ final class CommitteeInvitations
             'token_hash' => hash('sha256', $token), 'invited_by' => $admin, 'issued_at' => $now,
             'expires_at' => $expires, 'created_at' => $now, 'updated_at' => $now,
         ]);
+        $custom=app(SystemCustomization::class);
+        $templateId=$custom->templateId('committee_invitation',(int)$data['congress_edition_id']);
         $message = new EmailMessage;
         $message->forceFill([
             'public_id' => (string) Str::uuid(), 'idempotency_key' => hash('sha256', 'committee_invitation:'.$publicId),
             'congress_edition_id' => $data['congress_edition_id'], 'kind' => 'committee_invitation',
             'committee_invitation_id' => $id, 'recipient_type' => 'invitee', 'recipient_email' => $data['email'],
             'recipient_name' => $data['full_name'], 'sender_email' => config('mail.from.address'),
-            'sender_name' => config('mail.from.name'), 'payload_ciphertext' => ['token' => $token],
+            'email_template_version_id'=>$templateId, 'sender_name' => $custom->senderName('committee_invitation',(int)$data['congress_edition_id'],$templateId), 'payload_ciphertext' => ['token' => $token],
             'status' => 'pending', 'available_at' => $now, 'expires_at' => $expires, 'max_attempts' => 1,
             'requested_by' => $admin, 'resend_of_id' => $previous?->id,
             'resend_reason' => $previous ? $data['reason'] : null,
