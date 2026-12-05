@@ -65,7 +65,10 @@ fi
 apache2-foreground "${apache_args[@]}" &
 web_pid=$!
 # setpriv drops privileges without a wrapper process, so signals reach the PHP worker.
+# It otherwise inherits root's HOME; libpq then tries /root/.postgresql as www-data.
+# Keep the existing TLS trust bundle and all application environment variables.
 setpriv --reuid=www-data --regid=www-data --init-groups -- \
+    env HOME=/var/www USER=www-data LOGNAME=www-data \
     php artisan queue:work database --queue=mritcong-qa-mail --sleep=3 --tries=1 --timeout=60 --memory=192 --quiet &
 worker_pid=$!
 shutdown() {
