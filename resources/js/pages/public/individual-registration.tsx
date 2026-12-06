@@ -1,3 +1,4 @@
+import RegistrationProgress from '@/components/registration-progress';
 import { Head, Link, router, useForm } from '@inertiajs/react';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
@@ -10,7 +11,7 @@ type Institution = { id: number; name: string; abbreviation: string | null };
 type Method = { id: number; provider_name: string; account_name: string; account_number: string; instructions: string; qr: string | null };
 type Config = { questions:Question[]; title: string; revision: string; fee: number; policy: { title: string; version: number; content: string }; terms: string; refund: string; institutions: Institution[]; methods: Method[]; receiptLimit: number; evidenceLimit:number };
 type Props = { internal:boolean; walkIn:boolean; configuration: Config | null; agreed: boolean; ticketKey: string | null; completed: { reference: string } | null };
-const input = 'mt-1 block w-full rounded-lg border border-border bg-white px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-ring';
+const input = 'mt-1 block w-full rounded-lg border border-border bg-card px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-ring';
 const primary = 'mrit-button mrit-button--primary disabled:cursor-not-allowed disabled:opacity-50';
 const money = (c: number) => new Intl.NumberFormat('en-PH', { style:'currency', currency:'PHP' }).format(c/100);
 function Field({label,children,error}:{label:string;children:ReactNode;error?:string}) {
@@ -19,17 +20,17 @@ function Field({label,children,error}:{label:string;children:ReactNode;error?:st
 function Notice({title,content,close}:{title:string;content:string;close:()=>void}) {
     const dialog=useRef<HTMLDialogElement>(null);
     useEffect(()=>{ const el=dialog.current; if(el && !el.open) el.showModal(); return ()=>{if(el?.open)el.close();};},[]);
-    return <dialog ref={dialog} onCancel={close} className="m-auto max-h-[85dvh] w-[min(92vw,680px)] rounded-2xl border border-border bg-white p-0 shadow-xl backdrop:bg-black/40">
-        <div className="sticky top-0 flex items-center justify-between gap-4 border-b bg-white p-4"><h2 className="font-heading text-xl font-bold">{title}</h2><button type="button" className="rounded-md border px-3 py-1" onClick={close}>Close</button></div>
+    return <dialog ref={dialog} onCancel={close} className="m-auto max-h-[85dvh] w-[min(92vw,680px)] rounded-2xl border border-border bg-card p-0 shadow-xl backdrop:bg-black/40">
+        <div className="sticky top-0 flex items-center justify-between gap-4 border-b bg-card p-4"><h2 className="font-heading text-xl font-bold">{title}</h2><button type="button" className="rounded-md border px-3 py-1" onClick={close}>Close</button></div>
         <div className="p-5"><PolicyDocument content={content}/></div>
     </dialog>;
 }
 function Agreements({c,internal,path}:{c:Config;internal:boolean;path:string}) {
     const form=useForm({revision:c.revision,privacy:false,terms:false,refund:false});
     const [notice,setNotice]=useState<{title:string;content:string}|null>(null);
-    const agreements=[{key:'privacy' as const,title:c.policy.title+` (Version ${c.policy.version})`,content:c.policy.content},{key:'terms' as const,title:'Registration Terms and Conditions',content:c.terms},{key:'refund' as const,title:'No-refund Policy',content:c.refund}];
+    const agreements=[{key:'privacy' as const,title:c.policy.title,content:c.policy.content},{key:'terms' as const,title:'Registration Terms and Conditions',content:c.terms},{key:'refund' as const,title:'No-refund Policy',content:c.refund}];
     return <form className="space-y-4" onSubmit={e=>{e.preventDefault();form.post(path+'/acknowledge');}}>
-        <h2 className="font-heading text-xl font-bold">Before you register</h2><p>{internal?'Verify the participant has signed the current policies before encoding their personal information.':'Read and acknowledge each policy before entering your personal information.'}</p>
+        <h2 className="font-heading text-xl font-bold">Before you register</h2><p>{internal?'Verify the participant has signed the current policies before encoding their personal information.':'Read and agree to each policy before entering your personal information.'}</p>
         {agreements.map(a=><div key={a.key} className="rounded-xl border p-4"><div className="flex items-start gap-3"><input id={`agreement-${a.key}`} className="mt-1 size-4 accent-primary" type="checkbox" checked={form.data[a.key]} onChange={e=>form.setData(a.key,e.target.checked)}/><div><label htmlFor={`agreement-${a.key}`}>{internal?'I verified the participant acknowledged the':`I have read and ${a.key==='privacy'?'acknowledge':'agree to'} the`} </label><button type="button" className="font-semibold text-primary underline" onClick={()=>setNotice(a)}>{a.title}</button>.</div></div>{form.errors[a.key]&&<p className="mt-2 text-sm text-red-700">{form.errors[a.key]}</p>}</div>)}
         {form.errors.revision&&<p role="alert" className="text-red-700">{form.errors.revision}</p>}
         <button className={primary} disabled={form.processing||!form.data.privacy||!form.data.terms||!form.data.refund}>Continue to registration</button>
@@ -70,7 +71,7 @@ function RegistrationForm({c,keyValue,internal,path,walkIn}:{c:Config;keyValue:s
             {c.fee===0?<p className="rounded-lg border p-4 font-semibold">Free registration. No payment or receipt is needed.</p>:<section className="space-y-4 rounded-xl border bg-accent/30 p-4">
                 <h3 className="font-heading text-lg font-bold">Payment details</h3><p className="text-2xl font-bold text-primary">{money(c.fee)}</p>
                 <Field label="Payment method" error={form.errors.payment_method_id}><select className={input} required value={form.data.payment_method_id} onChange={e=>form.setData('payment_method_id',e.target.value)}><option value="">Select payment method</option>{c.methods.map(m=><option key={m.id} value={m.id}>{m.provider_name}</option>)}</select></Field>
-                {method&&<div className="rounded-lg border bg-white p-3"><p><strong>{method.provider_name}</strong></p><p>Account name: {method.account_name}</p><p>Account number: {method.account_number}</p><p className="whitespace-pre-wrap">{method.instructions}</p>{method.qr&&<img className="mt-3 max-h-64 max-w-full" src={method.qr} alt="Official payment QR code"/>}</div>}
+                {method&&<div className="rounded-lg border bg-card p-3"><p><strong>{method.provider_name}</strong></p><p>Account name: {method.account_name}</p><p>Account number: {method.account_number}</p><p className="whitespace-pre-wrap">{method.instructions}</p>{method.qr&&<img className="mt-3 max-h-64 max-w-full" src={method.qr} alt="Official payment QR code"/>}</div>}
                 <div className="grid gap-4 sm:grid-cols-2">
                     <Field label="Payment reference" error={form.errors.payment_reference}><input className={input} required placeholder="e.g. Reference number shown on receipt" value={form.data.payment_reference} onChange={e=>form.setData('payment_reference',e.target.value)}/></Field>
                     <Field label="Amount paid (PHP)" error={form.errors.payment_amount}><input className={input} required inputMode="decimal" pattern="[0-9]+(\.[0-9]{1,2})?" placeholder="e.g. 500.00" value={form.data.payment_amount} onChange={e=>form.setData('payment_amount',e.target.value)}/></Field>
@@ -90,7 +91,7 @@ function RegistrationForm({c,keyValue,internal,path,walkIn}:{c:Config;keyValue:s
 export default function IndividualRegistration({configuration:c,agreed,ticketKey,completed,internal,walkIn}:Props) {
     const path=internal?'/manage/registrations/internal-individual':'/register/individual';
     const Layout=internal?AppLayout:PublicLayout;
-    return <Layout><Head title="Individual Registration"/><section className="mrit-section"><div className="mrit-container max-w-3xl"><Link href={internal?"/manage/registrations":"/#register"} className="text-sm font-semibold text-primary underline">{internal?'Back to Registrations and Payments':'Back to Registration Options'}</Link><div className="my-5"><h1 className="font-heading text-3xl font-extrabold text-brand-deep">{internal?"Internal Individual Registration":"Individual Registration"}</h1>{c&&<p className="mt-2">{c.title}</p>}</div><article className="mrit-public-card">
+    return <Layout><Head title="Individual Registration"/><section className="mrit-section"><div className="mrit-container max-w-3xl"><Link href={internal?"/manage/registrations":"/#register"} className="text-sm font-semibold text-primary underline">{internal?'Back to Registrations and Payments':'Back to Registration Options'}</Link><div className="my-5"><h1 className="font-heading text-3xl font-extrabold text-brand-deep">{internal?"Internal Individual Registration":"Individual Registration"}</h1>{c&&<p className="mt-2">{c.title}</p>}</div>{(c||completed)&&<RegistrationProgress step={completed?2:agreed&&ticketKey?1:0}/>}<article className="mrit-public-card">
         {completed?<div className="space-y-3"><h2 className="font-heading text-xl font-bold">Registration submitted</h2><p>Your reference number:</p><p className="break-all font-heading text-2xl font-bold text-primary">{completed.reference}</p><p>Save this number. Your registration is pending payment review. It is not yet approved.</p><button type="button" className="mrit-button mrit-button--outline" onClick={()=>router.post(path+'/restart')}>Start another registration</button></div>
         :!c?<div><h2 className="font-heading text-xl font-bold">Registration is unavailable</h2><p className="mt-2">{internal?"Internal encoding is disabled or the published requirements are incomplete. Contact the administrator.":"There is no open individual registration with complete published requirements. Check the congress information for updates."}</p></div>
         :agreed&&ticketKey?<RegistrationForm key={ticketKey} c={c} keyValue={ticketKey} internal={internal} path={path} walkIn={walkIn}/>:<Agreements key={c.revision} c={c} internal={internal} path={path}/>}

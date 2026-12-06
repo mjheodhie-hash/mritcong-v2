@@ -28,13 +28,12 @@ function SidebarContents() {
         </SidebarHeader>
         <SidebarContent className="gap-3 py-3">
             {workspace && <NavMain label="Overview" items={[{ title: 'Dashboard', href: dashboard(), icon: LayoutGrid }]} />}
-            {(admin || workspace?.role === 'registration_committee') && <NavMain label="Registration" items={[{title:'Registrations and Payments',href:'/manage/registrations',icon:ClipboardList},{title:"Attendance",href:"/manage/attendance",icon:CalendarDays},{title:"Evaluation",href:"/manage/evaluation",icon:FileText},{title:"Certificates",href:"/manage/certificates",icon:FileText},{title:"Reports",href:"/manage/reports",icon:ClipboardList}]} />}
-            {(admin || workspace?.role === "competition_committee") && <NavMain label="Competitions" items={[{title:"Competition Management",href:"/manage/competitions",icon:ClipboardList}]} />}
+            {(admin || workspace?.role === 'registration_committee') && <NavMain label="Registration & Attendance" items={[{title:'Registrations and Payments',href:'/manage/registrations',icon:ClipboardList},{title:"Attendance",href:"/manage/attendance",icon:CalendarDays},{title:"Evaluation",href:"/manage/evaluation",icon:FileText},{title:"Certificates",href:"/manage/certificates",icon:FileText},{title:"Reports",href:"/manage/reports",icon:ClipboardList}]} />}
+            {(admin || workspace?.role === "competition_committee") && <NavMain label="Competitions" items={[{title:"Competitions",href:"/manage/competitions",icon:ClipboardList}]} />}
             {admin && <>
                 <NavMain label="Congress" items={[{ title: 'Congress Management', href: '/admin/congress-editions', icon: CalendarDays }]} />
-                <NavMain label="System" items={[{title:"System Appearance & Email",href:"/admin/system-customization",icon:Settings}]} />
-                <NavMain label="Policies" items={[{title:"Privacy Policies",href:"/admin/registration-privacy",icon:FileText}]} />
-                <NavMain label="User Management" items={[{ title: 'Personnel Management', href: '/admin/personnel', icon: UsersRound }, { title: 'Committee Invitations', href: '/admin/committee-invitations', icon: Mail }]} />
+                <NavMain label="System Settings" items={[{title:"System Appearance & Email",href:"/admin/system-customization",icon:Settings},{title:"Privacy Policies",href:"/admin/registration-privacy",icon:FileText}]} />
+                <NavMain label="Personnel" items={[{ title: 'Personnel Management', href: '/admin/personnel', icon: UsersRound }, { title: 'Committee Invitations', href: '/admin/committee-invitations', icon: Mail }]} />
             </>}
             <NavMain label="Account" items={account} />
         </SidebarContent>

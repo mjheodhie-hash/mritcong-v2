@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import ts from 'typescript';
+const {outputText}=ts.transpileModule(readFileSync(new URL('../resources/js/lib/record-list.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}});
+const {visibleRecords,selectableIds}=await import('data:text/javascript;base64,'+Buffer.from(outputText).toString('base64'));
+const rows=[{id:3,name:'Zoe 10',status:'Pending',school:'DWCC'},{id:1,name:'Ana',status:'Approved',school:'DWCC'},{id:2,name:'Zoe 2',status:'Pending',school:'Other'}];
+const opts={text:r=>[r.name,r.school].join(' '),name:r=>r.name,status:r=>r.status};
+const ids=rs=>rs.map(r=>r.id);
+assert.deepEqual(ids(visibleRecords(rows,opts,'','', 'original')),[3,1,2]);
+assert.deepEqual(ids(visibleRecords(rows,opts,' dwcc   zoe ','','original')),[3]);
+assert.deepEqual(ids(visibleRecords(rows,opts,'','Pending','asc')),[2,3]);
+assert.deepEqual(ids(visibleRecords(rows,opts,'','','desc')),[3,2,1]);
+assert.deepEqual(ids(visibleRecords(rows,opts,'not found','','asc')),[]);
+assert.deepEqual(ids(rows),[3,1,2]);
+assert.deepEqual(selectableIds([{id:1,present:true},{id:2,present:false},{id:3,present:false}]),[2,3]);
+assert.deepEqual(selectableIds([{id:1,present:true}]),[]);
+console.log('Record-list verification: 8 checks passed.');
