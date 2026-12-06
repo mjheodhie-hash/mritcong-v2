@@ -292,6 +292,38 @@ final class EmailOutboxTest extends IntegrationTestCase
         self::assertSame('array', config('mail.default'));
     }
 
+    public function test_live_mail_uses_only_the_official_queue_and_new_scoped_messages(): void
+    {
+        $old = $this->issue('old@example.invalid');
+        self::assertSame('default', DB::table('jobs')->sole()->queue);
+        $this->travelTo(now()->addMinute());
+        DB::table('congress_editions')->where('id', $this->edition)->update(['slug'=>'9th-mimaropa-regional-it-congress']);
+        $http = new \Illuminate\Http\Client\Factory;
+        $http->preventStrayRequests();
+        $http->fake(['https://api.brevo.com/v3/smtp/email'=>\Illuminate\Http\Client\Factory::response(['messageId'=>'<live-provider@example.invalid>'],201)]);
+        app()->instance(\Illuminate\Http\Client\Factory::class,$http);
+        config(['mail.default'=>'array','mail.mailers'=>['array'=>['transport'=>'array'],'brevo'=>['transport'=>'brevo','key'=>'TEST ONLY']],
+            'mail.qa'=>['enabled'=>false,'live_enabled'=>true,'live_edition_slug'=>'9th-mimaropa-regional-it-congress','live_not_before'=>now()->utc()->format('Y-m-d\\TH:i:s\\Z')]]);
+        Mail::purge('brevo');
+        self::assertTrue(app(CommitteeInvitations::class)->readiness()['ready']);
+        $this->runJob($old);
+        self::assertSame('pending',$old->fresh()->status->value);
+        self::assertCount(0,$http->recorded());
+        $message=$this->issue();
+        self::assertSame(1, DB::table('jobs')->where('queue',\App\Services\QaMailPolicy::LIVE_QUEUE)->count());
+        self::assertSame(0, DB::table('jobs')->where('queue',\App\Services\QaMailPolicy::QUEUE)->count());
+        $job=Queue::connection('database')->pop(\App\Services\QaMailPolicy::LIVE_QUEUE);
+        self::assertNotNull($job);
+        $job->fire();
+        self::assertTrue($job->isDeleted());
+        $this->runJob($message);
+        $this->assertTerminal($message,'accepted');
+        self::assertCount(1,$http->recorded());
+        self::assertSame(self::RECIPIENT,$http->recorded()[0][0]->data()['to'][0]['email']);
+        self::assertSame(1, DB::table('jobs')->where('queue','default')->count());
+        self::assertSame('array',config('mail.default'));
+    }
+
     public function test_transport_exception_is_uncertain_and_never_automatically_retried(): void
     {
         $message = $this->issue();

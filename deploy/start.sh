@@ -7,11 +7,16 @@ fail(){ printf '%s\n' "Startup blocked: $1" >&2; exit 1; }
 [[ "${SESSION_SECURE_COOKIE:-}" == true ]] || fail 'Secure cookies are required.'
 # The default Laravel mailer remains in memory; only explicitly scoped outbox jobs can use Brevo.
 [[ "${MAIL_MAILER:-}" == array ]] || fail 'Default mailer must remain array.'
-case "${MRITCONG_QA_MAIL_ENABLED:-false}" in
-    false) [[ "${MRITCONG_DELIVERY_ENABLED:-false}" == false && "${MRITCONG_INVITATIONS_ENABLED:-false}" == false ]] || fail 'Keep live outbox flags disabled outside hosted QA.' ;;
-    true) [[ "${MRITCONG_DELIVERY_ENABLED:-false}" == true && "${MRITCONG_INVITATIONS_ENABLED:-false}" == true && -n "${BREVO_API_KEY:-}" ]] || fail 'QA requires both delivery flags and a Brevo API key.' ;;
-    *) fail 'Set MRITCONG_QA_MAIL_ENABLED to true or false.' ;;
+mail_queue=''
+case "${MRITCONG_QA_MAIL_ENABLED:-false}:${MRITCONG_LIVE_MAIL_ENABLED:-false}" in
+    false:false) [[ "${MRITCONG_DELIVERY_ENABLED:-false}" == false && "${MRITCONG_INVITATIONS_ENABLED:-false}" == false ]] || fail 'Keep delivery flags disabled when both hosted mail modes are off.' ;;
+    true:false) mail_queue='mritcong-qa-mail' ;;
+    false:true) mail_queue='mritcong-live-mail'; [[ -z "${MRITCONG_QA_CREATION_EDITION_NUMBER:-}" ]] || fail 'Clear QA edition creation designation for live mail.' ;;
+    *) fail 'Choose at most one hosted mail mode.' ;;
 esac
+if [[ -n "$mail_queue" ]]; then
+    [[ "${MRITCONG_DELIVERY_ENABLED:-false}" == true && "${MRITCONG_INVITATIONS_ENABLED:-false}" == true && -n "${BREVO_API_KEY:-}" ]] || fail 'Hosted mail requires both delivery flags and a Brevo API key.'
+fi
 [[ -n "${APP_KEY:-}" && -n "${DB_PASSWORD:-}" ]] || fail 'Missing required application or database secret.'
 [[ "${APP_URL:-}" =~ ^https://[a-zA-Z0-9-]+\.up\.railway\.app/?$ ]] || fail 'Set APP_URL to the exact generated HTTPS Railway domain.'
 [[ "${DB_CONNECTION:-}" == pgsql && "${DB_HOST:-}" =~ ^[a-zA-Z0-9.-]+\.pooler\.supabase\.com$ && "${DB_PORT:-}" == 5432 && "${DB_DATABASE:-}" == postgres && "${DB_SSLMODE:-}" == verify-full && -z "${DB_URL:-}" ]] || fail 'Use the Supabase session pooler, separate DB variables and verified TLS.'
@@ -57,7 +62,7 @@ a2dismod mpm_event mpm_worker
 a2enmod mpm_prefork
 
 apache2ctl -t "${apache_args[@]}"
-if [[ "${MRITCONG_QA_MAIL_ENABLED:-false}" == false ]]; then
+if [[ -z "$mail_queue" ]]; then
     exec apache2-foreground "${apache_args[@]}"
 fi
 # One container, one dedicated worker. Never drain the default/historical queue.
@@ -69,7 +74,7 @@ web_pid=$!
 # Keep the existing TLS trust bundle and all application environment variables.
 setpriv --reuid=www-data --regid=www-data --init-groups -- \
     env HOME=/var/www USER=www-data LOGNAME=www-data \
-    php artisan queue:work database --queue=mritcong-qa-mail --sleep=3 --tries=1 --timeout=60 --memory=192 --quiet &
+    php artisan queue:work database --queue="$mail_queue" --sleep=3 --tries=1 --timeout=60 --memory=192 --quiet &
 worker_pid=$!
 shutdown() {
     trap - TERM INT
@@ -78,9 +83,9 @@ shutdown() {
     wait "$worker_pid" 2>/dev/null || true
 }
 trap 'shutdown; exit 0' TERM INT
-printf '%s\n' 'Restricted QA email worker started.'
+printf 'Scoped hosted email worker started: %s\n' "$mail_queue"
 set +e
 wait -n "$web_pid" "$worker_pid"
 set -e
 shutdown
-fail 'Web server or QA worker stopped; restart required.'
+fail 'Web server or hosted email worker stopped; restart required.'

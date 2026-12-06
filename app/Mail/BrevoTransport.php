@@ -43,7 +43,7 @@ final class BrevoTransport extends AbstractTransport
             throw new TransportException('Brevo requires the configured sender and exactly one intended recipient.');
         }
         if ($this->recipientGuard !== null && !($this->recipientGuard)($to[0]->getAddress())) {
-            throw new TransportException('Recipient is not authorized for hosted QA email.');
+            throw new TransportException('Recipient is not authorized for hosted email.');
         }
         $address = static fn (Address $a): array => array_filter([
             'email' => $a->getAddress(), 'name' => $a->getName(),

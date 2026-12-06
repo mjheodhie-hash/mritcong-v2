@@ -6,10 +6,26 @@ use DateTimeImmutable;
 use DateTimeZone;
 use Illuminate\Support\Facades\DB;
 
-/** A deliberately limited, opt-in hosted QA delivery policy. Never rewrites recipients. */
+/** Fail-closed hosted delivery policy. QA and official congresses use distinct queues and cutoffs. Never rewrites recipients. */
 final class QaMailPolicy
 {
     public const QUEUE = 'mritcong-qa-mail';
+    public const LIVE_QUEUE = 'mritcong-live-mail';
+
+    public function live(): bool
+    {
+        return ($this->settings['live_enabled'] ?? false) === true && ($this->settings['enabled'] ?? false) === false;
+    }
+
+    public static function queueName(): string
+    {
+        return self::current()->live() ? self::LIVE_QUEUE : self::QUEUE;
+    }
+
+    private function editionSlug(): mixed
+    {
+        return $this->settings[$this->live() ? 'live_edition_slug' : 'edition_slug'] ?? '';
+    }
 
     public function __construct(private readonly array $settings) {}
 
@@ -20,7 +36,7 @@ final class QaMailPolicy
 
     public static function enforced(): bool
     {
-        return app()->isProduction() || config('mail.qa.enabled') === true;
+        return app()->isProduction() || config('mail.qa.enabled') === true || config('mail.qa.live_enabled') === true;
     }
 
     private function recipients(): array
@@ -37,7 +53,7 @@ final class QaMailPolicy
 
     private function cutoff(): ?DateTimeImmutable
     {
-        $value = $this->settings['not_before'] ?? '';
+        $value = $this->settings[$this->live() ? 'live_not_before' : 'not_before'] ?? '';
         if (!is_string($value) || !preg_match('/\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\z/D', $value)) return null;
         $date = DateTimeImmutable::createFromFormat('!Y-m-d\TH:i:s\Z', $value, new DateTimeZone('UTC'));
         return $date && $date->format('Y-m-d\TH:i:s\Z') === $value ? $date : null;
@@ -45,20 +61,27 @@ final class QaMailPolicy
 
     public function valid(): bool
     {
-        $slug = $this->settings['edition_slug'] ?? '';
-        return ($this->settings['enabled'] ?? false) === true
+        $slug = $this->editionSlug();
+        if ($this->live()) {
+            return is_string($slug) && !str_starts_with($slug, 'qa-')
+                && preg_match('/\A[1-9][0-9]*(?:st|nd|rd|th)-mimaropa-regional-it-congress(?:-[a-z0-9]+(?:-[a-z0-9]+)*)?\z/D', $slug) === 1
+                && in_array($this->settings['creation_edition_number'] ?? '', ['', null], true) && $this->cutoff() !== null;
+        }
+        return ($this->settings['enabled'] ?? false) === true && ($this->settings['live_enabled'] ?? false) === false
             && is_string($slug) && preg_match('/\Aqa-[a-z0-9]+(?:-[a-z0-9]+)*\z/D', $slug) === 1
             && $this->recipients() !== [] && $this->cutoff() !== null;
     }
 
     public function allowsRecipient(string $email): bool
     {
-        return $this->valid() && in_array(strtolower($email), $this->recipients(), true);
+        return $this->valid() && ($this->live()
+            ? !str_contains($email, '*') && filter_var($email, FILTER_VALIDATE_EMAIL) !== false
+            : in_array(strtolower($email), $this->recipients(), true));
     }
 
     public function allowsEdition(?object $edition): bool
     {
-        return $this->valid() && $edition !== null && $edition->slug === $this->settings['edition_slug']
+        return $this->valid() && $edition !== null && $edition->slug === $this->editionSlug()
             && $edition->status === 'published' && (bool) $edition->is_current;
     }
 

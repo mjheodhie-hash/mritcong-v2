@@ -82,7 +82,7 @@ final class CommitteeInvitations
     {
         if (QaMailPolicy::enforced() && (!QaMailPolicy::current()->allowsRecipient($data['email'])
             || !QaMailPolicy::current()->allowsEdition(DB::table('congress_editions')->where('id', $data['congress_edition_id'])->first()))) {
-            $this->reject('Hosted QA email is restricted to approved recipients and the designated QA congress.');
+            $this->reject('Email delivery is restricted to the authorized congress and eligible recipients.');
         }
         $now = now(); $expires = $now->addHours(self::HOURS);
         $token = bin2hex(random_bytes(32)); $publicId = (string) Str::uuid();
@@ -129,7 +129,7 @@ final class CommitteeInvitations
         try {
             if (!QaMailPolicy::permitsDispatch($messageId)) return;
             $job = new SendCommitteeInvitation($messageId);
-            if (QaMailPolicy::enforced()) $job->onQueue(QaMailPolicy::QUEUE);
+            if (QaMailPolicy::enforced()) $job->onQueue(QaMailPolicy::queueName());
             \Illuminate\Support\Facades\Bus::dispatch($job);
         }
         catch (Throwable) { /* Recover pending records with the explicit outbox command. */ }

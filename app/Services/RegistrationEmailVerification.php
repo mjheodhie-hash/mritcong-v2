@@ -63,7 +63,7 @@ final class RegistrationEmailVerification
             if($old)$q->update($values);else DB::table('registration_email_verifications')->insert($values+['ticket_key'=>$ticket['key'],'congress_edition_id'=>$e->id,'kind'=>$kind,'revision'=>$ticket['revision'],'created_at'=>now()]);
             RateLimiter::hit($limit,86400);
             $job=new SendRegistrationVerification($ticket['key'],$requestId,$code);
-            if(QaMailPolicy::enforced())$job->onQueue(QaMailPolicy::QUEUE);
+            if(QaMailPolicy::enforced())$job->onQueue(QaMailPolicy::queueName());
             Bus::dispatch($job);
         });
     }

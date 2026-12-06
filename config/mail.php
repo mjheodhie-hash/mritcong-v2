@@ -20,6 +20,9 @@ return [
     'qa' => [
         'creation_edition_number' => env('MRITCONG_QA_CREATION_EDITION_NUMBER', ''),
         'enabled' => env('MRITCONG_QA_MAIL_ENABLED', false),
+        'live_enabled' => env('MRITCONG_LIVE_MAIL_ENABLED', false),
+        'live_edition_slug' => env('MRITCONG_LIVE_EDITION_SLUG', ''),
+        'live_not_before' => env('MRITCONG_LIVE_MAIL_NOT_BEFORE', ''),
         'edition_slug' => env('MRITCONG_QA_EDITION_SLUG', ''),
         'recipients' => env('MRITCONG_QA_RECIPIENTS', ''),
         'not_before' => env('MRITCONG_QA_MAIL_NOT_BEFORE', ''),

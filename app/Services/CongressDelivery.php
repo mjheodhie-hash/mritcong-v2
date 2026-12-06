@@ -26,7 +26,7 @@ final class CongressDelivery
         try {
             if (!QaMailPolicy::permitsDispatch($id)) return;
             $job = new SendCongressDelivery($id);
-            if (QaMailPolicy::enforced()) $job->onQueue(QaMailPolicy::QUEUE);
+            if (QaMailPolicy::enforced()) $job->onQueue(QaMailPolicy::queueName());
             \Illuminate\Support\Facades\Bus::dispatch($job);
         } catch (\Throwable) { /* Durable pending record remains recoverable. */ }
     }
