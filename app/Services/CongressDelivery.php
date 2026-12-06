@@ -60,9 +60,38 @@ final class CongressDelivery
     {
         $c=DB::table('certificates')->where('id',$id)->sole();$p=DB::table('participants')->where('id',$c->participant_id)->sole();
         // Never send a member's certificate to a representative without a verified individual destination.
-        if(!filter_var($p->email,FILTER_VALIDATE_EMAIL))return;
+        $email=CertificateDeliveryAddress::destination($p,CertificateDeliveryAddress::submission($p));
+        if(!$email)return;
         $this->record(['idempotency_key'=>hash('sha256','certificate|'.$id),'kind'=>'certificate_issued','congress_edition_id'=>$c->congress_edition_id,'registration_id'=>$c->registration_id,
-            'participant_id'=>$p->id,'occupant_version'=>$c->occupant_version,'certificate_id'=>$id,'recipient_type'=>'member','recipient_email'=>$p->email,'recipient_name'=>$c->recipient_name,'requested_by'=>$actor]);
+            'participant_id'=>$p->id,'occupant_version'=>$c->occupant_version,'certificate_id'=>$id,'recipient_type'=>'member','recipient_email'=>$email,'recipient_name'=>$c->recipient_name,'requested_by'=>$actor]);
+    }
+    /** Explicit staff retry, never an automatic repeat of an accepted or ambiguous send. */
+    public function resendCertificate(object $edition, object $cert, int $actor, string $reason): void
+    {
+        abort_unless($this->ready(),409,'Certificate email delivery is not ready.');
+        abort_unless(DB::table('edition_settings')->where('congress_edition_id',$edition->id)->where('status','published')->where('certificate_generation_enabled',true)->where('certificate_delivery_enabled',true)->exists(),409,'Certificate email delivery is disabled.');
+        abort_unless((int)$cert->congress_edition_id===(int)$edition->id && app(CertificateIssuance::class)->valid($cert) && !$cert->revoked_at,409,'Certificate is no longer valid.');
+        $p=DB::table('participants')->where('id',$cert->participant_id)->where('occupant_version',$cert->occupant_version)->where('status','active')->first();
+        $email=$p?CertificateDeliveryAddress::destination($p,CertificateDeliveryAddress::submission($p)):null;
+        abort_unless($email && QaMailPolicy::permitsMessage((object)['kind'=>'certificate_issued','congress_edition_id'=>$edition->id,'recipient_email'=>$email,'created_at'=>now()],$edition),409,'No eligible email destination is available.');
+        $history=DB::table('email_messages')->where('certificate_id',$cert->id)->where('kind','certificate_issued');
+        $previous=(clone $history)->orderByDesc('id')->lockForUpdate()->first();
+        if(!$previous){$this->certificate($cert->id,$actor);return;}
+        abort_unless(in_array($previous->status,['failed','bounced','cancelled'],true),409,'Only a failed, bounced or cancelled certificate email can be retried. Accepted or uncertain messages are not retried.');
+        abort_if((clone $history)->where('created_at','>',now()->subMinute())->exists() || (clone $history)->whereNotNull('resend_of_id')->where('created_at','>',now()->subDay())->count()>=3,429,'Wait before requesting another retry.');
+        $this->record(['idempotency_key'=>hash('sha256','certificate-resend|'.$cert->id.'|'.$previous->id),'kind'=>'certificate_issued','congress_edition_id'=>$edition->id,'registration_id'=>$cert->registration_id,'participant_id'=>$p->id,'occupant_version'=>$cert->occupant_version,'certificate_id'=>$cert->id,'recipient_type'=>'member','recipient_email'=>$email,'recipient_name'=>$cert->recipient_name,'requested_by'=>$actor,'resend_of_id'=>$previous->id,'resend_reason'=>$reason]);
+    }
+    /** Must be called inside the current-edition transaction, with a live evaluation submission. */
+    public function verification(object $edition, object $participant, object $submission): bool
+    {
+        $email=$submission->certificate_delivery_email;
+        if (!$email || $submission->certificate_delivery_verified_at || !$this->ready() || !CertificateDeliveryAddress::allowed($edition,$email,$participant)) return false;
+        $history=DB::table('email_messages')->where('congress_edition_id',$edition->id)->where('participant_id',$participant->id)->where('occupant_version',$participant->occupant_version)->where('kind','email_verification')->where('recipient_type','member');
+        if ((clone $history)->where('created_at','>',now()->subMinute())->exists() || (clone $history)->where('created_at','>',now()->subDay())->count()>=3) return false;
+        $code=bin2hex(random_bytes(16));$hash=hash('sha256',$code);$expires=now()->addMinutes(30);
+        DB::table('evaluation_submissions')->where('id',$submission->id)->update(['certificate_delivery_token_hash'=>$hash,'certificate_delivery_expires_at'=>$expires]);
+        $this->record(['idempotency_key'=>hash('sha256','certificate-verification|'.$submission->id.'|'.$hash),'kind'=>'email_verification','congress_edition_id'=>$edition->id,'registration_id'=>$participant->registration_id,'participant_id'=>$participant->id,'occupant_version'=>$participant->occupant_version,'recipient_type'=>'member','recipient_email'=>$email,'recipient_name'=>'Congress attendee','expires_at'=>$expires],['code'=>$code]);
+        return true;
     }
     public function passwordReset(\App\Models\User $user, string $token, int $edition): void
     {
@@ -115,6 +144,13 @@ final class CongressDelivery
         if(($payload['reference']??null)!==$m->idempotency_key)return null;
         if($m->kind==='password_reset')return $this->passwordResetContent($m,$payload,$e);
         if(!$s)return null;
+        if($m->kind==='email_verification'){
+            if(!$s->certificate_delivery_enabled || $m->recipient_type!=='member')return null;
+            $participant=DB::table('participants as p')->join('registrations as r','r.id','=','p.registration_id')->where('p.id',$m->participant_id)->where('p.registration_id',$m->registration_id)->where('p.occupant_version',$m->occupant_version)->where('p.status','active')->where('r.status','approved')->where('r.congress_edition_id',$e->id)->select('p.*')->first();
+            $submission=$participant?CertificateDeliveryAddress::submission($participant):null;$code=$payload['code']??null;
+            if(!$submission || $submission->certificate_delivery_verified_at || $submission->certificate_delivery_email!==$m->recipient_email || !is_string($code) || !preg_match('/\A[a-f0-9]{32}\z/D',$code) || !$submission->certificate_delivery_token_hash || !hash_equals($submission->certificate_delivery_token_hash,hash('sha256',$code)) || !$submission->certificate_delivery_expires_at || \Carbon\CarbonImmutable::parse($submission->certificate_delivery_expires_at)->lte(now()))return null;
+            return ['subject'=>'Verify your MRITCONG certificate email','body'=>"A certificate delivery address was requested for {$e->title}.\n\nYour verification code: {$code}\n\nReturn to your private evaluation page and enter this code within 30 minutes. If you did not request it, ignore this email. No certificate is attached."];
+        }
         if(in_array($m->kind,['competition_approved','competition_rejected'],true)) {
             $decision=$m->kind==='competition_approved'?'approved':'rejected';
             $entry=DB::table('competition_registrations')->where('id',$m->competition_registration_id)->where('congress_edition_id',$e->id)->where('status',$decision)->first();
@@ -152,7 +188,7 @@ final class CongressDelivery
         if($m->kind!=='certificate_issued'||!$s->certificate_delivery_enabled||!$s->certificate_generation_enabled)return null;
         $c=DB::table('certificates')->where('id',$m->certificate_id)->where('registration_id',$r->id)->where('participant_id',$m->participant_id)->where('occupant_version',$m->occupant_version)->where('status','issued')->whereNull('revoked_at')->first();
         $p=$c?DB::table('participants')->where('id',$c->participant_id)->where('registration_id',$r->id)->where('occupant_version',$c->occupant_version)->where('status','active')->first():null;
-        if(!$p||$p->email!==$m->recipient_email||$c->recipient_name!==$m->recipient_name||$c->disk!=='local'||!preg_match('/\Acertificates\/[a-f0-9-]{36}\.pdf\z/D',$c->storage_path))return null;
+        if(!$p||CertificateDeliveryAddress::destination($p,CertificateDeliveryAddress::submission($p))!==$m->recipient_email||$c->recipient_name!==$m->recipient_name||$c->disk!=='local'||!preg_match('/\Acertificates\/[a-f0-9-]{36}\.pdf\z/D',$c->storage_path))return null;
         $valid=DB::table('evaluation_submissions as s')->join('attendance_records as a','a.id','=','s.attendance_record_id')->where('s.id',$c->evaluation_submission_id)->where('s.participant_id',$p->id)->where('s.registration_id',$r->id)->where('s.occupant_version',$p->occupant_version)->whereColumn('a.occupant_version','s.occupant_version')->whereNull('s.voided_at')->whereNull('a.voided_at')->whereRaw('COALESCE(s.preferred_certificate_name, ?) = ?',[$p->full_name,$c->recipient_name])->exists();
         if(!$valid||!Storage::disk('local')->exists($c->storage_path))return null;
         $bytes=Storage::disk('local')->get($c->storage_path);if(!is_string($bytes)||!hash_equals($c->file_sha256,hash('sha256',$bytes)))return null;

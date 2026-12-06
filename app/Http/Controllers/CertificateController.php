@@ -47,6 +47,15 @@ final class CertificateController extends Controller
         \App\Services\WorkspaceNotice::success('Certificate issuance completed. Check the delivery status separately.');
         return back(303);
     }
+    public function resend(Request $r,int $certificate) {
+        $v=$r->validate(['confirmed'=>'accepted','reason'=>'required|string|max:500']);
+        DB::transaction(function()use($r,$certificate,$v){
+            $this->lockActor($r);$e=$this->current(true);abort_unless($e,409);$this->staff($r,$e,'support');
+            $cert=DB::table('certificates')->where('id',$certificate)->where('congress_edition_id',$e->id)->where('status','issued')->whereNull('revoked_at')->lockForUpdate()->first();abort_unless($cert,404);
+            $this->bytes($cert);app(\App\Services\CongressDelivery::class)->resendCertificate($e,$cert,$r->user()->id,trim($v['reason']));
+            $this->audit($r,$e->id,'certificate.email_requested','certificate',$cert->id,trim($v['reason']));
+        });\App\Services\WorkspaceNotice::success('Certificate email queued. Check its delivery status separately.');return back(303);
+    }
     public function download(Request $r,int $certificate) {$e=$this->current();$this->staff($r,$e,'view');abort_unless($e,404);$c=DB::table('certificates')->where('id',$certificate)->where('congress_edition_id',$e->id)->first();abort_unless($c,404);return $this->pdf($c);}
     private function pdf(object $c) {return $this->noStore(response($this->bytes($c),200,['Content-Type'=>'application/pdf','Content-Disposition'=>'attachment; filename="'.$c->reference_code.'.pdf"','X-Content-Type-Options'=>'nosniff']));}
     public function personal(Request $r) {$id=$r->session()->get('evaluation.access_id');abort_unless($id,403);$a=DB::table('participant_access_credentials')->where('id',$id)->where('purpose','evaluation')->whereNull('revoked_at')->where('expires_at','>',now())->first();abort_unless($a,403);$c=DB::table('certificates')->where('participant_id',$a->participant_id)->where('registration_id',$a->registration_id)->where('occupant_version',$a->occupant_version)->where('status','issued')->first();abort_unless($c,404);

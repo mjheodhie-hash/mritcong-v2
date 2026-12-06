@@ -38,7 +38,7 @@ final class EvaluationController extends Controller
     }
     public function attendeeStatus(Request $r) {
         $e=$this->current();$this->staff($r,$e,'evaluation.view');
-        $statuses=['present','attendance_pending','evaluation_pending','evaluation_completed','certificate_issued','certificate_pending','email_attention','pdf_requested','pdf_not_requested'];
+        $statuses=['present','attendance_pending','evaluation_pending','evaluation_completed','certificate_issued','certificate_pending','email_attention','email_verification_pending','pdf_requested','pdf_not_requested'];
         $filters=\App\Services\ManagementList::filters($r,$statuses);
         $kind=$r->query('kind','');abort_unless(is_string($kind)&&in_array($kind,['','individual','bulk'],true),422,'Invalid registration type.');
         $rows=null;$summary=null;
@@ -49,24 +49,38 @@ final class EvaluationController extends Controller
                 ->leftJoin('evaluation_submissions as s',function($j){$j->on('s.participant_id','=','p.id')->on('s.registration_id','=','r.id')->on('s.occupant_version','=','p.occupant_version')->on('s.attendance_record_id','=','a.id')->on('s.congress_edition_id','=','r.congress_edition_id')->whereNull('s.voided_at');})
                 ->leftJoin('certificates as c',function($j){$j->on('c.participant_id','=','p.id')->on('c.registration_id','=','r.id')->on('c.occupant_version','=','p.occupant_version')->on('c.evaluation_submission_id','=','s.id')->on('c.congress_edition_id','=','r.congress_edition_id')->whereNull('c.revoked_at');})
                 ->where('r.congress_edition_id',$e->id)->where('r.status','approved')->where('p.status','active')
-                ->select('p.id','p.full_name','r.kind','r.reference_code','r.institution_name_snapshot','a.checked_in_at','s.submitted_at','s.preferred_certificate_name','c.status as certificate_status','c.reference_code as certificate_reference','c.issued_at')
-                ->selectRaw("CASE WHEN p.email IS NULL OR p.email = '' THEN false ELSE true END AS has_email")
+                ->select('p.id','p.full_name','r.kind','r.reference_code','r.institution_name_snapshot','a.checked_in_at','s.submitted_at','s.preferred_certificate_name','c.id as certificate_id','c.status as certificate_status','c.reference_code as certificate_reference','c.issued_at','s.certificate_delivery_verified_at')
+                ->selectRaw("CASE WHEN s.certificate_delivery_email IS NOT NULL THEN true WHEN p.email IS NULL OR p.email = '' THEN false ELSE true END AS has_email")
+                ->selectRaw("CASE WHEN s.certificate_delivery_email IS NOT NULL AND s.certificate_delivery_verified_at IS NULL THEN true ELSE false END AS email_verification_pending")
                 ->selectSub(DB::table('email_messages as em')->whereColumn('em.certificate_id','c.id')->whereColumn('em.congress_edition_id','r.congress_edition_id')->whereColumn('em.participant_id','p.id')->whereColumn('em.occupant_version','p.occupant_version')->where('em.kind','certificate_issued')->orderByDesc('em.id')->limit(1)->select('em.status'),'email_status')
                 ->selectSub(DB::table('email_messages as em')->whereColumn('em.certificate_id','c.id')->whereColumn('em.congress_edition_id','r.congress_edition_id')->whereColumn('em.participant_id','p.id')->whereColumn('em.occupant_version','p.occupant_version')->where('em.kind','certificate_issued')->orderByDesc('em.id')->limit(1)->select('em.accepted_at'),'email_accepted_at')
                 ->selectSub(DB::table('audit_logs as al')->whereColumn('al.congress_edition_id','r.congress_edition_id')->whereRaw('al.subject_id = c.id::text')->where('al.subject_type','certificate')->where('al.action','certificate.personal_pdf_requested')->where('al.actor_type','public')->where('al.result','success')->selectRaw('min(al.occurred_at)'),'pdf_requested_at');
             $base=DB::query()->fromSub($query,'t');
             $summary=(clone $base)->selectRaw("count(*) as approved, count(checked_in_at) as present, count(submitted_at) as evaluated, count(*) filter (where certificate_status='issued') as issued, count(*) filter (where email_status in ('accepted','delivered')) as email_accepted, count(pdf_requested_at) as pdf_requested")->first();
             if($kind!=='')$base->where('kind',$kind);
-            $rows=\App\Services\ManagementList::apply($base->orderBy('id'),$filters,['full_name','reference_code','institution_name_snapshot','preferred_certificate_name'],'full_name','id',function($q,$status){
+            $filtered=\App\Services\ManagementList::apply($base->orderBy('id'),$filters,['full_name','reference_code','institution_name_snapshot','preferred_certificate_name'],'full_name','id',function($q,$status){
                 match($status){
                     'present'=>$q->whereNotNull('checked_in_at'), 'attendance_pending'=>$q->whereNull('checked_in_at'),
                     'evaluation_pending'=>$q->whereNotNull('checked_in_at')->whereNull('submitted_at'), 'evaluation_completed'=>$q->whereNotNull('submitted_at'),
                     'certificate_issued'=>$q->where('certificate_status','issued'), 'certificate_pending'=>$q->whereNotNull('submitted_at')->where(fn($b)=>$b->whereNull('certificate_status')->orWhere('certificate_status','<>','issued')),
+                    'email_verification_pending'=>$q->where('email_verification_pending',true),
                     'email_attention'=>$q->where('certificate_status','issued')->where(fn($b)=>$b->whereNull('email_status')->orWhereIn('email_status',['failed','bounced','uncertain','cancelled'])),
                     'pdf_requested'=>$q->whereNotNull('pdf_requested_at'), 'pdf_not_requested'=>$q->where('certificate_status','issued')->whereNull('pdf_requested_at'),
                 };
-            })->paginate(25)->withQueryString();
+            });
+            if($r->routeIs('attendee-status.export')){
+                return response()->streamDownload(function()use($filtered){
+                    $f=fopen('php://output','wb');
+                    $write=static function(array $values)use($f){fputcsv($f,array_map(static function($value){$text=(string)($value??'');return preg_match('/\A[\s\x{FEFF}]*[=+@-]|\A[\t\r\n]/u',$text)?"'".$text:$text;},$values),',','"','');};
+                    $date=static fn($value)=>$value?CarbonImmutable::parse($value)->setTimezone('Asia/Manila')->format('Y-m-d H:i:s'):'';
+                    $write(['Attendee','Institution','Registration type','Reference','Attendance (Manila)','Evaluation (Manila)','Certificate name','Certificate status','Certificate issued (Manila)','Email verification','Certificate email status','Email accepted (Manila)','Personal PDF requested (Manila)']);
+                    foreach($filtered->cursor() as $row)$write([$row->full_name,$row->institution_name_snapshot,$row->kind,$row->reference_code,$date($row->checked_in_at),$date($row->submitted_at),$row->submitted_at?($row->preferred_certificate_name??$row->full_name):'', $row->certificate_status??'not_generated',$date($row->issued_at),$row->email_verification_pending?'pending':($row->certificate_delivery_verified_at?'verified':'not_requested'),$row->email_status??($row->has_email?'no_email_record':'no_registered_email'),$date($row->email_accepted_at),$date($row->pdf_requested_at)]);
+                    fclose($f);
+                },'mritcong-attendee-status.csv',['Content-Type'=>'text/csv; charset=UTF-8','Cache-Control'=>'private, no-store']);
+            }
+            $rows=$filtered->paginate(25)->withQueryString();
         }
+        abort_if($r->routeIs('attendee-status.export'),404);
         return Inertia::render('admin/attendee-status',['edition'=>$e?->title,'rows'=>$rows,'summary'=>$summary,'listFilters'=>$filters,'kind'=>$kind,'statuses'=>$statuses]);
     }
     public function publish(Request $r) {
@@ -107,10 +121,10 @@ final class EvaluationController extends Controller
     }
     public function show(Request $r) {
         $e=$this->current();$eligible=$e&&!$r->is('evaluation/open')?$this->eligibility($r,$e):null;$v=$e?$this->version($e->id):null;
-        $done=$eligible&&DB::table('evaluation_submissions')->where('participant_id',$eligible[1]->id)->whereNull('voided_at')->exists();
+        $submission=$eligible?\App\Services\CertificateDeliveryAddress::submission($eligible[1]):null;$done=(bool)$submission;
         $ready=$eligible&&$v&&$this->open($e)&&!$done;
         $certificateReady=$done&&DB::table('certificates')->where('participant_id',$eligible[1]->id)->where('occupant_version',$eligible[1]->occupant_version)->where('status','issued')->whereNull('revoked_at')->exists();
-        return $this->noStore(response()->view('public.evaluation',['edition'=>$e?->title,'version'=>$ready?$v:null,'questions'=>$ready?DB::table('evaluation_questions')->where('evaluation_version_id',$v->id)->orderBy('sort_order')->get():[],'done'=>$done,'certificateReady'=>$certificateReady,'authorized'=>(bool)$eligible,'profile'=>$ready?['name'=>$eligible[1]->full_name,'email'=>$eligible[1]->email,'institution'=>DB::table('registrations')->where('id',$eligible[1]->registration_id)->value('institution_name_snapshot')]:null]));
+        return $this->noStore(response()->view('public.evaluation',['edition'=>$e?->title,'version'=>$ready?$v:null,'questions'=>$ready?DB::table('evaluation_questions')->where('evaluation_version_id',$v->id)->orderBy('sort_order')->get():[],'done'=>$done,'deliveryEmail'=>$submission?->certificate_delivery_email,'deliveryVerified'=>(bool)$submission?->certificate_delivery_verified_at,'certificateReady'=>$certificateReady,'authorized'=>(bool)$eligible,'profile'=>$ready?['name'=>$eligible[1]->full_name,'email'=>$eligible[1]->email,'institution'=>DB::table('registrations')->where('id',$eligible[1]->registration_id)->value('institution_name_snapshot')]:null]));
     }
     public function access(Request $r) {
         $r->session()->forget('evaluation.access_id');$code=$r->input('code');
@@ -142,7 +156,7 @@ final class EvaluationController extends Controller
     }
     public function groupExit(Request $r) {$r->session()->forget('evaluation.group_id');return $this->noStore(redirect('/evaluation/group',303));}
     public function submit(Request $r) {
-        $data=$r->validate(['version_id'=>'required|integer','answers'=>'required|array|max:30','answers.*'=>'required','preferred_certificate_name'=>'nullable|string|max:255']);
+        $data=$r->validate(['version_id'=>'required|integer','answers'=>'required|array|max:30','answers.*'=>'required','preferred_certificate_name'=>'nullable|string|max:255','certificate_delivery_email'=>'nullable|string|email:rfc|max:254|confirmed']);
         $completed=DB::transaction(function()use($r,$data){
             $e=$this->current(true);abort_unless($e&&$this->open($e),403,'Evaluation is closed.');$eligible=$this->eligibility($r,$e);abort_unless($eligible,403);[$c,$p,$a]=$eligible;
             abort_if(DB::table('evaluation_submissions')->where('participant_id',$p->id)->whereNull('voided_at')->exists(),409,'Evaluation already completed.');
@@ -169,13 +183,46 @@ final class EvaluationController extends Controller
                 $encoded=@iconv('UTF-8','Windows-1252',$preferred);
                 if(!preg_match('/\A[\p{L}\p{M} .\x{2019}\x{0027}-]+\z/uD',$preferred)||!preg_match('/\p{L}/u',$preferred)||$encoded===false||strlen($encoded)>255) throw \Illuminate\Validation\ValidationException::withMessages(['preferred_certificate_name'=>'Enter your name using letters, spaces, periods, hyphens or apostrophes supported by the certificate font.']);
             }else $preferred=null;
-            $id=DB::table('evaluation_submissions')->insertGetId(['public_id'=>(string)Str::uuid(),'request_id'=>(string)Str::uuid(),'congress_edition_id'=>$e->id,'registration_id'=>$p->registration_id,'participant_id'=>$p->id,'occupant_version'=>$p->occupant_version,'attendance_record_id'=>$a->id,'evaluation_version_id'=>$v->id,'participant_access_credential_id'=>$c->id,'preferred_certificate_name'=>$preferred,'submitted_at'=>now()]);
+            $email=isset($data['certificate_delivery_email'])?trim($data['certificate_delivery_email']):null;
+            if($email!==null && ($email==='' || strcasecmp($email,(string)$p->email)===0))$email=null;
+            if($email && !filter_var($email,FILTER_VALIDATE_EMAIL)) throw \Illuminate\Validation\ValidationException::withMessages(['certificate_delivery_email'=>'Enter a valid email address.']);
+            $id=DB::table('evaluation_submissions')->insertGetId(['public_id'=>(string)Str::uuid(),'request_id'=>(string)Str::uuid(),'congress_edition_id'=>$e->id,'registration_id'=>$p->registration_id,'participant_id'=>$p->id,'occupant_version'=>$p->occupant_version,'attendance_record_id'=>$a->id,'evaluation_version_id'=>$v->id,'participant_access_credential_id'=>$c->id,'preferred_certificate_name'=>$preferred,'certificate_delivery_email'=>$email,'submitted_at'=>now()]);
             foreach($answers as $qid=>$answer)DB::table('evaluation_answers')->insert(['evaluation_submission_id'=>$id,'evaluation_version_id'=>$v->id,'evaluation_question_id'=>$qid,'answer'=>json_encode($answer,JSON_THROW_ON_ERROR)]);
             return [(int)$e->id,(int)$p->id,(int)$id];
         });
         // Evaluation is already recorded. A certificate failure must not undo it.
         try {app(\App\Services\CertificateIssuance::class)->issue($completed[1],null,null,$completed[2],$completed[0]);}
         catch(\Throwable) { \Illuminate\Support\Facades\Log::warning('Automatic certificate not generated; staff can review eligible participants.'); }
+        // Verification must not undo an already completed evaluation or issued PDF.
+        try { DB::transaction(function()use($r){
+            $e=$this->current(true);$eligible=$e?$this->eligibility($r,$e):null;
+            if(!$eligible)return;$p=$eligible[1];$submission=\App\Services\CertificateDeliveryAddress::submission($p);
+            if($submission && DB::table('edition_settings')->where('congress_edition_id',$e->id)->where('status','published')->where('certificate_delivery_enabled',true)->exists()) app(\App\Services\CongressDelivery::class)->verification($e,$p,$submission);
+        }); } catch(\Throwable) { \Illuminate\Support\Facades\Log::warning('Certificate email verification could not be queued.'); }
         return $this->noStore(redirect('/evaluation',303));
+    }
+    public function requestDeliveryVerification(Request $r) {
+        $queued=DB::transaction(function()use($r){
+            $e=$this->current(true);$eligible=$e?$this->eligibility($r,$e):null;abort_unless($eligible,403);$p=$eligible[1];
+            $submission=\App\Services\CertificateDeliveryAddress::submission($p);abort_unless($submission&&$submission->certificate_delivery_email&&!$submission->certificate_delivery_verified_at,409);
+            abort_unless(DB::table('edition_settings')->where('congress_edition_id',$e->id)->where('status','published')->where('certificate_delivery_enabled',true)->exists(),409,'Certificate email delivery is unavailable.');
+            return app(\App\Services\CongressDelivery::class)->verification($e,$p,$submission);
+        });
+        return $this->noStore(redirect('/evaluation',303)->with('delivery_notice',$queued?'Verification email queued. Check your inbox and spam folder.':'Cannot send a new code right now. Wait at least one minute between requests; up to three per day. Contact the Registration Committee for help.'));
+    }
+    public function verifyDeliveryEmail(Request $r) {
+        $code=$r->input('verification_code');abort_unless(is_string($code)&&preg_match('/\A[a-f0-9]{32}\z/D',$code),422,'Enter the verification code from your email.');
+        $verified=DB::transaction(function()use($r,$code){
+            $e=$this->current(true);$eligible=$e?$this->eligibility($r,$e):null;abort_unless($eligible,403);$p=$eligible[1];
+            $s=\App\Services\CertificateDeliveryAddress::submission($p);abort_unless($s&&$s->certificate_delivery_email,409);
+            if($s->certificate_delivery_verified_at)return true;
+            if(!$s->certificate_delivery_token_hash || !$s->certificate_delivery_expires_at || CarbonImmutable::parse($s->certificate_delivery_expires_at)->lte(now()) || !hash_equals($s->certificate_delivery_token_hash,hash('sha256',$code)))return false;
+            DB::table('evaluation_submissions')->where('id',$s->id)->update(['certificate_delivery_verified_at'=>now(),'certificate_delivery_token_hash'=>null,'certificate_delivery_expires_at'=>null]);
+            $cert=DB::table('certificates')->where('evaluation_submission_id',$s->id)->where('occupant_version',$p->occupant_version)->where('status','issued')->whereNull('revoked_at')->first();
+            if($cert && DB::table('edition_settings')->where('congress_edition_id',$e->id)->where('status','published')->where('certificate_generation_enabled',true)->where('certificate_delivery_enabled',true)->exists()) app(\App\Services\CongressDelivery::class)->certificate($cert->id,null);
+            return true;
+        });
+        if(!$verified)return $this->noStore(redirect('/evaluation',303)->withErrors(['verification_code'=>'Incorrect or expired code. Request a new code if necessary.']));
+        return $this->noStore(redirect('/evaluation',303)->with('delivery_notice','Email verified. Check the certificate delivery status separately.'));
     }
 }

@@ -127,11 +127,11 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
 
     public static function deliveryModes(): array
     {
-        return ['in-memory SMTP' => [false], 'restricted Brevo QA' => [true]];
+        return ['in-memory SMTP' => [false], 'restricted Brevo QA' => [true], 'verified alternate email in restricted Brevo QA' => [true,true]];
     }
 
     #[\PHPUnit\Framework\Attributes\DataProvider('deliveryModes')]
-    public function test_evaluation_access_submission_and_report_are_scoped(bool $qa): void
+    public function test_evaluation_access_submission_and_report_are_scoped(bool $qa, bool $alternate=false): void
     {
         if ($qa) DB::table('congress_editions')->where('id', $this->edition)->update(['slug'=>'qa-integration-delivery']);
         $r=$this->submit();
@@ -271,6 +271,11 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         $this->postJson('/evaluation/submit',$bad)->assertUnprocessable();
         $this->assertDatabaseCount('evaluation_submissions',0);
         $this->postJson('/evaluation/submit',array_replace($answers,['preferred_certificate_name'=>'<script>']))->assertUnprocessable()->assertJsonValidationErrors('preferred_certificate_name');
+        $destination=$alternate?'certificate-test@example.invalid':$p->email;
+        if($alternate){
+            // Unlisted alternate addresses must not make a provider request.
+            $answers['certificate_delivery_email']=$destination;$answers['certificate_delivery_email_confirmation']=$destination;
+        }
         $this->postJson('/evaluation/submit',$answers)->assertRedirect('/evaluation');
         $this->assertDatabaseCount('evaluation_submissions',1);
         $this->assertDatabaseCount('evaluation_answers',5);
@@ -280,7 +285,38 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
             $this->assertDatabaseCount('certificates',1);
             $this->assertDatabaseHas('certificates',['participant_id'=>$p->id,'status'=>'issued','requested_by'=>null]);
             $this->assertDatabaseHas('audit_logs',['action'=>'certificate.issued','actor_type'=>'system','actor_user_id'=>null]);
-            $this->assertDatabaseCount('email_messages',2);
+            $this->assertDatabaseCount('email_messages',$alternate?1:2);
+            if($alternate){
+                $this->assertDatabaseCount('certificates',1);
+                $this->assertDatabaseMissing('email_messages',['kind'=>'certificate_issued']);
+                $this->assertDatabaseHas('evaluation_submissions',['participant_id'=>$p->id,'certificate_delivery_email'=>$destination,'certificate_delivery_verified_at'=>null]);
+                $this->assertDatabaseHas('participants',['id'=>$p->id,'email'=>$p->email]);
+                $this->assertDatabaseMissing('email_messages',['kind'=>'email_verification']);
+                $this->post('/evaluation/delivery/request')->assertRedirect('/evaluation');
+                $this->assertDatabaseCount('email_messages',1);
+                config(['mail.qa.recipients'=>$r->contact_email.','.$destination]);
+                $this->post('/evaluation/delivery/request')->assertRedirect('/evaluation');
+                $verify=DB::table('email_messages')->where('kind','email_verification')->sole();
+                self::assertSame($destination,$verify->recipient_email);
+                $secret=json_decode(\Illuminate\Support\Facades\Crypt::decryptString($verify->payload_ciphertext),true)['code'];
+                $this->post('/evaluation/delivery/request')->assertRedirect('/evaluation');
+                $this->assertDatabaseCount('email_messages',2);
+                (new \App\Jobs\SendCongressDelivery($verify->id))->handle(app(\App\Services\CongressDelivery::class));
+                self::assertSame(2,$count());
+                $verificationPayload=$http->recorded()[1][0]->data();
+                self::assertSame($destination,$verificationPayload['to'][0]['email']);
+                self::assertStringContainsString($secret,$verificationPayload['textContent']);
+                self::assertArrayNotHasKey('attachment',$verificationPayload);
+                $this->post('/evaluation/delivery/verify',['verification_code'=>str_repeat('0',32)])->assertRedirect('/evaluation');
+                $this->assertDatabaseMissing('email_messages',['kind'=>'certificate_issued']);
+                $this->post('/evaluation/delivery/verify',['verification_code'=>$secret])->assertRedirect('/evaluation');
+                $this->post('/evaluation/delivery/verify',['verification_code'=>$secret])->assertRedirect('/evaluation');
+                $this->assertDatabaseHas('evaluation_submissions',['participant_id'=>$p->id,'certificate_delivery_email'=>$destination,'certificate_delivery_token_hash'=>null,'certificate_delivery_expires_at'=>null]);
+                self::assertNotNull(DB::table('evaluation_submissions')->where('participant_id',$p->id)->value('certificate_delivery_verified_at'));
+                $this->assertDatabaseCount('email_messages',3);
+                $this->assertDatabaseHas('email_messages',['kind'=>'certificate_issued','recipient_email'=>$destination,'status'=>'pending']);
+            }
+
         } else $this->assertDatabaseCount('certificates',0);
         $this->postJson('/evaluation/submit',$answers)->assertStatus(409);
         $this->get('/evaluation')->assertOk()->assertSee('Your evaluation has been recorded');
@@ -332,20 +368,36 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         self::assertStringContainsString('0.07059 0.20392 0.33725 rg',$pdf);
         try { \App\Services\CertificatePdf::layout(['name_center_x'=>50,'name_max_width'=>680]);self::fail('Out-of-bounds name area accepted.'); } catch (\InvalidArgumentException $ex) { self::assertStringContainsString('inside the artwork',$ex->getMessage()); }
         $certificateMail=DB::table('email_messages')->where('kind','certificate_issued')->sole();
-        self::assertSame($p->email,$certificateMail->recipient_email);self::assertSame($cert->recipient_name,$certificateMail->recipient_name);
+        self::assertSame($destination,$certificateMail->recipient_email);self::assertSame($cert->recipient_name,$certificateMail->recipient_name);
         $job=new \App\Jobs\SendCongressDelivery($certificateMail->id);$job->handle(app(\App\Services\CongressDelivery::class));$job->handle(app(\App\Services\CongressDelivery::class));
-        self::assertSame(2,$count());
+        self::assertSame($alternate?3:2,$count());
         if ($qa) {
-            $payload=$http->recorded()[1][0]->data();
-            self::assertSame($p->email,$payload['to'][0]['email']);
+            $payload=$http->recorded()[$alternate?2:1][0]->data();
+            self::assertSame($destination,$payload['to'][0]['email']);
             self::assertSame($cert->reference_code.'.pdf',$payload['attachment'][0]['name']);
             self::assertSame($pdf,base64_decode($payload['attachment'][0]['content'],true));
-            self::assertSame(2,DB::table('email_delivery_attempts')->where('provider','brevo')->where('status','accepted')->count());
+            self::assertSame($alternate?3:2,DB::table('email_delivery_attempts')->where('provider','brevo')->where('status','accepted')->count());
         } else {
             $message=$transport->messages()->last()->getOriginalMessage();self::assertSame('application/pdf',$message->getAttachments()[0]->getMediaType().'/'.$message->getAttachments()[0]->getMediaSubtype());
         }
         $this->assertDatabaseHas('email_messages',['id'=>$certificateMail->id,'status'=>'accepted','payload_ciphertext'=>null]);
-        $this->assertDatabaseCount('email_delivery_attempts',2);
+        $this->assertDatabaseCount('email_delivery_attempts',$alternate?3:2);
+        $this->postJson('/manage/certificates/'.$cert->id.'/resend',['reason'=>'TEST ONLY duplicate','confirmed'=>true])->assertStatus(409);
+        $export=$this->get('/manage/attendee-status/export?list_status=certificate_issued')->assertOk()->streamedContent();
+        self::assertStringContainsString($r->reference_code,$export);self::assertStringNotContainsString($destination,$export);
+        $empty=$this->get('/manage/attendee-status/export?list_search=not-found')->assertOk()->streamedContent();self::assertStringNotContainsString($r->reference_code,$empty);
+        if($alternate){
+            // A definite failed delivery can be explicitly retried; a fresh row records its ancestry.
+            DB::table('email_messages')->where('id',$certificateMail->id)->update(['status'=>'bounced','bounced_at'=>now()]);
+            $this->travel(61)->seconds();
+            $this->postJson('/manage/certificates/'.$cert->id.'/resend',['reason'=>'TEST ONLY confirmed bounce','confirmed'=>true])->assertRedirect();
+            $retry=DB::table('email_messages')->where('resend_of_id',$certificateMail->id)->sole();
+            self::assertSame($destination,$retry->recipient_email);
+            $this->postJson('/manage/certificates/'.$cert->id.'/resend',['reason'=>'TEST ONLY duplicate','confirmed'=>true])->assertStatus(409);
+            (new \App\Jobs\SendCongressDelivery($retry->id))->handle(app(\App\Services\CongressDelivery::class));
+            $this->assertDatabaseHas('email_messages',['id'=>$retry->id,'status'=>'accepted']);
+        }
+
         $verification=\Illuminate\Support\Facades\Crypt::decryptString($cert->verification_token_ciphertext);
         $this->post('/certificate/verify',['code'=>$verification])->assertOk()->assertSee('Valid certificate')->assertDontSee($cert->recipient_name);
         $this->get('/certificate/download')->assertForbidden();

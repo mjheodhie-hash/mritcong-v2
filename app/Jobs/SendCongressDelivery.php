@@ -20,7 +20,7 @@ final class SendCongressDelivery implements ShouldQueue
     {
         if(!$service->ready())return;
         $claimed=DB::transaction(function()use($service){
-            $q=DB::table('email_messages')->where('id',$this->messageId)->whereIn('kind',['registration_approved','certificate_issued','password_reset','registration_rejected','competition_approved','competition_rejected']);
+            $q=DB::table('email_messages')->where('id',$this->messageId)->whereIn('kind',['registration_approved','certificate_issued','password_reset','registration_rejected','competition_approved','competition_rejected', 'email_verification']);
             $snapshot=$q->first();if(!$snapshot)return null;
             $edition=DB::table('congress_editions')->where('id',$snapshot->congress_edition_id)->lockForUpdate()->first();
             $m=$q->lockForUpdate()->first();if(!$m||$m->status!=='pending'||\Carbon\CarbonImmutable::parse($m->available_at)->isFuture()||!QaMailPolicy::permitsMessage($m,$edition))return null;

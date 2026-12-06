@@ -8,6 +8,7 @@ use RuntimeException;
 final class SchemaState
 {
     public const SINGLE_DAY = '2026_12_06_060000_use_single_congress_date';
+    public const DELIVERY_VERIFICATION = '2026_12_06_090000_add_certificate_delivery_verification';
     public const PREFERRED_NAME = '2026_12_06_080000_add_preferred_certificate_name';
     public const FREE_REGISTRATION = '2026_12_06_070000_allow_free_participant_registration';
 
@@ -23,10 +24,10 @@ final class SchemaState
         $files = glob(dirname(__DIR__, 2).'/database/migrations/*.php');
         $names = array_map(fn ($file) => basename($file, '.php'), $files ?: []);
         sort($names);
-        if (count($names) !== 16 || end($names) !== self::PREFERRED_NAME || !in_array(self::FREE_REGISTRATION,$names,true) || !in_array(self::SINGLE_DAY,$names,true)) {
+        if (count($names) !== 17 || end($names) !== self::DELIVERY_VERIFICATION || !in_array(self::PREFERRED_NAME,$names,true) || !in_array(self::FREE_REGISTRATION,$names,true) || !in_array(self::SINGLE_DAY,$names,true)) {
             throw new RuntimeException('Unexpected migration inventory for single-date A7.3.');
         }
-        return $legacy ? array_values(array_diff($names,[self::SINGLE_DAY,self::FREE_REGISTRATION,self::PREFERRED_NAME])) : $names;
+        return $legacy ? array_values(array_diff($names,[self::SINGLE_DAY,self::FREE_REGISTRATION,self::PREFERRED_NAME,self::DELIVERY_VERIFICATION])) : $names;
     }
 
     public static function check(Application $app, bool $legacy = false): array
@@ -51,6 +52,7 @@ final class SchemaState
             if ($schema->hasColumn('edition_settings',$column) !== $legacy) throw new RuntimeException('Unexpected attendance timing schema.');
         }
         if ($schema->hasColumn('edition_settings','legacy_attendance_window') === $legacy) throw new RuntimeException('Unexpected attendance history schema.');
+        if ($schema->hasColumn('evaluation_submissions','certificate_delivery_email') === $legacy) throw new RuntimeException('Unexpected delivery verification schema.');
         if ($schema->hasColumn('evaluation_submissions','preferred_certificate_name') === $legacy) throw new RuntimeException('Unexpected certificate-name schema.');
         $nonempty = [];
         foreach ($tables as $table) {
