@@ -19,7 +19,7 @@ foreach (['enabled'=>false,'edition_slug'=>'real-congress','recipients'=>'','not
 foreach (['one@example.invalid,*@example.invalid','one@example.invalid,ONE@example.invalid','one@example.invalid,'] as $list) {
     check(!(new QaMailPolicy(array_replace($settings,['recipients'=>$list])))->valid(), 'Invalid allowlist accepted.');
 }
-foreach (['recipient_email'=>'outsider@example.invalid','created_at'=>'2034-12-31 23:59:59+00','kind'=>'password_reset','congress_edition_id'=>43] as $key=>$value) {
+foreach (['recipient_email'=>'outsider@example.invalid','created_at'=>'2034-12-31 23:59:59+00','kind'=>'email_verification','congress_edition_id'=>43] as $key=>$value) {
     check(!$policy->allowsMessage((object) array_replace((array)$message,[$key=>$value]),$edition), 'Out-of-scope message allowed: '.$key);
 }
 foreach (['slug'=>'qa-other','status'=>'archived','is_current'=>false] as $key=>$value) {

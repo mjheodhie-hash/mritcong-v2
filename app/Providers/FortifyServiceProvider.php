@@ -21,7 +21,8 @@ class FortifyServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->app->bind(\Laravel\Fortify\Http\Controllers\PasswordResetLinkController::class,\App\Http\Controllers\PersonnelPasswordResetLinkController::class);
+        $this->app->bind(\Laravel\Fortify\Http\Controllers\NewPasswordController::class,\App\Http\Controllers\PersonnelNewPasswordController::class);
     }
 
     /**
@@ -64,10 +65,10 @@ class FortifyServiceProvider extends ServiceProvider
         });
 
         Fortify::resetPasswordView(fn (Request $request) => Inertia::render('auth/reset-password', [
-            'email' => $request->email,
-            'token' => $request->route('token'),
+            'email' => '',
+            'token' => '',
             'passwordRules' => Password::defaults()->toPasswordRulesString(),
-        ]));
+        ])->toResponse($request)->header('Cache-Control','private, no-store')->header('Referrer-Policy','no-referrer'));
 
         Fortify::requestPasswordResetLinkView(fn (Request $request) => Inertia::render('auth/forgot-password', [
             'status' => $request->session()->get('status'),

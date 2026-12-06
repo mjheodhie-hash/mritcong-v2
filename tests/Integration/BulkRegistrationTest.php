@@ -349,7 +349,7 @@ final class BulkRegistrationTest extends IntegrationTestCase
 
     public static function coachModes(): array
     {
-        return ['no coach'=>['none'], 'separate coach'=>['separate'], 'counted coach'=>['counted'], 'paid individual'=>['none','per_entry'], 'paid counted coach'=>['counted','per_contestant'], 'required documents and Drive'=>['none',null,'documents'], 'internal documented competition'=>['none',null,'internal']];
+        return ['no coach'=>['none'], 'separate coach'=>['separate'], 'counted coach'=>['counted'], 'paid individual'=>['none','per_entry'], 'paid counted coach'=>['counted','per_contestant'], 'required documents and Drive'=>['none',null,'documents'], 'internal documented competition'=>['none',null,'internal'], 'rejected competition notice'=>['none',null,'reject']];
     }
 
     #[\PHPUnit\Framework\Attributes\DataProvider('coachModes')]
@@ -420,9 +420,23 @@ final class BulkRegistrationTest extends IntegrationTestCase
             $decision+=$paymentDecision;
         }
         if($documents||$internal){$doc=DB::table('competition_submissions')->where('competition_registration_id',$x->id)->where('kind',$internal?'evidence':'document')->sole();$this->get('/manage/competitions/'.$x->id.'/submission/'.$doc->id)->assertOk()->assertHeader('Content-Type','application/octet-stream');$this->get('/manage/competitions/'.($x->id+10000).'/submission/'.$doc->id)->assertNotFound();$this->postJson('/manage/competitions/'.$x->id.'/review',$decision)->assertUnprocessable()->assertJsonValidationErrors('documents_confirmed');$original=Storage::disk('local')->get($doc->storage_path);Storage::disk('local')->put($doc->storage_path,'tampered');$decision['documents_confirmed']=true;$this->postJson('/manage/competitions/'.$x->id.'/review',$decision)->assertUnprocessable()->assertJsonValidationErrors('documents_confirmed');Storage::disk('local')->put($doc->storage_path,$original);}
+        $notice=$mode==='none'&&!$paid&&!$documents&&!$internal;
+        if($notice){
+            DB::table('congress_editions')->where('id',$this->edition)->update(['slug'=>'qa-competition-notice']);
+            DB::table('edition_settings')->where('id',$this->setting)->update(['approval_email_enabled'=>true]);
+            config(['app.url'=>'https://mritcong.example.com','app.debug'=>false,'mritcong-delivery.enabled'=>true,'mail.from.address'=>'sender@example.invalid','mail.from.name'=>'TEST ONLY',
+                'mail.default'=>'array','mail.mailers'=>['array'=>['transport'=>'array'],'brevo'=>['transport'=>'brevo','key'=>'TEST ONLY']],
+                'mail.qa'=>['enabled'=>true,'edition_slug'=>'qa-competition-notice','recipients'=>$x->contact_email,'not_before'=>now()->utc()->subMinute()->format('Y-m-d\TH:i:s\Z')]]);
+        }
+        if($scenario==='reject')$decision['decision']='rejected';
         $this->postJson('/manage/competitions/'.$x->id.'/review',$decision)->assertRedirect();
+        if($notice){
+            $mail=DB::table('email_messages')->sole();self::assertSame('competition_'.$decision['decision'],$mail->kind);self::assertSame($x->contact_email,$mail->recipient_email);
+            $content=app(\App\Services\CongressDelivery::class)->content($mail);self::assertStringContainsString($x->reference_code,$content['body']);self::assertArrayNotHasKey('bytes',$content);
+            $this->assertDatabaseHas('email_messages',['id'=>$mail->id,'status'=>'pending']);
+        }
         if($documents||$internal)$this->assertDatabaseHas('competition_submissions',['id'=>$doc->id,'review_status'=>'verified']);
         $csv=$this->get('/manage/competitions/export')->assertOk()->streamedContent();self::assertStringContainsString($x->reference_code,$csv);
-        if($paid){$this->assertDatabaseHas('competition_payment_claims',['id'=>$claim->id,'status'=>'verified']);$this->assertDatabaseHas('competition_submissions',['id'=>$file->id,'review_status'=>'verified']);$this->assertDatabaseHas('competition_payment_allocations',['competition_registration_id'=>$x->id,'amount_centavos'=>12550]);$this->assertDatabaseCount('payment_transactions',$hasCoach?3:2);$this->assertDatabaseCount('payment_allocations',$hasCoach?2:1);}else{$this->assertDatabaseCount('competition_payment_claims',0);$this->assertDatabaseCount('competition_payment_allocations',0);}$this->assertDatabaseHas('competition_registrations',['id'=>$x->id,'status'=>'approved']);$this->postJson('/manage/competitions/'.$x->id.'/review',$decision)->assertStatus(409);$this->assertDatabaseCount('participants',$hasCoach?2:1);
+        if($paid){$this->assertDatabaseHas('competition_payment_claims',['id'=>$claim->id,'status'=>'verified']);$this->assertDatabaseHas('competition_submissions',['id'=>$file->id,'review_status'=>'verified']);$this->assertDatabaseHas('competition_payment_allocations',['competition_registration_id'=>$x->id,'amount_centavos'=>12550]);$this->assertDatabaseCount('payment_transactions',$hasCoach?3:2);$this->assertDatabaseCount('payment_allocations',$hasCoach?2:1);}else{$this->assertDatabaseCount('competition_payment_claims',0);$this->assertDatabaseCount('competition_payment_allocations',0);}$this->assertDatabaseHas('competition_registrations',['id'=>$x->id,'status'=>$decision['decision']]);$this->postJson('/manage/competitions/'.$x->id.'/review',$decision)->assertStatus(409);$this->assertDatabaseCount('participants',$hasCoach?2:1);
     }
 }

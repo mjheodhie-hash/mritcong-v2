@@ -74,7 +74,8 @@ final class EvaluationController extends Controller
         $e=$this->current();$eligible=$e?$this->eligibility($r,$e):null;$v=$e?$this->version($e->id):null;
         $done=$eligible&&DB::table('evaluation_submissions')->where('participant_id',$eligible[1]->id)->whereNull('voided_at')->exists();
         $ready=$eligible&&$v&&$this->open($e)&&!$done;
-        return $this->noStore(response()->view('public.evaluation',['edition'=>$e?->title,'version'=>$ready?$v:null,'questions'=>$ready?DB::table('evaluation_questions')->where('evaluation_version_id',$v->id)->orderBy('sort_order')->get():[],'done'=>$done,'authorized'=>(bool)$eligible,'profile'=>$ready?['name'=>$eligible[1]->full_name,'email'=>$eligible[1]->email,'institution'=>DB::table('registrations')->where('id',$eligible[1]->registration_id)->value('institution_name_snapshot')]:null]));
+        $certificateReady=$done&&DB::table('certificates')->where('participant_id',$eligible[1]->id)->where('occupant_version',$eligible[1]->occupant_version)->where('status','issued')->whereNull('revoked_at')->exists();
+        return $this->noStore(response()->view('public.evaluation',['edition'=>$e?->title,'version'=>$ready?$v:null,'questions'=>$ready?DB::table('evaluation_questions')->where('evaluation_version_id',$v->id)->orderBy('sort_order')->get():[],'done'=>$done,'certificateReady'=>$certificateReady,'authorized'=>(bool)$eligible,'profile'=>$ready?['name'=>$eligible[1]->full_name,'email'=>$eligible[1]->email,'institution'=>DB::table('registrations')->where('id',$eligible[1]->registration_id)->value('institution_name_snapshot')]:null]));
     }
     public function access(Request $r) {
         $r->session()->forget('evaluation.access_id');$code=$r->input('code');
@@ -85,7 +86,7 @@ final class EvaluationController extends Controller
     }
     public function submit(Request $r) {
         $data=$r->validate(['version_id'=>'required|integer','answers'=>'required|array|max:30','answers.*'=>'required']);
-        DB::transaction(function()use($r,$data){
+        $completed=DB::transaction(function()use($r,$data){
             $e=$this->current(true);abort_unless($e&&$this->open($e),403,'Evaluation is closed.');$eligible=$this->eligibility($r,$e);abort_unless($eligible,403);[$c,$p,$a]=$eligible;
             abort_if(DB::table('evaluation_submissions')->where('participant_id',$p->id)->whereNull('voided_at')->exists(),409,'Evaluation already completed.');
             $v=$this->version($e->id);abort_unless($v&&(int)$v->id===(int)$data['version_id'],409,'Questionnaire changed. Reload.');
@@ -107,6 +108,11 @@ final class EvaluationController extends Controller
             }
             $id=DB::table('evaluation_submissions')->insertGetId(['public_id'=>(string)Str::uuid(),'request_id'=>(string)Str::uuid(),'congress_edition_id'=>$e->id,'registration_id'=>$p->registration_id,'participant_id'=>$p->id,'occupant_version'=>$p->occupant_version,'attendance_record_id'=>$a->id,'evaluation_version_id'=>$v->id,'participant_access_credential_id'=>$c->id,'submitted_at'=>now()]);
             foreach($answers as $qid=>$answer)DB::table('evaluation_answers')->insert(['evaluation_submission_id'=>$id,'evaluation_version_id'=>$v->id,'evaluation_question_id'=>$qid,'answer'=>json_encode($answer,JSON_THROW_ON_ERROR)]);
-        });return $this->noStore(redirect('/evaluation',303));
+            return [(int)$e->id,(int)$p->id,(int)$id];
+        });
+        // Evaluation is already recorded. A certificate failure must not undo it.
+        try {app(\App\Services\CertificateIssuance::class)->issue($completed[1],null,null,$completed[2],$completed[0]);}
+        catch(\Throwable) { \Illuminate\Support\Facades\Log::warning('Automatic certificate not generated; staff can review eligible participants.'); }
+        return $this->noStore(redirect('/evaluation',303));
     }
 }

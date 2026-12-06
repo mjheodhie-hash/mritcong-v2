@@ -8,7 +8,7 @@ const switches = {
     internal_participant_enabled: 'Internal participant registration (individual and bulk)', internal_competition_enabled: 'Internal competition registration', walk_in_enabled: 'Walk-in registration', allow_other_institutions: 'Allow other institutions',
     early_bird_enabled: 'Early-bird pricing', bulk_promo_enabled: 'Bulk promotion', early_bird_bulk_promo_stackable: 'Combine early bird and bulk promotion',
     individual_substitution_enabled: 'Individual substitutions', bulk_substitution_enabled: 'Bulk substitutions', payment_resubmission_enabled: 'Payment resubmission',
-    evaluation_enabled: 'Evaluation', certificate_generation_enabled: 'Certificate generation', certificate_delivery_enabled: 'Certificate delivery', approval_email_enabled: 'Approval emails',
+    evaluation_enabled: 'Evaluation', certificate_generation_enabled: 'Certificate generation', certificate_delivery_enabled: 'Certificate delivery', approval_email_enabled: 'Registration and competition decision emails',
 } as const;
 type SwitchKey = keyof typeof switches;
 const textFields = {

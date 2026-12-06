@@ -8,10 +8,10 @@ use Illuminate\Support\Facades\DB;
 final class RecoverCongressDelivery extends Command
 {
     protected $signature='mritcong:delivery:recover {--apply : Apply authorized recovery}';
-    protected $description='Inspect or recover registration and certificate email outbox; never retry ambiguous SMTP sends';
+    protected $description='Inspect or recover congress email outbox; never retry ambiguous provider sends';
     public function handle(CongressDelivery $service): int
     {
-        $base=DB::table('email_messages')->whereIn('kind',['registration_approved','certificate_issued']);
+        $base=DB::table('email_messages')->whereIn('kind',['registration_approved','certificate_issued','password_reset','registration_rejected','competition_approved','competition_rejected']);
         $this->info('Delivery readiness: '.($service->ready()?'ready':'not ready'));
         foreach(['pending','sending','accepted','uncertain','cancelled','failed'] as $s)$this->info($s.': '.(clone $base)->where('status',$s)->count());
         if(!$this->option('apply'))return self::SUCCESS;

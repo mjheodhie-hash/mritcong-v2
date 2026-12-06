@@ -30,7 +30,7 @@ final class CongressDelivery
             \Illuminate\Support\Facades\Bus::dispatch($job);
         } catch (\Throwable) { /* Durable pending record remains recoverable. */ }
     }
-    private function record(array $data): void
+    private function record(array $data, array $secret = []): void
     {
         $now=now();$data['email_template_version_id']=app(SystemCustomization::class)->templateId($data['kind'],(int)$data['congress_edition_id']);
         $sender=app(SystemCustomization::class)->senderName($data['kind'],(int)$data['congress_edition_id'],$data['email_template_version_id']);
@@ -45,7 +45,7 @@ final class CongressDelivery
         }
         $id=DB::table('email_messages')->insertGetId($data+[
             'public_id'=>(string)Str::uuid(),'sender_email'=>config('mail.from.address'),'sender_name'=>$sender,
-            'payload_ciphertext'=>Crypt::encryptString(json_encode(['reference'=>$data['idempotency_key']],JSON_THROW_ON_ERROR)),
+            'payload_ciphertext'=>Crypt::encryptString(json_encode(['reference'=>$data['idempotency_key']]+$secret,JSON_THROW_ON_ERROR)),
             'status'=>'pending','available_at'=>$now,'expires_at'=>$now->copy()->addDays(7),'max_attempts'=>1,'created_at'=>$now,'updated_at'=>$now,
         ]);
         DB::afterCommit(fn()=> $this->queue($id));
@@ -56,7 +56,7 @@ final class CongressDelivery
         $this->record(['idempotency_key'=>hash('sha256','ticket|'.$q->id),'kind'=>'registration_approved','congress_edition_id'=>$r->congress_edition_id,'registration_id'=>$r->id,
             'qr_credential_id'=>$q->id,'recipient_type'=>$r->kind==='bulk'?'representative':'individual','recipient_email'=>$r->contact_email,'recipient_name'=>$r->contact_name,'requested_by'=>$actor]);
     }
-    public function certificate(int $id,int $actor): void
+    public function certificate(int $id,?int $actor): void
     {
         $c=DB::table('certificates')->where('id',$id)->sole();$p=DB::table('participants')->where('id',$c->participant_id)->sole();
         // Never send a member's certificate to a representative without a verified individual destination.
@@ -64,15 +64,61 @@ final class CongressDelivery
         $this->record(['idempotency_key'=>hash('sha256','certificate|'.$id),'kind'=>'certificate_issued','congress_edition_id'=>$c->congress_edition_id,'registration_id'=>$c->registration_id,
             'participant_id'=>$p->id,'occupant_version'=>$c->occupant_version,'certificate_id'=>$id,'recipient_type'=>'member','recipient_email'=>$p->email,'recipient_name'=>$p->full_name,'requested_by'=>$actor]);
     }
+    public function passwordReset(\App\Models\User $user, string $token, int $edition): void
+    {
+        $this->record(['idempotency_key'=>hash('sha256','reset|'.$user->id.'|'.$token),'kind'=>'password_reset','congress_edition_id'=>$edition,
+            'recipient_user_id'=>$user->id,'recipient_type'=>'personnel','recipient_email'=>$user->email,'recipient_name'=>$user->name,
+            'expires_at'=>now()->addMinutes((int)config('auth.passwords.users.expire',60))],['token'=>$token,'generation'=>(int)$user->session_generation]);
+    }
+    public function registrationRejected(object $r,int $actor): void
+    {
+        $this->record(['idempotency_key'=>hash('sha256','registration_rejected|'.$r->id),'kind'=>'registration_rejected','congress_edition_id'=>$r->congress_edition_id,'registration_id'=>$r->id,
+            'recipient_type'=>$r->kind==='bulk'?'representative':'individual','recipient_email'=>$r->contact_email,'recipient_name'=>$r->contact_name,'requested_by'=>$actor]);
+    }
+    public function competitionDecision(object $entry,string $decision,int $actor): void
+    {
+        abort_unless(in_array($decision,['approved','rejected'],true),422);
+        $kind='competition_'.$decision;
+        $this->record(['idempotency_key'=>hash('sha256',$kind.'|'.$entry->id),'kind'=>$kind,'congress_edition_id'=>$entry->congress_edition_id,'competition_registration_id'=>$entry->id,
+            'recipient_type'=>'competition_contact','recipient_email'=>$entry->contact_email,'recipient_name'=>$entry->contact_name,'requested_by'=>$actor]);
+    }
+    private function passwordResetContent(object $m,array $payload): ?array
+    {
+        $token=$payload['token']??null;
+        $user=\App\Models\User::query()->where('id',$m->recipient_user_id)->where('is_active',true)->whereNotNull('email_verified_at')->first();
+        if(!$user || $m->recipient_type!=='personnel' || $user->email!==$m->recipient_email || !is_string($token) || !preg_match('/\A[a-f0-9]{64}\z/D',$token) || (int)$user->session_generation!==($payload['generation']??null)
+            || !\Illuminate\Support\Facades\Password::broker('users')->tokenExists($user,$token)) return null;
+        // Keep the secret out of the HTTP request path, server logs and referrer URLs.
+        $link=rtrim(config('app.url'),'/').'/reset-password/continue#token='.rawurlencode($token).'&email='.rawurlencode($user->email);
+        $intro='A password reset was requested for your MRITCONG account. Open the private link below to set a new password.';
+        $end='This link is valid for up to 60 minutes and can only be used once. If you did not request a reset, ignore this email.';
+        $safe=htmlspecialchars($link,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
+        return ['subject'=>'Reset your MRITCONG password','body'=>"{$intro}\n\n{$link}\n\n{$end}",'html'=>'<!doctype html><html><body><h2>Reset your password</h2><p>'.$intro.'</p><p><a href="'.$safe.'">Reset password</a></p><p>'.$end.'</p></body></html>'];
+    }
     /** Re-resolve recipient, live credential and evidence before claiming/sending. No arbitrary addresses or paths. */
     public function content(object $m): ?array
     {
         $e=DB::table('congress_editions')->where('id',$m->congress_edition_id)->where('status','published')->where('is_current',true)->first();
         $s=$e?DB::table('edition_settings')->where('congress_edition_id',$e->id)->where('status','published')->first():null;
-        $r=DB::table('registrations')->where('id',$m->registration_id)->where('congress_edition_id',$m->congress_edition_id)->where('status','approved')->first();
-        if(!$s||!$r||$m->sender_email!==config('mail.from.address')||$m->sender_name!==app(SystemCustomization::class)->senderName($m->kind,(int)$m->congress_edition_id,$m->email_template_version_id)||!filter_var($m->recipient_email,FILTER_VALIDATE_EMAIL)||\Carbon\CarbonImmutable::parse($m->expires_at)->lte(now()))return null;
+        if(!$e||$m->sender_email!==config('mail.from.address')||$m->sender_name!==app(SystemCustomization::class)->senderName($m->kind,(int)$m->congress_edition_id,$m->email_template_version_id)||!filter_var($m->recipient_email,FILTER_VALIDATE_EMAIL)||\Carbon\CarbonImmutable::parse($m->expires_at)->lte(now()))return null;
         $payload=json_decode(Crypt::decryptString($m->payload_ciphertext),true,512,JSON_THROW_ON_ERROR);
         if(($payload['reference']??null)!==$m->idempotency_key)return null;
+        if($m->kind==='password_reset')return $this->passwordResetContent($m,$payload);
+        if(!$s)return null;
+        if(in_array($m->kind,['competition_approved','competition_rejected'],true)) {
+            $decision=$m->kind==='competition_approved'?'approved':'rejected';
+            $entry=DB::table('competition_registrations')->where('id',$m->competition_registration_id)->where('congress_edition_id',$e->id)->where('status',$decision)->first();
+            if(!$s->approval_email_enabled||!$entry||$m->recipient_type!=='competition_contact'||$m->recipient_email!==$entry->contact_email)return null;
+            $title=DB::table('competition_versions')->where('id',$entry->competition_version_id)->value('title');
+            return ['subject'=>'MRITCONG competition registration '.$decision,'body'=>"Your competition registration for {$title} at {$e->title} has been {$decision}.\nReference: {$entry->reference_code}\nContact the competition committee for details or assistance."];
+        }
+        $status=$m->kind==='registration_rejected'?'rejected':'approved';
+        $r=DB::table('registrations')->where('id',$m->registration_id)->where('congress_edition_id',$m->congress_edition_id)->where('status',$status)->first();
+        if(!$r)return null;
+        if($m->kind==='registration_rejected') {
+            if(!$s->approval_email_enabled||$m->recipient_email!==$r->contact_email||$m->recipient_type!==($r->kind==='bulk'?'representative':'individual'))return null;
+            return ['subject'=>'MRITCONG registration not approved','body'=>"Your registration for {$e->title} was not approved.\nReference: {$r->reference_code}\nContact the registration committee for details or assistance."];
+        }
         if($m->kind==='registration_approved'){
             if(!$s->approval_email_enabled||$m->recipient_email!==$r->contact_email||$m->recipient_type!==($r->kind==='bulk'?'representative':'individual'))return null;
             $q=DB::table('qr_credentials')->where('id',$m->qr_credential_id)->where('registration_id',$r->id)->whereNull('revoked_at')->first();

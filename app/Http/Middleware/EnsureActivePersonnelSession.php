@@ -52,8 +52,7 @@ class EnsureActivePersonnelSession
                 ->where('is_active', true)
                 ->first(['account_type', 'session_generation']);
 
-            if (! $challenged || ($challenged->account_type === 'committee'
-                && $session->get(PersonnelManagement::CHALLENGE_GENERATION) !== (int) $challenged->session_generation)) {
+            if (! $challenged || $session->get(PersonnelManagement::CHALLENGE_GENERATION) !== (int) $challenged->session_generation) {
                 return $this->terminateSession($request);
             }
 

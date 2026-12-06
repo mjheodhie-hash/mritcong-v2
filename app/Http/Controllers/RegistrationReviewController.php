@@ -299,6 +299,10 @@ class RegistrationReviewController extends Controller
             DB::table('registrations')->where('id',$r->id)->update(['status'=>$decision,'reviewed_by'=>$actor->id,'reviewed_at'=>$now,
                 'review_reason'=>$v['reason'],'approved_at'=>$decision==='approved'?$now:null,'updated_at'=>$now]);
             if ($decision==='approved') { app(\App\Services\IndividualAttendance::class)->issue($r,(int)$actor->id); if($current->approval_email_enabled)app(\App\Services\CongressDelivery::class)->ticket($r,(int)$actor->id); }
+            if ($decision==='rejected' && DB::table('edition_settings')->where('congress_edition_id',$e->id)->where('status','published')->value('approval_email_enabled')) {
+                if (!app(\App\Services\CongressDelivery::class)->ready()) throw ValidationException::withMessages(['decision'=>'Email delivery is not ready. Restore email delivery or turn off decision emails before reviewing.']);
+                app(\App\Services\CongressDelivery::class)->registrationRejected($r,(int)$actor->id);
+            }
             DB::table('audit_logs')->insert(['public_id'=>(string)Str::uuid(),'congress_edition_id'=>$e->id,'actor_user_id'=>$actor->id,
                 'actor_type'=>'personnel','actor_role'=>$actor->account_type,'module'=>'registration','action'=>'registration.'.$decision,
                 'subject_type'=>'registration','subject_id'=>(string)$r->id,'result'=>'success','reason'=>$v['reason'],

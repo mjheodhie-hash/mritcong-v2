@@ -1,5 +1,5 @@
-import { Form, Head } from '@inertiajs/react';
-import { useState } from 'react';
+import { Form, Head, Link } from '@inertiajs/react';
+import { useEffect, useState } from 'react';
 import InputError from '@/components/input-error';
 import PasswordInput from '@/components/password-input';
 import { Button } from '@/components/ui/button';
@@ -14,7 +14,18 @@ type Props = {
     passwordRules: string;
 };
 
-export default function ResetPassword({ token, email, passwordRules }: Props) {
+export default function ResetPassword({ passwordRules }: Props) {
+    const [credential, setCredential] = useState({token:'',email:''});
+    const [loaded, setLoaded] = useState(false);
+    useEffect(() => {
+        const fragment = new URLSearchParams(window.location.hash.slice(1));
+        const token = fragment.get('token') ?? '';
+        const email = fragment.get('email') ?? '';
+        if (/^[a-f0-9]{64}$/.test(token) && email && email.length <= 254) setCredential({token,email});
+        if (window.location.hash) window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+        setLoaded(true);
+    }, []);
+    const { token,email } = credential;
     const [password, setPassword] = useState('');
     const [confirmation, setConfirmation] = useState('');
     const requirements = [
@@ -24,6 +35,8 @@ export default function ResetPassword({ token, email, passwordRules }: Props) {
         ['A special character', /[\p{P}\p{S}\p{Z}]/u.test(password)],
         ['Matching passwords', password.length > 0 && password === confirmation],
     ] as const;
+    if (!loaded) return <p>Opening your private reset link…</p>;
+    if (!token) return <><Head title="Reset password"/><p>Open the original password reset link from your email, or request a new link.</p><Link href="/forgot-password" className="underline">Request a new link</Link></>;
     return (
         <>
             <Head title="Reset password" />
@@ -68,7 +81,7 @@ export default function ResetPassword({ token, email, passwordRules }: Props) {
                                 placeholder="Password"
                                 passwordrules={passwordRules}
                             />
-                            <InputError message={errors.password} />
+                            <InputError message={errors.password ?? errors.token} />
                         </div>
 
                         <div className="grid gap-2">

@@ -71,10 +71,8 @@ class PersonnelSecurityServiceProvider extends ServiceProvider
         Event::listen(TwoFactorAuthenticationChallenged::class, function (TwoFactorAuthenticationChallenged $event): void {
             if ($event->user instanceof User && request()->hasSession()) {
                 request()->session()->forget(PersonnelManagement::CHALLENGE_GENERATION);
-                if ($event->user->account_type === \App\Enums\AccountType::Committee) {
-                    // Use the generation from the actual password-validated model, not a later lookup.
-                    request()->session()->put(PersonnelManagement::CHALLENGE_GENERATION, (int) $event->user->session_generation);
-                }
+                // Use the generation from the actual password-validated model, not a later lookup.
+                request()->session()->put(PersonnelManagement::CHALLENGE_GENERATION, (int) $event->user->session_generation);
             }
         });
 
@@ -103,8 +101,8 @@ class PersonnelSecurityServiceProvider extends ServiceProvider
                             ]);
 
                         if (! $user || ! $user->is_active
-                            || ($user->account_type === 'committee' && ((int) $event->user->session_generation !== (int) $user->session_generation
-                                || (request()->routeIs('two-factor.login.store') && request()->session()->get(PersonnelManagement::CHALLENGE_GENERATION) !== (int) $user->session_generation)))) {
+                            || (int) $event->user->session_generation !== (int) $user->session_generation
+                            || (request()->routeIs('two-factor.login.store') && request()->session()->get(PersonnelManagement::CHALLENGE_GENERATION) !== (int) $user->session_generation)) {
                             return false;
                         }
 

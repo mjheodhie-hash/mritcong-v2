@@ -197,6 +197,10 @@ final class CompetitionController extends Controller
                 if($v['decision']!=='on_hold'&&$file)DB::table('competition_submissions')->where('id',$file->id)->update(['review_status'=>$v['decision']==='approved'?'verified':'rejected','reviewed_by'=>$u->id,'reviewed_at'=>now(),'review_notes'=>$v['reason'],'updated_at'=>now()]);
             }elseif($v['decision']==='approved')abort_unless($this->due($cv,$members->where('member_role','contestant')->count())===0&&!$claim,409);
             DB::table('competition_registrations')->where('id',$entry)->update(['status'=>$v['decision'],'reviewed_by'=>$u->id,'reviewed_at'=>now(),'review_reason'=>$v['reason'],'approved_at'=>$v['decision']==='approved'?now():null,'updated_at'=>now()]);$this->audit($u->id,$e->id,'competition.'.$v['decision'],'competition_registration',$entry,$v['reason']);
+            if($v['decision']!=='on_hold' && DB::table('edition_settings')->where('congress_edition_id',$e->id)->where('status','published')->value('approval_email_enabled')) {
+                if(!app(\App\Services\CongressDelivery::class)->ready())throw ValidationException::withMessages(['decision'=>'Email delivery is not ready. Restore email delivery or turn off decision emails before reviewing.']);
+                app(\App\Services\CongressDelivery::class)->competitionDecision($x,$v['decision'],(int)$u->id);
+            }
         });return redirect('/manage/competitions');
     }
 }

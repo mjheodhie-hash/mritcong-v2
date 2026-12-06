@@ -100,6 +100,29 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         $this->withCookie($session->getName(),$session->getId())->withCredentials();
     }
 
+    public function test_registration_rejection_queues_only_a_scoped_notice(): void
+    {
+        $r=$this->submit();$claim=DB::table('payment_claims')->where('registration_id',$r->id)->sole();
+        DB::table('congress_editions')->where('id',$this->edition)->update(['slug'=>'qa-rejection']);
+        $http=new \Illuminate\Http\Client\Factory;
+        $http->preventStrayRequests();$http->fake(['https://api.brevo.com/v3/smtp/email'=>\Illuminate\Http\Client\Factory::response(['messageId'=>'<qa-rejection@example.invalid>'],201)]);
+        app()->instance(\Illuminate\Http\Client\Factory::class,$http);
+        config(['app.url'=>'https://mritcong.example.com','app.debug'=>false,'mritcong-delivery.enabled'=>true,'mail.from.address'=>'sender@example.invalid','mail.from.name'=>'TEST ONLY',
+            'mail.default'=>'array','mail.mailers'=>['array'=>['transport'=>'array'],'brevo'=>['transport'=>'brevo','key'=>'TEST ONLY']],
+            'mail.qa'=>['enabled'=>true,'edition_slug'=>'qa-rejection','recipients'=>$r->contact_email,'not_before'=>now()->utc()->subMinute()->format('Y-m-d\TH:i:s\Z')]]);
+        Mail::purge('brevo');$this->adminBrowser();
+        DB::table('edition_settings')->where('id',$this->setting)->update(['approval_email_enabled'=>true]);
+        $this->postJson('/manage/registrations/'.$r->id.'/review',['claim_id'=>$claim->id,'decision'=>'rejected','reason'=>'TEST ONLY private review note'])->assertRedirect();
+        $mail=DB::table('email_messages')->sole();
+        self::assertSame('registration_rejected',$mail->kind);self::assertSame($r->contact_email,$mail->recipient_email);
+        $this->assertDatabaseCount('qr_credentials',0);$this->assertDatabaseCount('payment_transactions',0);
+        $job=new \App\Jobs\SendCongressDelivery($mail->id);$job->handle(app(\App\Services\CongressDelivery::class));$job->handle(app(\App\Services\CongressDelivery::class));
+        self::assertCount(1,$http->recorded());$payload=$http->recorded()[0][0]->data();
+        self::assertSame($r->contact_email,$payload['to'][0]['email']);self::assertStringContainsString($r->reference_code,$payload['textContent']);
+        self::assertStringNotContainsString('private review note',$payload['textContent']);self::assertArrayNotHasKey('attachment',$payload);
+        $this->assertDatabaseHas('email_messages',['id'=>$mail->id,'status'=>'accepted','payload_ciphertext'=>null]);
+    }
+
     public static function deliveryModes(): array
     {
         return ['in-memory SMTP' => [false], 'restricted Brevo QA' => [true]];
@@ -201,6 +224,11 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         $this->postJson('/manage/evaluation/publish',['title'=>'TEST ONLY evaluation','instructions'=>'TEST ONLY instructions','questions'=>[['prompt'=>'TEST ONLY rating','type'=>'scale'],['prompt'=>'TEST ONLY single','type'=>'single_choice','options'=>['Yes','No']],['prompt'=>'TEST ONLY multiple','type'=>'multiple_choice','options'=>['Learning','Networking']],['prompt'=>'TEST ONLY short','type'=>'short_text'],['prompt'=>'TEST ONLY feedback','type'=>'long_text']],'expected_version'=>0,'confirmed'=>true])->assertRedirect();
         $version=DB::table('evaluation_versions')->where('congress_edition_id',$this->edition)->sole();
         $questions=DB::table('evaluation_questions')->where('evaluation_version_id',$version->id)->orderBy('sort_order')->get();$question=$questions[0];
+        if ($qa) {
+            $this->post('/manage/certificates/publish',['title'=>'TEST ONLY certificate','artwork'=>UploadedFile::fake()->image('artwork.jpg',1600,900),'expected_version'=>0,'confirmed'=>true])->assertRedirect();
+            DB::table('edition_settings')->where('id',$this->setting)->update(['certificate_generation_enabled'=>true,'certificate_delivery_enabled'=>true]);
+            $this->assertDatabaseCount('certificates',0);
+        }
         $access='/manage/evaluation/'.$p->id.'/access';
         $code=$this->postJson($access,['confirmed'=>true,'reason'=>'TEST ONLY identity verified'])->assertOk()->json('code');
         $this->assertDatabaseHas('participant_access_credentials',['participant_id'=>$p->id,'token_hash'=>hash('sha256',$code)]);
@@ -227,6 +255,12 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         $this->postJson('/evaluation/submit',$answers)->assertRedirect('/evaluation');
         $this->assertDatabaseCount('evaluation_submissions',1);
         $this->assertDatabaseCount('evaluation_answers',5);
+        if ($qa) {
+            $this->assertDatabaseCount('certificates',1);
+            $this->assertDatabaseHas('certificates',['participant_id'=>$p->id,'status'=>'issued','requested_by'=>null]);
+            $this->assertDatabaseHas('audit_logs',['action'=>'certificate.issued','actor_type'=>'system','actor_user_id'=>null]);
+            $this->assertDatabaseCount('email_messages',2);
+        } else $this->assertDatabaseCount('certificates',0);
         $this->postJson('/evaluation/submit',$answers)->assertStatus(409);
         $this->get('/evaluation')->assertOk()->assertSee('Your evaluation has been recorded');
         $response=$this->get('/manage/reports/csv?status=approved')->assertOk();
@@ -259,10 +293,12 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         self::assertStringNotContainsString('<f>',$unsafe);
         self::assertStringContainsString('&lt;name&gt; &amp; José',$unsafe);
         self::assertStringContainsString('<v>500</v>',$unsafe);
-        $this->postJson('/manage/certificates/'.$p->id.'/issue',['confirmed'=>true,'reason'=>'TEST ONLY issue'])->assertStatus(409);
+        if (!$qa) $this->postJson('/manage/certificates/'.$p->id.'/issue',['confirmed'=>true,'reason'=>'TEST ONLY issue'])->assertStatus(409);
         $this->adminBrowser();
-        $this->post('/manage/certificates/publish',['title'=>'TEST ONLY certificate','artwork'=>UploadedFile::fake()->image('artwork.jpg',1600,900),'expected_version'=>0,'confirmed'=>true])->assertRedirect();
-        DB::table('edition_settings')->where('id',$this->setting)->update(['certificate_generation_enabled'=>true,'certificate_delivery_enabled'=>true]);
+        if (!$qa) {
+            $this->post('/manage/certificates/publish',['title'=>'TEST ONLY certificate','artwork'=>UploadedFile::fake()->image('artwork.jpg',1600,900),'expected_version'=>0,'confirmed'=>true])->assertRedirect();
+            DB::table('edition_settings')->where('id',$this->setting)->update(['certificate_generation_enabled'=>true,'certificate_delivery_enabled'=>true]);
+        }
         $this->postJson('/manage/certificates/'.$p->id.'/issue',['confirmed'=>true,'reason'=>'TEST ONLY issue'])->assertRedirect();
         $this->postJson('/manage/certificates/'.$p->id.'/issue',['confirmed'=>true,'reason'=>'TEST ONLY repeated'])->assertRedirect();
         $this->assertDatabaseCount('certificates',1);

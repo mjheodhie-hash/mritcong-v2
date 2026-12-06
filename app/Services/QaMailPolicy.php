@@ -70,7 +70,7 @@ final class QaMailPolicy
     public function allowsMessage(object $message, ?object $edition): bool
     {
         if (!$this->allowsEdition($edition) || (int) $message->congress_edition_id !== (int) $edition->id
-            || !in_array($message->kind, ['committee_invitation', 'registration_approved', 'certificate_issued'], true)
+            || !in_array($message->kind, ['committee_invitation', 'registration_approved', 'certificate_issued', 'password_reset', 'registration_rejected', 'competition_approved', 'competition_rejected'], true)
             || !$this->allowsRecipient((string) $message->recipient_email)) return false;
         try {
             $created = new DateTimeImmutable((string) $message->created_at, new DateTimeZone('UTC'));

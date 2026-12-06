@@ -326,6 +326,54 @@ final class PersonnelSecurityTest extends IntegrationTestCase
         self::assertSame(4, (int) $this->userRow()->session_generation);
     }
 
+    public function test_password_recovery_uses_restricted_outbox_and_single_use_reset(): void
+    {
+        DB::table('congress_editions')->where('id',$this->edition)->update(['slug'=>'qa-recovery']);
+        $this->membership($this->edition,self::REG);
+        config(['app.url'=>'https://mritcong.example.com','app.debug'=>false,'mritcong-delivery.enabled'=>true,'mail.from.address'=>'sender@example.invalid','mail.from.name'=>'TEST ONLY',
+            'mail.default'=>'array','mail.mailers'=>['array'=>['transport'=>'array'],'brevo'=>['transport'=>'brevo','key'=>'TEST ONLY']],
+            'mail.qa'=>['enabled'=>true,'edition_slug'=>'qa-recovery','recipients'=>$this->committee->email,'not_before'=>now()->utc()->subMinute()->format('Y-m-d\TH:i:s\Z')]]);
+        $this->login();$stale=$this->savedSession();$this->browser();
+        DB::table('sessions')->updateOrInsert(['id'=>$stale['id']],$stale);
+        $generic=$this->postJson('/forgot-password',['email'=>'unknown@example.invalid'])->assertOk()->json('message');
+        self::assertIsString($generic);
+        $this->postJson('/forgot-password',['email'=>$this->admin->email])->assertOk()->assertJsonPath('message',$generic);
+        $this->assertDatabaseCount('password_reset_tokens',0);
+        $this->postJson('/forgot-password',['email'=>$this->committee->email])->assertOk()->assertJsonPath('message',$generic);
+        $mail=DB::table('email_messages')->where('kind','password_reset')->sole();
+        self::assertSame($this->committee->email,$mail->recipient_email);
+        self::assertSame('pending',$mail->status);
+        $secret=json_decode(\Illuminate\Support\Facades\Crypt::decryptString($mail->payload_ciphertext),true,512,JSON_THROW_ON_ERROR);
+        $token=$secret['token'];
+        self::assertTrue(Hash::check($token,DB::table('password_reset_tokens')->where('email',$this->committee->email)->sole()->token));
+        self::assertStringNotContainsString($token,$mail->payload_ciphertext);
+        $content=app(\App\Services\CongressDelivery::class)->content($mail);
+        self::assertStringContainsString('/reset-password/continue#token='.$token,$content['body']);
+        $this->postJson('/forgot-password',['email'=>$this->committee->email])->assertOk()->assertJsonPath('message',$generic);
+        $this->assertDatabaseCount('email_messages',1);
+        $password='Replacement-only!42';
+        $data=['email'=>$this->committee->email,'token'=>$token,'password'=>$password,'password_confirmation'=>$password];
+        $this->postJson('/reset-password',array_replace($data,['password'=>'weak','password_confirmation'=>'weak']))->assertUnprocessable();
+        $this->postJson('/reset-password',array_replace($data,['token'=>str_repeat('0',64)]))->assertUnprocessable();
+        $this->travel(61)->minutes();
+        $this->postJson('/reset-password',$data)->assertUnprocessable();
+        self::assertNull(app(\App\Services\CongressDelivery::class)->content($mail));
+        $this->postJson('/forgot-password',['email'=>$this->committee->email])->assertOk()->assertJsonPath('message',$generic);
+        $new=DB::table('email_messages')->where('kind','password_reset')->latest('id')->first();
+        $data['token']=json_decode(\Illuminate\Support\Facades\Crypt::decryptString($new->payload_ciphertext),true,512,JSON_THROW_ON_ERROR)['token'];
+        self::assertNotSame($token,$data['token']);
+        $this->postJson('/reset-password',$data)->assertOk();
+        self::assertTrue(Hash::check($password,$this->userRow()->password));
+        self::assertSame(1,(int)$this->userRow()->session_generation);
+        $this->assertDatabaseMissing('sessions',['id'=>$stale['id']]);
+        $this->assertDatabaseCount('password_reset_tokens',0);
+        $this->assertDatabaseHas('email_messages',['id'=>$new->id,'status'=>'cancelled','payload_ciphertext'=>null]);
+        $this->assertDatabaseHas('audit_logs',['action'=>'personnel.password_reset','actor_type'=>'system','subject_id'=>(string)$this->committee->id]);
+        $this->postJson('/reset-password',$data)->assertUnprocessable();
+        $this->replay($stale);$this->getJson('/dashboard')->assertUnauthorized();
+        $this->assertGuest('web');
+    }
+
     public function test_pending_two_factor_challenge_cannot_survive_generation_change(): void
     {
         $this->membership($this->edition, self::REG);

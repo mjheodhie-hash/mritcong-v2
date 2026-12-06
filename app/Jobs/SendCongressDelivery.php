@@ -20,7 +20,7 @@ final class SendCongressDelivery implements ShouldQueue
     {
         if(!$service->ready())return;
         $claimed=DB::transaction(function()use($service){
-            $q=DB::table('email_messages')->where('id',$this->messageId)->whereIn('kind',['registration_approved','certificate_issued']);
+            $q=DB::table('email_messages')->where('id',$this->messageId)->whereIn('kind',['registration_approved','certificate_issued','password_reset','registration_rejected','competition_approved','competition_rejected']);
             $snapshot=$q->first();if(!$snapshot)return null;
             $edition=DB::table('congress_editions')->where('id',$snapshot->congress_edition_id)->lockForUpdate()->first();
             $m=$q->lockForUpdate()->first();if(!$m||$m->status!=='pending'||\Carbon\CarbonImmutable::parse($m->available_at)->isFuture()||!QaMailPolicy::permitsMessage($m,$edition))return null;
@@ -36,7 +36,7 @@ final class SendCongressDelivery implements ShouldQueue
             if(!$service->ready()||!QaMailPolicy::permitsMessage($m,DB::table('congress_editions')->where('id',$m->congress_edition_id)->first())||!($content=$service->content($m))){$status='cancelled';$code='credential_or_configuration_invalid';}
             else{
                 if(DeliveryTransport::provider()==='smtp')config(['mail.mailers.smtp.timeout'=>30]);
-                $callback=function($mail)use($m,$content){$mail->from($m->sender_email,$m->sender_name)->to($m->recipient_email,$m->recipient_name)->subject($content['subject'])->attachData($content['bytes'],$content['name'],['mime'=>$content['mime']]);};
+                $callback=function($mail)use($m,$content){$mail->from($m->sender_email,$m->sender_name)->to($m->recipient_email,$m->recipient_name)->subject($content['subject']);if(isset($content['bytes'],$content['name'],$content['mime']))$mail->attachData($content['bytes'],$content['name'],['mime'=>$content['mime']]);};
                 if (isset($content['html'])) {
                     $sent=Mail::mailer(DeliveryTransport::provider())->html($content['html'],function($mail)use($callback,$content){$callback($mail);$mail->getSymfonyMessage()->text($content['body']);});
                 } else $sent=Mail::mailer(DeliveryTransport::provider())->raw($content['body'],$callback);
