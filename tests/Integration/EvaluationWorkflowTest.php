@@ -258,10 +258,13 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         $this->postJson('/evaluation/access',['code'=>$approvalCode])->assertForbidden();
         $answers=['preferred_certificate_name'=>'TEST ONLY José D. Cruz','version_id'=>$version->id,'answers'=>[$question->id=>'5',$questions[1]->id=>'Yes',$questions[2]->id=>['Learning','Networking'],$questions[3]->id=>'Student',$questions[4]->id=>'Helpful session']];
         $this->postJson('/evaluation/submit',$answers)->assertForbidden();
-        $this->postJson('/evaluation/email/request',['email'=>$p->email,'privacy'=>true])->assertRedirect('/evaluation');
+        $this->get('/evaluation')->assertOk()->assertSee('TEST ONLY privacy notice for participant');
+        $this->postJson('/evaluation/email/request',['email'=>$p->email,'privacy'=>true,'privacy_policy_id'=>999999])->assertUnprocessable()->assertJsonValidationErrors('privacy');
+        $this->postJson('/evaluation/email/request',['email'=>$p->email,'privacy'=>true,'privacy_policy_id'=>\App\Services\EvaluationEmailAccess::policy(app(\App\Services\IndividualAttendance::class)->current())->id])->assertRedirect('/evaluation');
         $job=Queue::pushed(\App\Jobs\SendRegistrationVerification::class)->last();self::assertNotNull($job);
         $this->postJson('/evaluation/email/verify',['code'=>$job->code==='000000'?'111111':'000000'])->assertUnprocessable();
         $this->postJson('/evaluation/email/verify',['code'=>$job->code])->assertRedirect('/evaluation');
+        $this->assertDatabaseHas('audit_logs',['action'=>'evaluation.privacy_acknowledged','subject_type'=>'participant','subject_id'=>(string)$p->id,'actor_type'=>'public']);
         $session=$this->app['session']->driver();
         $this->withCookie($session->getName(),$session->getId());
         $this->postJson('/evaluation/submit',$answers)->assertForbidden();
@@ -421,7 +424,7 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         $this->post('/certificate/verify',['code'=>$verification])->assertOk()->assertSee('Valid certificate')->assertDontSee($cert->recipient_name);
         $this->get('/certificate/download')->assertForbidden();
         $this->get('/manage/attendee-status?list_status=certificate_issued')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',1)->where('rows.data.0.email_status','accepted')->where('rows.data.0.pdf_requested_at',null));
-        $this->postJson('/evaluation/email/request',['email'=>$p->email,'privacy'=>true])->assertRedirect('/evaluation');
+        $this->postJson('/evaluation/email/request',['email'=>$p->email,'privacy'=>true,'privacy_policy_id'=>\App\Services\EvaluationEmailAccess::policy(app(\App\Services\IndividualAttendance::class)->current())->id])->assertRedirect('/evaluation');
         $job=Queue::pushed(\App\Jobs\SendRegistrationVerification::class)->last();self::assertNotNull($job);
         $this->postJson('/evaluation/email/verify',['code'=>$job->code==='000000'?'111111':'000000'])->assertUnprocessable();
         $this->postJson('/evaluation/email/verify',['code'=>$job->code])->assertRedirect('/evaluation');

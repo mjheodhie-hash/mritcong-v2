@@ -12,7 +12,7 @@ final class EmailTemplateContent
 
     public static function variables(string $kind): array
     {
-        if($kind==='registration_email_verification')return array_values(array_diff(self::VARIABLES,['recipient_name']));
+        if(in_array($kind,['registration_email_verification','evaluation_email_verification'],true))return array_values(array_diff(self::VARIABLES,['recipient_name']));
         return array_merge(self::VARIABLES, match ($kind) {
             'committee_invitation' => ['committee_role'],
             'registration_approved', 'registration_rejected' => ['registration_reference'],

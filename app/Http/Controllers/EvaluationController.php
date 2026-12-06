@@ -130,7 +130,7 @@ final class EvaluationController extends Controller
         $submission=$eligible?\App\Services\CertificateDeliveryAddress::submission($eligible[1]):null;$done=(bool)$submission;
         $ready=$eligible&&$v&&$this->open($e)&&!$done;
         $certificateReady=$done&&DB::table('certificates')->where('participant_id',$eligible[1]->id)->where('occupant_version',$eligible[1]->occupant_version)->where('status','issued')->whereNull('revoked_at')->exists();
-        return $this->noStore(response()->view('public.evaluation',['challengeEmail'=>$r->session()->get(\App\Services\EvaluationEmailAccess::SESSION)['email']??null,'edition'=>$e?->title,'version'=>$ready?$v:null,'questions'=>$ready?DB::table('evaluation_questions')->where('evaluation_version_id',$v->id)->orderBy('sort_order')->get():[],'done'=>$done,'deliveryEmail'=>$submission?->certificate_delivery_email,'registeredEmailVerified'=>$eligible?\App\Services\CertificateDeliveryAddress::registeredEmailVerified($eligible[1]):false,'deliveryVerified'=>(bool)$submission?->certificate_delivery_verified_at,'certificateReady'=>$certificateReady,'authorized'=>(bool)$eligible,'profile'=>$ready?['name'=>$eligible[1]->full_name,'email'=>$eligible[1]->email,'institution'=>DB::table('registrations')->where('id',$eligible[1]->registration_id)->value('institution_name_snapshot')]:null]));
+        return $this->noStore(response()->view('public.evaluation',['privacyPolicy'=>\App\Services\EvaluationEmailAccess::policy($e),'challengeEmail'=>$r->session()->get(\App\Services\EvaluationEmailAccess::SESSION)['email']??null,'edition'=>$e?->title,'version'=>$ready?$v:null,'questions'=>$ready?DB::table('evaluation_questions')->where('evaluation_version_id',$v->id)->orderBy('sort_order')->get():[],'done'=>$done,'deliveryEmail'=>$submission?->certificate_delivery_email,'registeredEmailVerified'=>$eligible?\App\Services\CertificateDeliveryAddress::registeredEmailVerified($eligible[1]):false,'deliveryVerified'=>(bool)$submission?->certificate_delivery_verified_at,'certificateReady'=>$certificateReady,'authorized'=>(bool)$eligible,'profile'=>$ready?['name'=>$eligible[1]->full_name,'email'=>$eligible[1]->email,'institution'=>DB::table('registrations')->where('id',$eligible[1]->registration_id)->value('institution_name_snapshot')]:null]));
     }
     public function access(Request $r) { abort(403,'Use the shared evaluation page and verify your email.'); }
     public function group(Request $r) { return $this->legacy($r); }
@@ -138,8 +138,8 @@ final class EvaluationController extends Controller
     public function groupExit(Request $r) { return $this->exit($r); }
     public function legacy(Request $r) { \App\Services\EvaluationEmailAccess::clear($r);return $this->noStore(redirect('/evaluation',303)); }
     public function requestCode(Request $r,\App\Services\EvaluationEmailAccess $access) {
-        $v=$r->validate(['email'=>'required|string|email:rfc|max:254','privacy'=>'required|accepted']);
-        $access->request($r,$v['email']);
+        $v=$r->validate(['email'=>'required|string|email:rfc|max:254','privacy'=>'required|accepted','privacy_policy_id'=>'required|integer|min:1']);
+        $access->request($r,$v['email'],(int)$v['privacy_policy_id']);
         return $this->noStore(redirect('/evaluation',303)->with('verification_notice','If your email belongs to an eligible attendee, a code will be sent. Check your inbox and spam folder. Contact the Registration Committee if you need help.'));
     }
     public function verifyCode(Request $r,\App\Services\EvaluationEmailAccess $access) {

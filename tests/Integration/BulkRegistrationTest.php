@@ -295,9 +295,9 @@ final class BulkRegistrationTest extends IntegrationTestCase
         DB::table('edition_settings')->where('id',$this->setting)->update(['evaluation_enabled'=>true,'evaluation_opens_at'=>now()->subHour(),'evaluation_closes_at'=>now()->addHour()]);
         config(['app.url'=>'https://mritcong.example.com','app.debug'=>false,'mritcong-delivery.enabled'=>true,'mail.from.address'=>'sender@example.invalid','mail.from.name'=>'TEST ONLY','mail.default'=>'smtp','mail.mailers'=>['smtp'=>['transport'=>'array','host'=>'smtp.example.invalid','username'=>'sender@example.invalid','password'=>'TEST ONLY']]]);
         $present=DB::table('participants')->where('id',$roster[0]['id'])->sole();$absent=DB::table('participants')->where('id',$roster[2]['id'])->sole();
-        $this->postJson('/evaluation/email/request',['email'=>$absent->email,'privacy'=>true])->assertRedirect('/evaluation');
+        $this->postJson('/evaluation/email/request',['email'=>$absent->email,'privacy'=>true,'privacy_policy_id'=>\App\Services\EvaluationEmailAccess::policy(app(\App\Services\IndividualAttendance::class)->current())->id])->assertRedirect('/evaluation');
         $this->assertDatabaseMissing('registration_email_verifications',['kind'=>'evaluation','participant_id'=>$absent->id]);
-        $this->postJson('/evaluation/email/request',['email'=>$present->email,'privacy'=>true])->assertRedirect('/evaluation');
+        $this->postJson('/evaluation/email/request',['email'=>$present->email,'privacy'=>true,'privacy_policy_id'=>\App\Services\EvaluationEmailAccess::policy(app(\App\Services\IndividualAttendance::class)->current())->id])->assertRedirect('/evaluation');
         $job=Queue::pushed(\App\Jobs\SendRegistrationVerification::class)->last();self::assertNotNull($job);
         $this->assertDatabaseHas('registration_email_verifications',['ticket_key'=>$job->ticketKey,'kind'=>'evaluation','participant_id'=>$present->id,'verified_at'=>null]);
         $this->get('/evaluation')->assertOk()->assertDontSee('TEST ONLY rating');
@@ -354,7 +354,7 @@ final class BulkRegistrationTest extends IntegrationTestCase
         $this->postJson('/evaluation/access',['code'=>$memberCode])->assertForbidden();
         $this->get('/evaluation')->assertOk()->assertSee('Verify your email address')->assertDontSee($memberCode)->assertDontSee('TEST ONLY Free One');
         // A verified representative is not a verified attendee and cannot open a member's form.
-        $this->postJson('/evaluation/email/request',['email'=>$r->contact_email,'privacy'=>true])->assertRedirect('/evaluation');
+        $this->postJson('/evaluation/email/request',['email'=>$r->contact_email,'privacy'=>true,'privacy_policy_id'=>\App\Services\EvaluationEmailAccess::policy(app(\App\Services\IndividualAttendance::class)->current())->id])->assertRedirect('/evaluation');
         $this->assertDatabaseMissing('registration_email_verifications',['kind'=>'evaluation','email'=>$r->contact_email]);
 
         $this->assertDatabaseHas('qr_credentials',['registration_id'=>$r->id,'kind'=>'bulk']);$this->assertDatabaseCount('payment_transactions',0);$this->assertDatabaseCount('payment_allocations',0);

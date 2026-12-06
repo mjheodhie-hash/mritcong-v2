@@ -33,6 +33,7 @@ final class RegistrationEmailVerification
         $proof=self::proof($ticket,$e,$kind);
         if(!$proof||!hash_equals($proof->email,self::normalize($email)))throw ValidationException::withMessages(['email'=>'Verify the email address before submitting registration.']);
     }
+    public static function templateKind(string $kind): string {return $kind===EvaluationEmailAccess::KIND?'evaluation_email_verification':'registration_email_verification';}
     public static function normalize(string $email): string {return strtolower(trim($email));}
     public static function digest(string $key,string $email,string $code): string {return hash_hmac('sha256',$key.'|'.$email.'|'.$code,(string)config('app.key'));}
     public static function allowed(object $e,string $email,$at): bool
@@ -56,8 +57,8 @@ final class RegistrationEmailVerification
             $limit=($kind===EvaluationEmailAccess::KIND?'evaluation-email:':'registration-email:').hash_hmac('sha256',$email,(string)config('app.key'));
             if(RateLimiter::tooManyAttempts($limit,3))throw ValidationException::withMessages(['email'=>'Too many email verification requests. Try again later.']);
             do{$code=str_pad((string)random_int(0,999999),6,'0',STR_PAD_LEFT);}while($old&&$old->code_hash&&hash_equals($old->code_hash,self::digest($ticket['key'],$old->email,$code)));
-            $requestId=(string)Str::uuid();$custom=app(SystemCustomization::class);$template=$kind===EvaluationEmailAccess::KIND?null:$custom->templateId('registration_email_verification',(int)$e->id);
-            $values=['email'=>$email,'request_id'=>$requestId,'email_template_version_id'=>$template,'sender_name'=>$custom->senderName('registration_email_verification',(int)$e->id,$template),'code_hash'=>self::digest($ticket['key'],$email,$code),'attempts'=>0,'requests'=>(int)($old->requests??0)+1,'requested_at'=>now(),'expires_at'=>now()->addMinutes(10),'send_claimed_at'=>null,'updated_at'=>now()];
+            $requestId=(string)Str::uuid();$custom=app(SystemCustomization::class);$templateKind=self::templateKind($kind);$template=$custom->templateId($templateKind,(int)$e->id);
+            $values=['email'=>$email,'request_id'=>$requestId,'email_template_version_id'=>$template,'sender_name'=>$custom->senderName($templateKind,(int)$e->id,$template),'code_hash'=>self::digest($ticket['key'],$email,$code),'attempts'=>0,'requests'=>(int)($old->requests??0)+1,'requested_at'=>now(),'expires_at'=>now()->addMinutes(10),'send_claimed_at'=>null,'updated_at'=>now()];
             if($kind===EvaluationEmailAccess::KIND)$values+=['participant_id'=>$ticket['participant_id'],'occupant_version'=>$ticket['occupant_version']];
             if($old)$q->update($values);else DB::table('registration_email_verifications')->insert($values+['ticket_key'=>$ticket['key'],'congress_edition_id'=>$e->id,'kind'=>$kind,'revision'=>$ticket['revision'],'created_at'=>now()]);
             RateLimiter::hit($limit,86400);

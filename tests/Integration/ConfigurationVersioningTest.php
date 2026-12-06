@@ -504,6 +504,15 @@ final class ConfigurationVersioningTest extends IntegrationTestCase
         self::assertNotNull($id);
         self::assertSame('TEST ONLY support',$custom->senderName('password_reset',999,$id));
         $this->assertDatabaseHas('email_template_versions',['id'=>$id,'template_key'=>'password_reset','status'=>'published']);
+        $evaluation=array_replace($payload,['kind'=>'evaluation_email_verification','subject'=>'Verify for {{congress_title}}']);
+        $this->postJson($url,array_replace($evaluation,['subject'=>'{{verification_code}}']))->assertUnprocessable();
+        $this->postJson($url,$evaluation)->assertRedirect($url);
+        $evaluationId=$custom->templateId('evaluation_email_verification',999);
+        self::assertNotNull($evaluationId);self::assertNotSame($id,$evaluationId);
+        $rendered=$custom->renderMail((object)['kind'=>'evaluation_email_verification','congress_edition_id'=>999,'email_template_version_id'=>$evaluationId],['subject'=>'Default','body'=>'TEST ONLY code 123456 expires in 10 minutes'],['congress_title'=>'TEST ONLY congress']);
+        self::assertSame('Verify for TEST ONLY congress',$rendered['subject']);
+        self::assertStringContainsString('123456',$rendered['body']);
+        self::assertStringContainsString('10 minutes',$rendered['body']);
     }
 
     public function test_email_template_publication_rejects_stale_versions_and_preserves_queued_content(): void
