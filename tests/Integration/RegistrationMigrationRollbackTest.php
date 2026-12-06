@@ -34,6 +34,7 @@ final class RegistrationMigrationRollbackTest extends IntegrationTestCase
         // exercise the corrected registration down(). Do not alter the ledger,
         // run Artisan rollback, commit DDL, or touch any non-testing database.
         $migrations = [
+            SchemaState::EVALUATION_EMAIL,
             SchemaState::REGISTRATION_EMAIL,
             SchemaState::DELIVERY_CORRECTION,
             SchemaState::DELIVERY_VERIFICATION,
@@ -60,7 +61,7 @@ final class RegistrationMigrationRollbackTest extends IntegrationTestCase
             }
             foreach ($functions as $function) self::assertFalse($functionExists($function));
             self::assertFalse($constraintExists());
-            self::assertSame(19, $db->table('migrations')->count());
+            self::assertSame(20, $db->table('migrations')->count());
         } finally {
             // PostgreSQL DDL is transactional. Even an assertion or SQL error
             // must undo the temporary schema changes on this same connection.

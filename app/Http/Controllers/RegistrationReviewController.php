@@ -99,7 +99,7 @@ class RegistrationReviewController extends Controller
         $metadata=json_decode($r->additional_fields??'{}',true,512,JSON_THROW_ON_ERROR);
         $format=pathinfo($f->storage_path,PATHINFO_EXTENSION);
         if($format!==($metadata['roster_format']??'csv'))$this->rosterError('Original roster format changed.');
-        $members=\App\Services\BulkRoster::parseBytes($bytes,['s'=>$setting],$metadata['roster_mapping']??null,$format,$metadata['roster_worksheet']??null);
+        $members=\App\Services\BulkRoster::parseBytes($bytes,['s'=>$setting],$metadata['roster_mapping']??null,$format,$metadata['roster_worksheet']??null,false);
         $saved=DB::table('participants')->where('registration_id',$r->id)->orderBy('slot_number')->lockForUpdate()->get();
         if(count($members)!==(int)$r->participant_count||$saved->count()!==count($members))$this->rosterError('Roster count changed.');
         $history=DB::table('participant_revisions')->where('registration_id',$r->id)->orderBy('revision_number')->get()->groupBy('participant_id');
@@ -119,6 +119,7 @@ class RegistrationReviewController extends Controller
 
     private function ensureNoExternalDuplicate(object $r,string $name,?string $email): void
     {
+        if($email&&DB::table('registrations as r')->join('participants as p','p.registration_id','=','r.id')->where('r.congress_edition_id',$r->congress_edition_id)->where('r.id','<>',$r->id)->whereIn('r.status',['pending','on_hold','approved'])->where('p.status','active')->whereRaw('lower(btrim(p.email)) = ?',[$email])->exists())$this->rosterError('This email is already used in another registration.');
         $duplicate=DB::table('registrations as r')->join('participants as p','p.registration_id','=','r.id')->where('r.congress_edition_id',$r->congress_edition_id)->where('r.id','<>',$r->id)->whereIn('r.status',['pending','on_hold','approved'])->where('p.status','active')->where('p.normalized_name',IndividualRegistration::normalize($name));
         if($email)$duplicate->where(fn($q)=>$q->whereRaw('lower(p.email) = ?',[$email])->orWhere(fn($q)=>$q->whereNull('p.email')->where('r.institution_id',$r->institution_id)));
         else $duplicate->where('r.institution_id',$r->institution_id);
@@ -127,7 +128,7 @@ class RegistrationReviewController extends Controller
 
     public function correctParticipant(Request $request,int $registration,int $participant)
     {
-        $v=$request->validate(['full_name'=>'required|string|max:255','email'=>'present|nullable|email:rfc|max:255','contact_number'=>['present','nullable','string','max:40','regex:/^[+0-9(). -]{7,40}$/D'],'expected_revision'=>'required|integer|min:0','reason'=>'required|string|max:1000','confirmed'=>'required|accepted']);
+        $v=$request->validate(['full_name'=>'required|string|max:255','email'=>'required|email:rfc|max:254','contact_number'=>['present','nullable','string','max:40','regex:/^[+0-9(). -]{7,40}$/D'],'expected_revision'=>'required|integer|min:0','reason'=>'required|string|max:1000','confirmed'=>'required|accepted']);
         $name=trim($v['full_name']);$email=isset($v['email'])?mb_strtolower(trim($v['email'])):null;$phone=$v['contact_number']??null;
         if($name===''||preg_match('/^[=+@-]|[\x00-\x1f\x7f]/u',$name)||($email&&preg_match('/^[=+@-]/',$email))||($phone&&strlen(preg_replace('/\D/','',$phone))<7)||trim($v['reason'])==='')$this->rosterError('Enter valid corrected details and the verified evidence reference.');
         DB::transaction(function()use($request,$registration,$participant,$v,$name,$email,$phone){
@@ -141,6 +142,7 @@ class RegistrationReviewController extends Controller
             if($revision!==(int)$v['expected_revision'])$this->rosterError('This attendee changed. Reload the roster before editing.');
             $before=$this->memberValues($p);$after=array_replace($before,['full_name'=>$name,'email'=>$email,'contact_number'=>$phone]);
             if($before===$after)$this->rosterError('No details changed.');
+            if(DB::table('participants')->where('registration_id',$r->id)->where('status','active')->where('id','<>',$p->id)->whereRaw('lower(btrim(email)) = ?',[$email])->exists())$this->rosterError('This email is already used by another attendee in this roster.');
             $this->ensureNoExternalDuplicate($r,$name,$email);
             $now=now();
             DB::table('participant_revisions')->insert(['participant_id'=>$p->id,'registration_id'=>$r->id,'revision_number'=>$revision+1,'kind'=>'correction','previous_occupant_version'=>$p->occupant_version,'new_occupant_version'=>$p->occupant_version,'before_values'=>json_encode($before,JSON_THROW_ON_ERROR),'after_values'=>json_encode($after,JSON_THROW_ON_ERROR),'reason'=>trim($v['reason']),'changed_by'=>$actor->id,'occurred_at'=>$now]);
@@ -168,7 +170,7 @@ class RegistrationReviewController extends Controller
 
     public function substitute(Request $request,int $registration)
     {
-        $v=$request->validate(['policy_revision'=>'required|string|size:64','reason'=>'required|string|max:1000','authority_evidence'=>'required|string|max:1000','privacy_evidence'=>'required|string|max:1000','confirmed'=>'required|accepted','replacements'=>'required|array|min:1|max:50','replacements.*.id'=>'required|integer|distinct|min:1','replacements.*.version'=>'required|integer|min:1','replacements.*.revision'=>'required|integer|min:0','replacements.*.full_name'=>'required|string|max:255','replacements.*.email'=>'present|nullable|email:rfc|max:255','replacements.*.contact_number'=>['present','nullable','string','max:40','regex:/^[+0-9(). -]{7,40}$/D']]);
+        $v=$request->validate(['policy_revision'=>'required|string|size:64','reason'=>'required|string|max:1000','authority_evidence'=>'required|string|max:1000','privacy_evidence'=>'required|string|max:1000','confirmed'=>'required|accepted','replacements'=>'required|array|min:1|max:50','replacements.*.id'=>'required|integer|distinct|min:1','replacements.*.version'=>'required|integer|min:1','replacements.*.revision'=>'required|integer|min:0','replacements.*.full_name'=>'required|string|max:255','replacements.*.email'=>'required|email:rfc|max:254','replacements.*.contact_number'=>['present','nullable','string','max:40','regex:/^[+0-9(). -]{7,40}$/D']]);
         DB::transaction(function()use($request,$registration,$v){
             $actor=DB::table('users')->where('id',$request->user()->id)->where('is_active',true)->whereNotNull('email_verified_at')->lockForUpdate()->first();abort_unless($actor,403);
             $e=$this->edition($request,true);abort_unless($e&&$request->user()->can('mritcong.registration.manage',$e->id),403);
@@ -275,9 +277,19 @@ class RegistrationReviewController extends Controller
                     if($duplicateNames && (!$request->user()->can('mritcong.registration.manage',$e->id) || !$request->boolean('distinct_people_confirmed') || trim((string)($v['duplicate_evidence']??''))===''))
                         throw ValidationException::withMessages(['distinct_people_confirmed'=>'Repeated names require Registration Committee verification of distinct people and a documented evidence reference.']);
                     if($duplicateNames && !hash_equals($this->rosterVersion($saved),(string)($v['roster_review_version']??'')))$this->rosterError('Roster changed or was not reviewed. Reload and verify the repeated names before approval.');
-                    foreach($saved as $member)$this->ensureNoExternalDuplicate($r,$member->full_name,$member->email);
+                    $emails=[];foreach($saved as $member){
+                        $email=\App\Services\RegistrationEmailVerification::normalize((string)$member->email);
+                        if(!filter_var($email,FILTER_VALIDATE_EMAIL)||isset($emails[$email]))$this->rosterError('Every attendee must have a valid, unique personal email before approval. Correct the roster first.');
+                        $emails[$email]=true;$this->ensureNoExternalDuplicate($r,$member->full_name,$email);
+                    }
                 }
 
+                if($r->kind==='individual'){
+                    $member=DB::table('participants')->where('registration_id',$r->id)->where('status','active')->sole();
+                    $email=\App\Services\RegistrationEmailVerification::normalize((string)$member->email);
+                    if(!filter_var($email,FILTER_VALIDATE_EMAIL))$this->rosterError('The attendee needs a valid personal email before approval.');
+                    $this->ensureNoExternalDuplicate($r,$member->full_name,$email);
+                }
                 $current=DB::table('edition_settings')->where('congress_edition_id',$e->id)->where('status','published')->first();
                 if (!$current || ($current->approval_email_enabled && !app(\App\Services\CongressDelivery::class)->ready()))
                     throw ValidationException::withMessages(['decision'=>'Automatic approval email is enabled but delivery is not ready. Restore delivery readiness or publish a version with email disabled.']);

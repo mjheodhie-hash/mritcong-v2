@@ -65,21 +65,25 @@ Route::middleware(['auth','verified','can:mritcong.workspace'])
         ->middleware(['can:mritcong.admin','throttle:10,1,certificate-revoke:']);
 });
 Route::get('/evaluation/group/open',[\App\Http\Controllers\EvaluationController::class,'group'])->middleware('throttle:30,1,evaluation-group-view:');
-Route::get('/evaluation/open',[\App\Http\Controllers\EvaluationController::class,'show'])->middleware('throttle:30,1,evaluation-link-view:');
+Route::get('/evaluation/open',[\App\Http\Controllers\EvaluationController::class,'legacy'])->middleware('throttle:30,1,evaluation-link-view:');
 Route::get('/evaluation/group',[\App\Http\Controllers\EvaluationController::class,'group'])->middleware('throttle:30,1,evaluation-group-view:');
 Route::post('/evaluation/group',[\App\Http\Controllers\EvaluationController::class,'groupAccess'])->middleware('throttle:10,1,evaluation-group-access:');
 Route::post('/evaluation/group/exit',[\App\Http\Controllers\EvaluationController::class,'groupExit'])->middleware('throttle:10,1,evaluation-group-exit:');
 Route::get('/evaluation',[\App\Http\Controllers\EvaluationController::class,'show'])->name('evaluation.show');
 Route::post('/evaluation/access',[\App\Http\Controllers\EvaluationController::class,'access'])->middleware('throttle:10,1');
+Route::post('/evaluation/email/request',[\App\Http\Controllers\EvaluationController::class,'requestCode'])->middleware('throttle:5,1,evaluation-email-request:')->block(10,10);
+Route::post('/evaluation/email/verify',[\App\Http\Controllers\EvaluationController::class,'verifyCode'])->middleware('throttle:10,1,evaluation-email-verify:')->block(10,10);
+Route::post('/evaluation/exit',[\App\Http\Controllers\EvaluationController::class,'exit'])->middleware('throttle:10,1,evaluation-email-exit:')->block(10,10);
 Route::post('/evaluation/delivery/request',[\App\Http\Controllers\EvaluationController::class,'requestDeliveryVerification'])->middleware('throttle:5,1,certificate-email-request:');
 Route::post('/evaluation/delivery/correct',[\App\Http\Controllers\EvaluationController::class,'correctDeliveryEmail'])->middleware('throttle:5,1,certificate-email-correct:');
 Route::post('/evaluation/delivery/verify',[\App\Http\Controllers\EvaluationController::class,'verifyDeliveryEmail'])->middleware('throttle:10,1,certificate-email-verify:');
-Route::post('/evaluation/submit',[\App\Http\Controllers\EvaluationController::class,'submit'])->middleware('throttle:10,1');
+Route::post('/evaluation/submit',[\App\Http\Controllers\EvaluationController::class,'submit'])->middleware('throttle:10,1,evaluation-submit:');
 Route::middleware(['auth','verified','can:mritcong.workspace'])->group(function(){
     Route::get('/manage/evaluation',[\App\Http\Controllers\EvaluationController::class,'index'])->name('evaluation.index');
     Route::get('/manage/attendee-status/export',[\App\Http\Controllers\EvaluationController::class,'attendeeStatus'])->middleware('throttle:15,1,attendee-status-export:')->name('attendee-status.export');
     Route::get('/manage/attendee-status',[\App\Http\Controllers\EvaluationController::class,'attendeeStatus'])->name('attendee-status.index');
     Route::post('/manage/evaluation/publish',[\App\Http\Controllers\EvaluationController::class,'publish'])->middleware(['can:mritcong.admin','throttle:6,1']);
+    Route::post('/manage/evaluation/{participant}/email',[\App\Http\Controllers\EvaluationController::class,'correctEmail'])->whereNumber('participant')->middleware('throttle:15,1,evaluation-correct-email:');
     Route::post('/manage/evaluation/{participant}/access',[\App\Http\Controllers\EvaluationController::class,'issue'])->whereNumber('participant')->middleware('throttle:30,1');
     Route::get('/manage/reports',[\App\Http\Controllers\CongressReportController::class,'index'])->name('reports.index');
     Route::get('/manage/reports/csv',[\App\Http\Controllers\CongressReportController::class,'csv'])->name('reports.csv');

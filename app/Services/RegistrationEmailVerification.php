@@ -47,13 +47,18 @@ final class RegistrationEmailVerification
         DB::transaction(function()use($ticket,$edition,$kind,$email){
             $e=DB::table('congress_editions')->where('id',$edition->id)->lockForUpdate()->first();
             abort_unless($e && $e->status==='published' && $e->is_current && self::allowed($e,$email,now()),409,'Email verification is currently unavailable.');
+            if($kind===EvaluationEmailAccess::KIND){
+                $p=EvaluationEmailAccess::candidate($e,$email);
+                if(!$p || (int)$p->id!==(int)($ticket['participant_id']??0) || (int)$p->occupant_version!==(int)($ticket['occupant_version']??0) || !hash_equals(EvaluationEmailAccess::revision($e,$p),$ticket['revision']))throw ValidationException::withMessages(['email'=>'Evaluation access is unavailable.']);
+            }
             $q=DB::table('registration_email_verifications')->where('ticket_key',$ticket['key']);$old=$q->lockForUpdate()->first();
             if($old && ($old->verified_at || (int)$old->requests>=3 || CarbonImmutable::parse($old->requested_at)->gt(now()->subMinute())))throw ValidationException::withMessages(['email'=>'Please wait at least 60 seconds between requests. A maximum of three codes is allowed per registration.']);
-            $limit='registration-email:'.hash_hmac('sha256',$email,(string)config('app.key'));
+            $limit=($kind===EvaluationEmailAccess::KIND?'evaluation-email:':'registration-email:').hash_hmac('sha256',$email,(string)config('app.key'));
             if(RateLimiter::tooManyAttempts($limit,3))throw ValidationException::withMessages(['email'=>'Too many email verification requests. Try again later.']);
             do{$code=str_pad((string)random_int(0,999999),6,'0',STR_PAD_LEFT);}while($old&&$old->code_hash&&hash_equals($old->code_hash,self::digest($ticket['key'],$old->email,$code)));
-            $requestId=(string)Str::uuid();$custom=app(SystemCustomization::class);$template=$custom->templateId('registration_email_verification',(int)$e->id);
+            $requestId=(string)Str::uuid();$custom=app(SystemCustomization::class);$template=$kind===EvaluationEmailAccess::KIND?null:$custom->templateId('registration_email_verification',(int)$e->id);
             $values=['email'=>$email,'request_id'=>$requestId,'email_template_version_id'=>$template,'sender_name'=>$custom->senderName('registration_email_verification',(int)$e->id,$template),'code_hash'=>self::digest($ticket['key'],$email,$code),'attempts'=>0,'requests'=>(int)($old->requests??0)+1,'requested_at'=>now(),'expires_at'=>now()->addMinutes(10),'send_claimed_at'=>null,'updated_at'=>now()];
+            if($kind===EvaluationEmailAccess::KIND)$values+=['participant_id'=>$ticket['participant_id'],'occupant_version'=>$ticket['occupant_version']];
             if($old)$q->update($values);else DB::table('registration_email_verifications')->insert($values+['ticket_key'=>$ticket['key'],'congress_edition_id'=>$e->id,'kind'=>$kind,'revision'=>$ticket['revision'],'created_at'=>now()]);
             RateLimiter::hit($limit,86400);
             $job=new SendRegistrationVerification($ticket['key'],$requestId,$code);

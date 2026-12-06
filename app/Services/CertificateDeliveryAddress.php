@@ -15,7 +15,9 @@ final class CertificateDeliveryAddress
     }
     public static function registeredEmailVerified(object $participant): bool
     {
-        if(empty($participant->email)||(int)$participant->occupant_version!==1)return false;
+        if(empty($participant->email))return false;
+        if(DB::table('registrations as r')->join('registration_email_verifications as v','v.congress_edition_id','=','r.congress_edition_id')->where('r.id',$participant->registration_id)->where('v.kind','evaluation')->where('v.participant_id',$participant->id)->where('v.occupant_version',$participant->occupant_version)->where('v.email',RegistrationEmailVerification::normalize($participant->email))->whereNotNull('v.verified_at')->exists())return true;
+        if((int)$participant->occupant_version!==1)return false;
         return DB::table('registrations as r')->join('registration_email_verifications as v','v.ticket_key','=','r.public_id')->where('r.id',$participant->registration_id)->where('r.kind','individual')->where('v.kind','individual')->whereColumn('v.congress_edition_id','r.congress_edition_id')->whereRaw('v.email=lower(r.contact_email)')->where('v.email',RegistrationEmailVerification::normalize($participant->email))->whereNotNull('v.verified_at')->exists();
     }
     public static function destination(object $participant, ?object $submission): ?string

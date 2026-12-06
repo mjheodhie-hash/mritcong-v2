@@ -33,8 +33,8 @@ final class EvaluationController extends Controller
         $questions=$v?DB::table('evaluation_questions')->where('evaluation_version_id',$v->id)->orderBy('sort_order')->get(['id','prompt','question_type','configuration']):[];
         $rows=$e?\App\Services\ManagementList::apply(DB::table('attendance_records as a')->join('participants as p','p.id','=','a.participant_id')->join('registrations as r','r.id','=','a.registration_id')
             ->where('a.congress_edition_id',$e->id)->whereNull('a.voided_at')->where('r.status','approved')->where('p.status','active')->whereColumn('p.occupant_version','a.occupant_version')
-            ->select(['p.id','p.full_name','r.reference_code'])->selectSub(DB::table('evaluation_submissions as s')->whereColumn('s.participant_id','p.id')->whereColumn('s.occupant_version','p.occupant_version')->whereNull('s.voided_at')->select('s.submitted_at')->limit(1),'submitted_at')->orderBy('p.id'),$filters,['p.full_name','r.reference_code'],'p.full_name','p.id',function($q,$s){$sub=DB::table('evaluation_submissions as es')->whereColumn('es.participant_id','p.id')->whereColumn('es.occupant_version','p.occupant_version')->whereNull('es.voided_at');$s==='submitted'?$q->whereExists($sub):$q->whereNotExists($sub);})->paginate(25)->withQueryString():null;
-        return Inertia::render('admin/evaluation',['edition'=>$e?->title,'version'=>$v?->version,'title'=>$v?->title,'instructions'=>$v?->instructions,'questions'=>$questions,'rows'=>$rows,'listFilters'=>$filters,'open'=>$e?$this->open($e):false,'admin'=>$r->user()->can('mritcong.admin'),'csrf'=>csrf_token()]);
+            ->select(['p.id','p.full_name','p.email','r.reference_code'])->selectSub(DB::table('participant_revisions as pr')->whereColumn('pr.participant_id','p.id')->selectRaw('coalesce(max(pr.revision_number),0)'),'revision_number')->selectSub(DB::table('evaluation_submissions as s')->whereColumn('s.participant_id','p.id')->whereColumn('s.occupant_version','p.occupant_version')->whereNull('s.voided_at')->select('s.submitted_at')->limit(1),'submitted_at')->orderBy('p.id'),$filters,['p.full_name','r.reference_code'],'p.full_name','p.id',function($q,$s){$sub=DB::table('evaluation_submissions as es')->whereColumn('es.participant_id','p.id')->whereColumn('es.occupant_version','p.occupant_version')->whereNull('es.voided_at');$s==='submitted'?$q->whereExists($sub):$q->whereNotExists($sub);})->paginate(25)->withQueryString():null;
+        return Inertia::render('admin/evaluation',['edition'=>$e?->title,'version'=>$v?->version,'title'=>$v?->title,'instructions'=>$v?->instructions,'questions'=>$questions,'rows'=>$rows,'listFilters'=>$filters,'open'=>$e?$this->open($e):false,'admin'=>$r->user()->can('mritcong.admin'),'canCorrectEmail'=>$e&&($r->user()->can('mritcong.admin')||$r->user()->can('mritcong.registration.manage',$e->id)),'csrf'=>csrf_token()]);
     }
     public function attendeeStatus(Request $r) {
         $e=$this->current();$this->staff($r,$e,'evaluation.view');
@@ -52,7 +52,7 @@ final class EvaluationController extends Controller
                 ->select('p.id','p.full_name','r.kind','r.reference_code','r.institution_name_snapshot','a.checked_in_at','s.submitted_at','s.preferred_certificate_name','c.id as certificate_id','c.status as certificate_status','c.reference_code as certificate_reference','c.issued_at','s.certificate_delivery_verified_at')
                 ->selectRaw("(SELECT verified_at FROM registration_email_verifications ev WHERE ev.ticket_key=r.public_id AND ev.congress_edition_id=r.congress_edition_id AND ev.kind=r.kind AND ev.email=lower(r.contact_email)) AS registration_email_verified_at")
                 ->selectRaw("CASE WHEN s.certificate_delivery_email IS NOT NULL THEN true WHEN p.email IS NULL OR p.email = '' THEN false ELSE true END AS has_email")
-                ->selectRaw("CASE WHEN s.certificate_delivery_email IS NOT NULL THEN s.certificate_delivery_verified_at IS NOT NULL ELSE r.kind='individual' AND p.occupant_version=1 AND EXISTS (SELECT 1 FROM registration_email_verifications ev WHERE ev.ticket_key=r.public_id AND ev.congress_edition_id=r.congress_edition_id AND ev.kind='individual' AND ev.email=lower(r.contact_email) AND ev.email=lower(p.email) AND ev.verified_at IS NOT NULL) END AS certificate_email_eligible")
+                ->selectRaw("CASE WHEN s.certificate_delivery_email IS NOT NULL THEN s.certificate_delivery_verified_at IS NOT NULL ELSE ((r.kind='individual' AND p.occupant_version=1 AND EXISTS (SELECT 1 FROM registration_email_verifications ev WHERE ev.ticket_key=r.public_id AND ev.congress_edition_id=r.congress_edition_id AND ev.kind='individual' AND ev.email=lower(r.contact_email) AND ev.email=lower(p.email) AND ev.verified_at IS NOT NULL)) OR EXISTS (SELECT 1 FROM registration_email_verifications ev WHERE ev.kind='evaluation' AND ev.congress_edition_id=r.congress_edition_id AND ev.participant_id=p.id AND ev.occupant_version=p.occupant_version AND ev.email=lower(btrim(p.email)) AND ev.verified_at IS NOT NULL)) END AS certificate_email_eligible")
                 ->selectRaw("CASE WHEN s.certificate_delivery_email IS NOT NULL AND s.certificate_delivery_verified_at IS NULL THEN true ELSE false END AS email_verification_pending")
                 ->selectSub(DB::table('email_messages as em')->whereColumn('em.certificate_id','c.id')->whereColumn('em.congress_edition_id','r.congress_edition_id')->whereColumn('em.participant_id','p.id')->whereColumn('em.occupant_version','p.occupant_version')->where('em.kind','certificate_issued')->orderByDesc('em.id')->limit(1)->select('em.status'),'email_status')
                 ->selectSub(DB::table('email_messages as em')->whereColumn('em.certificate_id','c.id')->whereColumn('em.congress_edition_id','r.congress_edition_id')->whereColumn('em.participant_id','p.id')->whereColumn('em.occupant_version','p.occupant_version')->where('em.kind','certificate_issued')->orderByDesc('em.id')->limit(1)->select('em.accepted_at'),'email_accepted_at')
@@ -99,64 +99,55 @@ final class EvaluationController extends Controller
         });\App\Services\WorkspaceNotice::success('Evaluation questionnaire published.');
         return back(303);
     }
-    public function issue(Request $r,int $participant) {
-        $v=$r->validate(['confirmed'=>'accepted','reason'=>'required|string|max:1000']);
-        $token=DB::transaction(function()use($r,$participant,$v){
-            $this->lockActor($r);$e=$this->current(true);abort_unless($e&&($r->user()->can('mritcong.admin')||$r->user()->can('mritcong.evaluation.support',$e->id)),403);
-            abort_unless($this->version($e->id),409,'Publish a questionnaire first.');
+    // Historical records may be missing a roster email. Preserve evidence and slot identity.
+    public function correctEmail(Request $r,int $participant) {
+        $v=$r->validate(['email'=>'required|string|email:rfc|max:254|confirmed','expected_revision'=>'required|integer|min:0','reason'=>'required|string|max:1000','confirmed'=>'required|accepted']);
+        $email=\App\Services\RegistrationEmailVerification::normalize($v['email']);
+        abort_unless(filter_var($email,FILTER_VALIDATE_EMAIL)&&trim($v['reason'])!=='',422,'Provide a valid email and verified evidence reference.');
+        DB::transaction(function()use($r,$participant,$v,$email){
+            $this->lockActor($r);$e=$this->current(true);abort_unless($e&&($r->user()->can('mritcong.admin')||$r->user()->can('mritcong.registration.manage',$e->id)),403);
             $p=DB::table('participants')->where('id',$participant)->where('status','active')->lockForUpdate()->first();abort_unless($p,404);
             $reg=DB::table('registrations')->where('id',$p->registration_id)->where('congress_edition_id',$e->id)->where('status','approved')->first();abort_unless($reg,404);
-            abort_unless(DB::table('attendance_records')->where('participant_id',$p->id)->where('registration_id',$reg->id)->where('occupant_version',$p->occupant_version)->whereNull('voided_at')->exists(),409,'Attendance required.');
-            abort_if(DB::table('evaluation_submissions')->where('participant_id',$p->id)->whereNull('voided_at')->exists(),409,'Evaluation already completed.');
-            DB::table('participant_access_credentials')->where('participant_id',$p->id)->where('purpose','evaluation')->whereNull('revoked_at')->update(['revoked_at'=>now(),'revoked_by'=>$r->user()->id,'revocation_reason'=>'Replaced by authorized staff']);
-            $token=bin2hex(random_bytes(32));$id=DB::table('participant_access_credentials')->insertGetId(['public_id'=>(string)Str::uuid(),'registration_id'=>$reg->id,'participant_id'=>$p->id,'occupant_version'=>$p->occupant_version,'purpose'=>'evaluation','token_hash'=>hash('sha256',$token),'token_ciphertext'=>Crypt::encryptString($token),'issued_at'=>now(),'expires_at'=>now()->addDays(7),'issued_by'=>$r->user()->id]);
-            $this->audit($r,$e->id,'evaluation.access_issued','participant_access_credential',$id,$v['reason']);return $token;
-        });return $this->noStore(response()->json(['code'=>$token]));
+            abort_unless(DB::table('attendance_records')->where('participant_id',$p->id)->where('congress_edition_id',$e->id)->where('occupant_version',$p->occupant_version)->whereNull('voided_at')->exists(),409,'Record attendance first.');
+            abort_if(DB::table('evaluation_submissions')->where('participant_id',$p->id)->exists()||DB::table('certificates')->where('participant_id',$p->id)->exists(),409,'This record has evaluation or certificate history. Use the authorized certificate delivery process.');
+            abort_if(DB::table('email_messages')->where('participant_id',$p->id)->whereIn('status',['pending','retry_wait','sending','uncertain'])->exists(),409,'Resolve outstanding personal email delivery first.');
+            $revision=(int)DB::table('participant_revisions')->where('participant_id',$p->id)->max('revision_number');
+            abort_unless($revision===(int)$v['expected_revision'],409,'Attendee details changed. Reload the page.');
+            abort_if($email===\App\Services\RegistrationEmailVerification::normalize((string)$p->email),422,'Enter a different email.');
+            abort_if(DB::table('participants as p')->join('registrations as r','r.id','=','p.registration_id')->where('r.congress_edition_id',$e->id)->whereIn('r.status',['pending','on_hold','approved'])->where('p.status','active')->where('p.id','<>',$p->id)->whereRaw('lower(btrim(p.email)) = ?',[$email])->exists(),422,'This email is already used by another attendee.');
+            $before=['full_name'=>$p->full_name,'email'=>$p->email?strtolower($p->email):null,'contact_number'=>$p->contact_number,'role'=>$p->role,'role_detail'=>$p->role_detail];$after=array_replace($before,['email'=>$email]);
+            DB::table('participant_revisions')->insert(['participant_id'=>$p->id,'registration_id'=>$reg->id,'revision_number'=>$revision+1,'kind'=>'correction','previous_occupant_version'=>$p->occupant_version,'new_occupant_version'=>$p->occupant_version,'before_values'=>json_encode($before,JSON_THROW_ON_ERROR),'after_values'=>json_encode($after,JSON_THROW_ON_ERROR),'reason'=>trim($v['reason']),'changed_by'=>$r->user()->id,'occurred_at'=>now()]);
+            DB::table('participant_access_credentials')->where('participant_id',$p->id)->whereNull('revoked_at')->update(['revoked_at'=>now(),'revoked_by'=>$r->user()->id,'revocation_reason'=>'Verified email correction']);
+            DB::table('participants')->where('id',$p->id)->update(['email'=>$email,'updated_at'=>now()]);
+            $this->audit($r,$e->id,'evaluation.attendee_email_corrected','participant',$p->id,'Verified evidence recorded in restricted participant history.');
+        });
+        \App\Services\WorkspaceNotice::success('Attendee email corrected. Ask the attendee to verify their own email.');return back(303);
     }
-    private function eligibility(Request $r,object $e): ?array {
-        $id=$r->session()->get('evaluation.access_id');if(!$id)return null;
-        $c=DB::table('participant_access_credentials')->where('id',$id)->where('purpose','evaluation')->whereNull('revoked_at')->where('expires_at','>',now())->first();if(!$c)return null;
-        $reg=DB::table('registrations')->where('id',$c->registration_id)->where('congress_edition_id',$e->id)->where('status','approved')->first();if(!$reg)return null;
-        $p=DB::table('participants')->where('id',$c->participant_id)->where('registration_id',$reg->id)->where('occupant_version',$c->occupant_version)->where('status','active')->first();if(!$p)return null;
-        $a=DB::table('attendance_records')->where('participant_id',$p->id)->where('registration_id',$reg->id)->where('occupant_version',$p->occupant_version)->whereNull('voided_at')->first();if(!$a)return null;
-        return [$c,$p,$a];
-    }
+    public function issue(Request $r,int $participant) { abort(410,'Use the shared evaluation page and verify your email.'); }
+    private function eligibility(Request $r,object $e): ?array { return \App\Services\EvaluationEmailAccess::eligibility($r,$e); }
     public function show(Request $r) {
-        $e=$this->current();$eligible=$e&&!$r->is('evaluation/open')?$this->eligibility($r,$e):null;$v=$e?$this->version($e->id):null;
+        $e=$this->current();$eligible=$e?$this->eligibility($r,$e):null;$v=$e?$this->version($e->id):null;
         $submission=$eligible?\App\Services\CertificateDeliveryAddress::submission($eligible[1]):null;$done=(bool)$submission;
         $ready=$eligible&&$v&&$this->open($e)&&!$done;
         $certificateReady=$done&&DB::table('certificates')->where('participant_id',$eligible[1]->id)->where('occupant_version',$eligible[1]->occupant_version)->where('status','issued')->whereNull('revoked_at')->exists();
-        return $this->noStore(response()->view('public.evaluation',['edition'=>$e?->title,'version'=>$ready?$v:null,'questions'=>$ready?DB::table('evaluation_questions')->where('evaluation_version_id',$v->id)->orderBy('sort_order')->get():[],'done'=>$done,'deliveryEmail'=>$submission?->certificate_delivery_email,'registeredEmailVerified'=>$eligible?\App\Services\CertificateDeliveryAddress::registeredEmailVerified($eligible[1]):false,'deliveryVerified'=>(bool)$submission?->certificate_delivery_verified_at,'certificateReady'=>$certificateReady,'authorized'=>(bool)$eligible,'profile'=>$ready?['name'=>$eligible[1]->full_name,'email'=>$eligible[1]->email,'institution'=>DB::table('registrations')->where('id',$eligible[1]->registration_id)->value('institution_name_snapshot')]:null]));
+        return $this->noStore(response()->view('public.evaluation',['challengeEmail'=>$r->session()->get(\App\Services\EvaluationEmailAccess::SESSION)['email']??null,'edition'=>$e?->title,'version'=>$ready?$v:null,'questions'=>$ready?DB::table('evaluation_questions')->where('evaluation_version_id',$v->id)->orderBy('sort_order')->get():[],'done'=>$done,'deliveryEmail'=>$submission?->certificate_delivery_email,'registeredEmailVerified'=>$eligible?\App\Services\CertificateDeliveryAddress::registeredEmailVerified($eligible[1]):false,'deliveryVerified'=>(bool)$submission?->certificate_delivery_verified_at,'certificateReady'=>$certificateReady,'authorized'=>(bool)$eligible,'profile'=>$ready?['name'=>$eligible[1]->full_name,'email'=>$eligible[1]->email,'institution'=>DB::table('registrations')->where('id',$eligible[1]->registration_id)->value('institution_name_snapshot')]:null]));
     }
-    public function access(Request $r) {
-        $r->session()->forget('evaluation.access_id');$code=$r->input('code');
-        abort_unless(is_string($code)&&preg_match('/\A[a-f0-9]{64}\z/D',$code),422,'Invalid access code.');
-        $c=DB::table('participant_access_credentials')->where('token_hash',hash('sha256',$code))->where('purpose','evaluation')->whereNull('revoked_at')->where('expires_at','>',now())->first();abort_unless($c,403,'Invalid or expired access code.');
-        $r->session()->put('evaluation.access_id',$c->id);$e=$this->current();if(!$e||!$this->eligibility($r,$e)){$r->session()->forget('evaluation.access_id');if(!$r->expectsJson())return $this->noStore(redirect('/evaluation/open',303)->withErrors(['code'=>'Evaluation access is not available yet. Make sure your attendance has been recorded, then open your private link again.']));abort(403,'Evaluation access is unavailable.');}
-        $r->session()->regenerate();return $this->noStore(redirect('/evaluation',303));
+    public function access(Request $r) { abort(403,'Use the shared evaluation page and verify your email.'); }
+    public function group(Request $r) { return $this->legacy($r); }
+    public function groupAccess(Request $r) { abort(403,'Use the shared evaluation page and verify your own email.'); }
+    public function groupExit(Request $r) { return $this->exit($r); }
+    public function legacy(Request $r) { \App\Services\EvaluationEmailAccess::clear($r);return $this->noStore(redirect('/evaluation',303)); }
+    public function requestCode(Request $r,\App\Services\EvaluationEmailAccess $access) {
+        $v=$r->validate(['email'=>'required|string|email:rfc|max:254','privacy'=>'required|accepted']);
+        $access->request($r,$v['email']);
+        return $this->noStore(redirect('/evaluation',303)->with('verification_notice','If your email belongs to an eligible attendee, a code will be sent. Check your inbox and spam folder. Contact the Registration Committee if you need help.'));
     }
-    public function group(Request $r) {
-        $e=$this->current();$members=[];$registration=null;
-        $id=$r->is('evaluation/group/open')?null:$r->session()->get('evaluation.group_id');
-        if($id && $e){
-            $access=DB::table('representative_access_credentials')->where('id',$id)->where('purpose','member_distribution')->whereNull('revoked_at')->where('expires_at','>',now())->first();
-            $registration=$access?DB::table('registrations')->where('id',$access->registration_id)->where('congress_edition_id',$e->id)->where('status','approved')->where('kind','bulk')->where('contact_email',$access->recipient_email)->first():null;
-            if($registration){
-                $rows=DB::table('participants as p')->leftJoin('participant_access_credentials as c',function($j){$j->on('c.participant_id','=','p.id')->on('c.registration_id','=','p.registration_id')->on('c.occupant_version','=','p.occupant_version')->where('c.purpose','evaluation')->whereNull('c.revoked_at')->where('c.expires_at','>',now());})->where('p.registration_id',$registration->id)->where('p.status','active')->orderBy('p.slot_number')->get(['p.full_name','c.token_ciphertext','c.token_hash']);
-                foreach($rows as $p){$code=null;if($p->token_ciphertext){$candidate=Crypt::decryptString($p->token_ciphertext);if(hash_equals($p->token_hash,hash('sha256',$candidate)))$code=$candidate;}$members[]=['name'=>$p->full_name,'code'=>$code];}
-            }else $r->session()->forget('evaluation.group_id');
-        }
-        return $this->noStore(response()->view('public.evaluation-group',['registration'=>$registration,'members'=>$members,'edition'=>$e?->title]));
+    public function verifyCode(Request $r,\App\Services\EvaluationEmailAccess $access) {
+        $code=$r->input('code');
+        if(!is_string($code)||!preg_match('/\A[0-9]{6}\z/D',$code)||!$access->verify($r,$code))throw \Illuminate\Validation\ValidationException::withMessages(['code'=>'Incorrect, expired or unavailable code. Request a new code if needed.']);
+        return $this->noStore(redirect('/evaluation',303));
     }
-    public function groupAccess(Request $r) {
-        $r->session()->forget('evaluation.group_id');$code=$r->input('code');
-        abort_unless(is_string($code)&&preg_match('/\A[a-f0-9]{64}\z/D',$code),422,'Invalid access code.');
-        $e=$this->current();abort_unless($e,403);
-        $c=DB::table('representative_access_credentials')->where('token_hash',hash('sha256',$code))->where('purpose','member_distribution')->whereNull('revoked_at')->where('expires_at','>',now())->first();
-        abort_unless($c&&DB::table('registrations')->where('id',$c->registration_id)->where('congress_edition_id',$e->id)->where('kind','bulk')->where('status','approved')->where('contact_email',$c->recipient_email)->exists(),403,'Invalid or expired group access.');
-        $r->session()->regenerate();$r->session()->put('evaluation.group_id',$c->id);return $this->noStore(redirect('/evaluation/group',303));
-    }
-    public function groupExit(Request $r) {$r->session()->forget('evaluation.group_id');return $this->noStore(redirect('/evaluation/group',303));}
+    public function exit(Request $r) { \App\Services\EvaluationEmailAccess::clear($r);$r->session()->regenerate();return $this->noStore(redirect('/evaluation',303)); }
     public function submit(Request $r) {
         $data=$r->validate(['version_id'=>'required|integer','answers'=>'required|array|max:30','answers.*'=>'required','preferred_certificate_name'=>'nullable|string|max:255','certificate_delivery_email'=>'nullable|string|email:rfc|max:254|confirmed']);
         $completed=DB::transaction(function()use($r,$data){

@@ -32,7 +32,7 @@ final class ReportWorkbook
         return $xml.'</sheetData></worksheet>';
     }
 
-    public static function render(array $data, array $context): string
+    public static function render(array $data, array $context,bool $roster=false): string
     {
         $path = tempnam(sys_get_temp_dir(), 'mrit-report-');
         if ($path === false) throw new \RuntimeException('Cannot allocate export file.');
@@ -49,6 +49,12 @@ final class ReportWorkbook
                 'xl/worksheets/sheet1.xml' => self::sheet($data),
                 'xl/worksheets/sheet2.xml' => self::sheet($context),
             ];
+            if($roster){
+                unset($parts['xl/worksheets/sheet2.xml']);
+                $parts['[Content_Types].xml']=str_replace('<Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>','',$parts['[Content_Types].xml']);
+                $parts['xl/workbook.xml']=str_replace(['name="Report"','<sheet name="Context" sheetId="2" r:id="rId2"/>'],['name="Participants"',''],$parts['xl/workbook.xml']);
+                $parts['xl/_rels/workbook.xml.rels']=str_replace('<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>','',$parts['xl/_rels/workbook.xml.rels']);
+            }
             foreach ($parts as $name => $content) if (!$zip->addFromString($name, $content)) throw new \RuntimeException('Cannot write export workbook.');
             $closed = $zip->close(); $opened = false;
             if (!$closed) throw new \RuntimeException('Cannot finalize export workbook.');

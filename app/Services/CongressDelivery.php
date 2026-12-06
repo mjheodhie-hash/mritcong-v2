@@ -171,18 +171,12 @@ final class CongressDelivery
             $ticket=app(IndividualAttendance::class)->ticket($e,$r->id);
             if(!$q||!$ticket||!hash_equals($q->token_hash,$ticket->token_hash))return null;
             $token=Crypt::decryptString($ticket->token_ciphertext);if(!hash_equals($q->token_hash,hash('sha256',$token)))return null;
-            $instructions='';
-            $access=null;$path='/evaluation/open';
-            if($r->kind==='individual' && $m->participant_access_credential_id){
-                $access=DB::table('participant_access_credentials')->where('id',$m->participant_access_credential_id)->where('registration_id',$r->id)->where('participant_id',$q->participant_id)->where('occupant_version',$q->occupant_version)->where('purpose','evaluation')->whereNull('revoked_at')->where('expires_at','>',now())->first();
-            }elseif($r->kind==='bulk' && $m->representative_access_credential_id){
-                $path='/evaluation/group/open';$access=DB::table('representative_access_credentials')->where('id',$m->representative_access_credential_id)->where('registration_id',$r->id)->where('recipient_email',$r->contact_email)->where('purpose','member_distribution')->whereNull('revoked_at')->where('expires_at','>',now())->first();
-            }
-            if($access){$code=Crypt::decryptString($access->token_ciphertext);if(hash_equals($access->token_hash,hash('sha256',$code))){$link=rtrim(config('app.url'),'/').$path.'#code='.$code;$instructions="\n\nPrivate ".($r->kind==='bulk'?'group evaluation links':'evaluation link').": {$link}\nAccess code (if the link does not open): {$code}\nKeep this link private. Evaluation requires recorded attendance and an open questionnaire.";}}
-            if($instructions==='')$instructions="\nContact the registration committee for your private evaluation access.";
+            $link=rtrim(config('app.url'),'/').'/evaluation';
+            $instructions="\n\nCongress evaluation: {$link}\nUse your own registered email address and the code sent to your inbox. Evaluation requires recorded attendance and an open questionnaire.";
+            if($r->kind==='bulk')$instructions.="\nShare the common evaluation link with every attendee. Each person must verify their own email.";
             $rendered=app(SystemCustomization::class)->renderMail($m,['subject'=>'MRITCONG registration approved','body'=>"Your registration for {$e->title} has been approved.\nReference: {$r->reference_code}\nPresent the attached private QR code to the registration committee. Do not post it publicly.".$instructions,
                 'bytes'=>TicketQr::png($token),'name'=>$r->reference_code.'.png','mime'=>'image/png'],SystemCustomization::mailValues($e,$r->contact_name)+['registration_reference'=>$r->reference_code]);
-            if($rendered && isset($link)){if(!isset($rendered['html']))$rendered['html']='<!doctype html><html><body><p>'.nl2br(htmlspecialchars($rendered['body'],ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8')).'</p></body></html>';$safe=htmlspecialchars($link,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');$rendered['html']=str_replace('</body>','<p><a href="'.$safe.'">Open private evaluation access</a></p></body>',$rendered['html']);}
+            if($rendered && isset($link)){if(!isset($rendered['html']))$rendered['html']='<!doctype html><html><body><p>'.nl2br(htmlspecialchars($rendered['body'],ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8')).'</p></body></html>';$safe=htmlspecialchars($link,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');$rendered['html']=str_replace('</body>','<p><a href="'.$safe.'">Open congress evaluation</a></p></body>',$rendered['html']);}
             return $rendered;
         }
         if($m->kind!=='certificate_issued'||!$s->certificate_delivery_enabled||!$s->certificate_generation_enabled)return null;

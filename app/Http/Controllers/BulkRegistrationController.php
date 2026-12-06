@@ -61,6 +61,12 @@ final class BulkRegistrationController extends Controller
         $record=$s->submit($v,$t,$r->file('receipt'),$r->file('roster'),$actor,$actor?$r->file('evidence'):null);$r->session()->forget($this->key($r,self::TICKET));$r->session()->put($this->key($r,self::DONE),['key'=>$t['key'],'reference'=>$record->reference_code]);return redirect($this->path($r),303);
     }
     public function restart(Request $r){$this->actor($r);$r->session()->forget([$this->key($r,self::TICKET),$this->key($r,self::DONE)]);return redirect($this->path($r),303);}
-    public function template(string $type){abort_unless(in_array($type,['names','detailed'],true),404);return response($type==='names'?"full_name\r\n":"full_name,participant_role,email,contact_number\r\n",200,['Content-Type'=>'text/csv; charset=UTF-8','Content-Disposition'=>'attachment; filename="bulk-'.$type.'.csv"']);}
+    public function template(string $type){
+        abort_unless(in_array($type,['names','detailed','names-xlsx','detailed-xlsx'],true),404);
+        $columns=str_starts_with($type,'names')?['full_name','email']:['full_name','participant_role','email','contact_number'];
+        $xlsx=str_ends_with($type,'-xlsx');$ext=$xlsx?'xlsx':'csv';
+        $bytes=$xlsx?\App\Services\ReportWorkbook::render([$columns],[],true):implode(',',$columns)."\r\n";
+        return response($bytes,200,['Content-Type'=>$xlsx?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'text/csv; charset=UTF-8','Content-Disposition'=>'attachment; filename="bulk-'.(str_starts_with($type,'names')?'name-and-email':'detailed').'.'.$ext.'"']);
+    }
     public function qr(Request $r,IndividualRegistration $s,int $method){[$c]=$this->agreed($r,$s);$path=$c['methods']->firstWhere('id',$method)?->payment_qr_path;abort_unless(is_string($path)&&preg_match('/\Apayment-qr\/[a-f0-9-]{36}\.png\z/D',$path)&&Storage::disk('local')->exists($path),404);return Storage::disk('local')->response($path,'payment-qr.png',['Content-Type'=>'image/png','Cache-Control'=>'private, no-store','X-Content-Type-Options'=>'nosniff'],'inline');}
 }

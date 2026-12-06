@@ -2,6 +2,7 @@
 namespace App\Jobs;
 
 use App\Services\DeliveryTransport;
+use App\Services\EvaluationEmailAccess;
 use App\Services\RegistrationEmailVerification;
 use App\Services\SystemCustomization;
 use Carbon\CarbonImmutable;
@@ -25,6 +26,7 @@ final class SendRegistrationVerification implements ShouldQueue,ShouldBeEncrypte
             if(!$row||$row->request_id!==$this->requestId||$row->verified_at||$row->send_claimed_at||!$row->code_hash||CarbonImmutable::parse($row->expires_at)->lte(now())||!hash_equals($row->code_hash,RegistrationEmailVerification::digest($row->ticket_key,$row->email,$this->code)))return null;
             $e=DB::table('congress_editions')->where('id',$row->congress_edition_id)->first();
             if(!$e||!$e->is_current||$e->status!=='published'||!RegistrationEmailVerification::allowed($e,$row->email,$row->requested_at))return null;
+            if($row->kind===EvaluationEmailAccess::KIND&&!EvaluationEmailAccess::matches($e,$row))return null;
             $q->update(['send_claimed_at'=>now(),'updated_at'=>now()]);return $row;
         });
         if(!$row)return;
@@ -32,8 +34,10 @@ final class SendRegistrationVerification implements ShouldQueue,ShouldBeEncrypte
             $current=DB::table('registration_email_verifications')->where('ticket_key',$row->ticket_key)->first();
             $e=DB::table('congress_editions')->where('id',$row->congress_edition_id)->first();
             if(!$current||$current->request_id!==$this->requestId||$current->verified_at||!$current->code_hash||!hash_equals($row->code_hash,$current->code_hash)||!$e||!$e->is_current||$e->status!=='published'||CarbonImmutable::parse($current->expires_at)->lte(now())||!RegistrationEmailVerification::allowed($e,$row->email,$row->requested_at))return;
+            if($current->kind===EvaluationEmailAccess::KIND&&!EvaluationEmailAccess::matches($e,$current))return;
             if(DeliveryTransport::provider()==='smtp')config(['mail.mailers.smtp.timeout'=>30]);
             $content=['subject'=>'Verify your MRITCONG registration email','body'=>"Your registration verification code is: {$this->code}\n\nThis code expires 10 minutes after it was requested. Enter it on your registration page. If you did not request this code, ignore this email."];
+            if($row->kind===EvaluationEmailAccess::KIND)$content=['subject'=>'Verify your MRITCONG evaluation email','body'=>"Your evaluation verification code is: {$this->code}\n\nEnter it on the official evaluation page within 10 minutes. If you did not request it, ignore this email. Do not share the code."];
             $custom=app(SystemCustomization::class);$message=(object)['kind'=>'registration_email_verification','congress_edition_id'=>$row->congress_edition_id,'email_template_version_id'=>$row->email_template_version_id,'sender_name'=>$row->sender_name];
             $content=$custom->renderMail($message,$content,SystemCustomization::mailValues($e,''));if(!$content)return;
             $callback=fn($mail)=>$mail->from(config('mail.from.address'),$row->sender_name)->to($row->email)->subject($content['subject']);

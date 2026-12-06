@@ -203,9 +203,10 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         $approvalCode=\Illuminate\Support\Facades\Crypt::decryptString($approvalAccess->token_ciphertext);
         self::assertSame(hash('sha256',$approvalCode),$approvalAccess->token_hash);
         self::assertNotSame($approvalCode,$approvalAccess->token_ciphertext);
-        self::assertStringContainsString('https://mritcong.example.com/evaluation/open#code='.$approvalCode,$text);
+        self::assertStringContainsString('https://mritcong.example.com/evaluation',$text);
+        self::assertStringNotContainsString($approvalCode,$text);
         self::assertStringContainsString('requires recorded attendance',$text);
-        $this->get('/evaluation/open')->assertOk()->assertDontSee($approvalCode);
+        $this->get('/evaluation/open')->assertRedirect('/evaluation');
 
         $token=\Illuminate\Support\Facades\Crypt::decryptString($q->token_ciphertext);
         self::assertSame(hash('sha256',$token),$q->token_hash);
@@ -253,25 +254,25 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
             DB::table('edition_settings')->where('id',$this->setting)->update(['certificate_generation_enabled'=>true,'certificate_delivery_enabled'=>true]);
             $this->assertDatabaseCount('certificates',0);
         }
-        $access='/manage/evaluation/'.$p->id.'/access';
-        $code=$this->postJson($access,['confirmed'=>true,'reason'=>'TEST ONLY identity verified'])->assertOk()->json('code');
-        $this->assertDatabaseHas('participant_access_credentials',['participant_id'=>$p->id,'token_hash'=>hash('sha256',$code)]);
-        $newCode=$this->postJson($access,['confirmed'=>true,'reason'=>'TEST ONLY replacement'])->assertOk()->json('code');
-        $this->postJson('/evaluation/access',['code'=>$code])->assertForbidden();
+        $this->postJson('/manage/evaluation/'.$p->id.'/access',['confirmed'=>true,'reason'=>'TEST ONLY identity verified'])->assertStatus(410);
+        $this->postJson('/evaluation/access',['code'=>$approvalCode])->assertForbidden();
         $answers=['preferred_certificate_name'=>'TEST ONLY José D. Cruz','version_id'=>$version->id,'answers'=>[$question->id=>'5',$questions[1]->id=>'Yes',$questions[2]->id=>['Learning','Networking'],$questions[3]->id=>'Student',$questions[4]->id=>'Helpful session']];
         $this->postJson('/evaluation/submit',$answers)->assertForbidden();
-        $this->postJson('/evaluation/access',['code'=>$newCode])->assertRedirect('/evaluation');
+        $this->postJson('/evaluation/email/request',['email'=>$p->email,'privacy'=>true])->assertRedirect('/evaluation');
+        $job=Queue::pushed(\App\Jobs\SendRegistrationVerification::class)->last();self::assertNotNull($job);
+        $this->postJson('/evaluation/email/verify',['code'=>$job->code==='000000'?'111111':'000000'])->assertUnprocessable();
+        $this->postJson('/evaluation/email/verify',['code'=>$job->code])->assertRedirect('/evaluation');
         $session=$this->app['session']->driver();
         $this->withCookie($session->getName(),$session->getId());
         $this->postJson('/evaluation/submit',$answers)->assertForbidden();
         DB::table('edition_settings')->where('id',$this->setting)->update(['evaluation_enabled'=>true,'evaluation_opens_at'=>now()->subHour(),'evaluation_closes_at'=>now()->addHour()]);
         $this->get('/evaluation')->assertOk()->assertSee('TEST ONLY rating');
+        $this->travel(61)->seconds();
         $bad=$answers;$bad['answers'][$question->id]='6';$this->postJson('/evaluation/submit',$bad)->assertUnprocessable();
         $bad=$answers;$bad['answers'][$questions[1]->id]='Not listed';$this->postJson('/evaluation/submit',$bad)->assertUnprocessable();
         $bad=$answers;$bad['answers'][$questions[2]->id]=['Learning','Learning'];$this->postJson('/evaluation/submit',$bad)->assertUnprocessable();
-        // Unnamed throttles share the user's request counter. Verify the limit,
-        // then let the frozen test clock pass its one-minute window.
-        $bad=$answers;$bad['answers'][$questions[2]->id]=['Not listed'];$this->postJson('/evaluation/submit',$bad)->assertStatus(429);
+        // Explicitly test the ten-submission limit, independent of unrelated routes.
+        $bad=$answers;$bad['answers'][$questions[2]->id]=['Not listed'];for($i=0;$i<7;$i++)$this->postJson('/evaluation/submit',$bad)->assertUnprocessable();$this->postJson('/evaluation/submit',$bad)->assertStatus(429);
         $this->assertDatabaseCount('evaluation_submissions',0);
         $this->travel(61)->seconds();
         $this->postJson('/evaluation/submit',$bad)->assertUnprocessable();
@@ -420,7 +421,10 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         $this->post('/certificate/verify',['code'=>$verification])->assertOk()->assertSee('Valid certificate')->assertDontSee($cert->recipient_name);
         $this->get('/certificate/download')->assertForbidden();
         $this->get('/manage/attendee-status?list_status=certificate_issued')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',1)->where('rows.data.0.email_status','accepted')->where('rows.data.0.pdf_requested_at',null));
-        $this->postJson('/evaluation/access',['code'=>$newCode])->assertRedirect('/evaluation');
+        $this->postJson('/evaluation/email/request',['email'=>$p->email,'privacy'=>true])->assertRedirect('/evaluation');
+        $job=Queue::pushed(\App\Jobs\SendRegistrationVerification::class)->last();self::assertNotNull($job);
+        $this->postJson('/evaluation/email/verify',['code'=>$job->code==='000000'?'111111':'000000'])->assertUnprocessable();
+        $this->postJson('/evaluation/email/verify',['code'=>$job->code])->assertRedirect('/evaluation');
         $session=$this->app['session']->driver();
         $this->withCookie($session->getName(),$session->getId());
         $this->get('/certificate/download')->assertOk();

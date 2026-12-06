@@ -43,7 +43,7 @@ final class BulkRoster
         $document=self::document(self::bytes($file,$c),$c,strtolower($file->getClientOriginalExtension()),$worksheet,true);$rows=$document['rows'];
         return ['sample'=>array_slice(array_column($rows,'cells'),0,4),'width'=>count($rows[0]['cells']??[]),'worksheets'=>$document['worksheets'],'worksheet'=>$document['worksheet']];
     }
-    public static function parseBytes(string $bytes,array $c,?array $mapping=null,string $format='csv',?int $worksheet=null): array {
+    public static function parseBytes(string $bytes,array $c,?array $mapping=null,string $format='csv',?int $worksheet=null,bool $requireEmails=true): array {
         $rows=self::document($bytes,$c,$format,$worksheet,false)['rows'];$width=count($rows[0]['cells']);
         if($mapping===null){
             $head=array_map(fn($v)=>str_replace(' ','_',mb_strtolower($v)),$rows[0]['cells']);
@@ -55,14 +55,17 @@ final class BulkRoster
         if(!is_bool($header)||!is_array($columns)||array_diff(array_keys($columns),self::FIELDS))self::fail('Invalid column mapping.');
         foreach($columns as $index)if(!is_int($index)||$index<0||$index>=$width)self::fail('Choose valid column numbers.');
         if(count(array_unique($columns))!==count($columns)|| (isset($columns['full_name']) ? (isset($columns['first_name'])||isset($columns['middle_initial'])||isset($columns['last_name'])||isset($columns['suffix'])) : (!isset($columns['first_name'],$columns['last_name']))) || (isset($columns['participant_role'])&&isset($columns['year_level_or_role'])))self::fail('Map either full name or first and last names, and use each column only once.');
+        if($requireEmails&&!isset($columns['email']))self::fail('Map the email column. Each attendee needs their own email address.');
         if($header)array_shift($rows);
-        $members=[];$max=min(500,(int)$c['s']->roster_max_rows,(int)($c['s']->maximum_bulk_size??500));
+        $members=[];$emails=[];$max=min(500,(int)$c['s']->roster_max_rows,(int)($c['s']->maximum_bulk_size??500));
         foreach($rows as $row){$line=$row['line'];$cells=$row['cells'];$r=[];foreach($columns as $field=>$index)$r[$field]=$cells[$index];
             if(!isset($columns['full_name'])&&(($r['first_name']??'')===''||($r['last_name']??'')===''))self::fail("Row $line: first and last names are required.");
             $name=$r['full_name']??implode(' ',array_filter([$r['first_name']??'',$r['middle_initial']??'',$r['last_name']??'',$r['suffix']??''],fn($v)=>$v!==''));
             $email=$r['email']??'';$phone=$r['contact_number']??'';$detail=null;$role=mb_strtolower($r['participant_role']??$r['year_level_or_role']??'');$role=in_array($role,['','unspecified','unknown'],true)?'unknown':$role;
             if($name===''||mb_strlen($name)>255||preg_match('/^[=+@-]|[\x00-\x1f\x7f]/u',$name))self::fail("Row $line: enter a valid name (no formulas).");
-            if($email!==''&&(mb_strlen($email)>255||!filter_var($email,FILTER_VALIDATE_EMAIL)||preg_match('/^[=+@-]/',$email)))self::fail("Row $line: invalid email.");
+            if($requireEmails&&$email==='')self::fail("Row $line: enter the attendee's email address.");
+            if($email!==''&&(mb_strlen($email)>($requireEmails?254:255)||!filter_var($email,FILTER_VALIDATE_EMAIL)||preg_match('/^[=+@-]/',$email)))self::fail("Row $line: invalid email.");
+            if($requireEmails){$email=RegistrationEmailVerification::normalize($email);if(isset($emails[$email]))self::fail("Row $line: email is already used by another attendee in this roster.");$emails[$email]=true;}
             if($phone!==''&&(!preg_match('/^[+0-9(). -]{7,40}$/D',$phone)||strlen(preg_replace('/\D/','',$phone))<7))self::fail("Row $line: invalid contact number.");
             if(!in_array($role,['student','faculty','professional','other','unknown'],true)) {if(isset($columns['year_level_or_role'])){$detail=$r['year_level_or_role'];$role='unknown';}else self::fail("Row $line: invalid participant role.");}
             $members[]=['full_name'=>$name,'email'=>$email?:null,'contact_number'=>$phone?:null,'role'=>$role,'role_detail'=>$detail];if(count($members)>$max)self::fail("Roster exceeds $max participants.");

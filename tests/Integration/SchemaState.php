@@ -7,6 +7,7 @@ use RuntimeException;
 
 final class SchemaState
 {
+    public const EVALUATION_EMAIL = '2026_12_06_120000_add_shared_evaluation_email_access';
     public const REGISTRATION_EMAIL = '2026_12_06_110000_create_registration_email_verifications';
     public const SINGLE_DAY = '2026_12_06_060000_use_single_congress_date';
     public const DELIVERY_CORRECTION = '2026_12_06_100000_allow_unverified_certificate_email_correction';
@@ -26,10 +27,10 @@ final class SchemaState
         $files = glob(dirname(__DIR__, 2).'/database/migrations/*.php');
         $names = array_map(fn ($file) => basename($file, '.php'), $files ?: []);
         sort($names);
-        if (count($names) !== 19 || end($names) !== self::REGISTRATION_EMAIL || !in_array(self::DELIVERY_CORRECTION,$names,true) || !in_array(self::DELIVERY_VERIFICATION,$names,true) || !in_array(self::PREFERRED_NAME,$names,true) || !in_array(self::FREE_REGISTRATION,$names,true) || !in_array(self::SINGLE_DAY,$names,true)) {
+        if (count($names) !== 20 || end($names) !== self::EVALUATION_EMAIL || !in_array(self::REGISTRATION_EMAIL,$names,true) || !in_array(self::DELIVERY_CORRECTION,$names,true) || !in_array(self::DELIVERY_VERIFICATION,$names,true) || !in_array(self::PREFERRED_NAME,$names,true) || !in_array(self::FREE_REGISTRATION,$names,true) || !in_array(self::SINGLE_DAY,$names,true)) {
             throw new RuntimeException('Unexpected migration inventory for single-date A7.3.');
         }
-        return $legacy ? array_values(array_diff($names,[self::SINGLE_DAY,self::FREE_REGISTRATION,self::PREFERRED_NAME,self::DELIVERY_VERIFICATION,self::DELIVERY_CORRECTION,self::REGISTRATION_EMAIL])) : $names;
+        return $legacy ? array_values(array_diff($names,[self::SINGLE_DAY,self::FREE_REGISTRATION,self::PREFERRED_NAME,self::DELIVERY_VERIFICATION,self::DELIVERY_CORRECTION,self::REGISTRATION_EMAIL,self::EVALUATION_EMAIL])) : $names;
     }
 
     public static function check(Application $app, bool $legacy = false): array
@@ -42,6 +43,7 @@ final class SchemaState
             throw new RuntimeException('Required integration tables or session-generation column missing.');
         }
         if ($schema->hasTable('registration_email_verifications') === $legacy) throw new RuntimeException('Unexpected registration email verification schema.');
+        if (!$legacy && !$schema->hasColumn('registration_email_verifications','participant_id')) throw new RuntimeException('Shared evaluation email schema missing.');
         if ($db->table('migrations')->orderBy('migration')->pluck('migration')->all() !== self::expectedMigrations($legacy)) {
             throw new RuntimeException('Migration inventory differs from this checkpoint.');
         }
