@@ -14,7 +14,8 @@ final class EmailTemplateContent
     {
         return array_merge(self::VARIABLES, match ($kind) {
             'committee_invitation' => ['committee_role'],
-            'registration_approved' => ['registration_reference'],
+            'registration_approved', 'registration_rejected' => ['registration_reference'],
+            'competition_approved', 'competition_rejected' => ['competition_title','competition_reference'],
             'certificate_issued' => ['registration_reference','certificate_reference'],
             default => [],
         });

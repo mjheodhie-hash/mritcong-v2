@@ -48,7 +48,7 @@ final class SystemCustomizationController extends Controller
 
     public function publish(Request $request, SystemCustomization $custom)
     {
-        $v=$request->validate(['kind'=>'required|in:branding,committee_invitation,registration_approved,certificate_issued','scope'=>'required|in:global,edition',
+        $v=$request->validate(['kind'=>['required',\Illuminate\Validation\Rule::in(['branding',...array_keys(SystemCustomization::TEMPLATES)])],'scope'=>'required|in:global,edition',
             'edition_id'=>'nullable|integer','base_version'=>'required|integer|min:0',
             'colors'=>'required_if:kind,branding|array','subject'=>'required_unless:kind,branding|nullable|string|max:150','body'=>'nullable|string|max:80000','sender'=>'nullable|string|max:150','email_color'=>'nullable|string|max:7','email_header'=>'nullable|string|max:150','email_footer'=>'nullable|string|max:150','email_logo'=>'nullable|file|mimes:png,jpg,jpeg|max:512','remove_logo'=>'sometimes|boolean']);
         $branding=$v['kind']==='branding';

@@ -110,14 +110,14 @@ final class CongressDelivery
             $entry=DB::table('competition_registrations')->where('id',$m->competition_registration_id)->where('congress_edition_id',$e->id)->where('status',$decision)->first();
             if(!$s->approval_email_enabled||!$entry||$m->recipient_type!=='competition_contact'||$m->recipient_email!==$entry->contact_email)return null;
             $title=DB::table('competition_versions')->where('id',$entry->competition_version_id)->value('title');
-            return ['subject'=>'MRITCONG competition registration '.$decision,'body'=>"Your competition registration for {$title} at {$e->title} has been {$decision}.\nReference: {$entry->reference_code}\nContact the competition committee for details or assistance."];
+            return app(SystemCustomization::class)->renderMail($m,['subject'=>'MRITCONG competition registration '.$decision,'body'=>"Your competition registration for {$title} at {$e->title} has been {$decision}.\nReference: {$entry->reference_code}\nContact the competition committee for details or assistance."],SystemCustomization::mailValues($e,$entry->contact_name)+['competition_title'=>(string)$title,'competition_reference'=>$entry->reference_code]);
         }
         $status=$m->kind==='registration_rejected'?'rejected':'approved';
         $r=DB::table('registrations')->where('id',$m->registration_id)->where('congress_edition_id',$m->congress_edition_id)->where('status',$status)->first();
         if(!$r)return null;
         if($m->kind==='registration_rejected') {
             if(!$s->approval_email_enabled||$m->recipient_email!==$r->contact_email||$m->recipient_type!==($r->kind==='bulk'?'representative':'individual'))return null;
-            return ['subject'=>'MRITCONG registration not approved','body'=>"Your registration for {$e->title} was not approved.\nReference: {$r->reference_code}\nContact the registration committee for details or assistance."];
+            return app(SystemCustomization::class)->renderMail($m,['subject'=>'MRITCONG registration not approved','body'=>"Your registration for {$e->title} was not approved.\nReference: {$r->reference_code}\nContact the registration committee for details or assistance."],SystemCustomization::mailValues($e,$r->contact_name)+['registration_reference'=>$r->reference_code]);
         }
         if($m->kind==='registration_approved'){
             if(!$s->approval_email_enabled||$m->recipient_email!==$r->contact_email||$m->recipient_type!==($r->kind==='bulk'?'representative':'individual'))return null;

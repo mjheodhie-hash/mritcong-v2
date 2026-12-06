@@ -492,6 +492,20 @@ final class ConfigurationVersioningTest extends IntegrationTestCase
         self::assertNull($custom->renderMail($message,['subject'=>'Original','body'=>'Mandatory content']));
     }
 
+    public function test_decision_templates_are_independently_versioned_with_safe_variables(): void
+    {
+        $this->actingAs($this->admin);
+        $custom=app(\App\Services\SystemCustomization::class);
+        foreach (['registration_rejected'=>'registration_reference','competition_approved'=>'competition_reference','competition_rejected'=>'competition_reference'] as $kind=>$variable) {
+            $payload=['kind'=>$kind,'scope'=>'global','base_version'=>0,'subject'=>'Decision {{'.$variable.'}}','body'=>'TEST ONLY additional','sender'=>'TEST ONLY host','email_color'=>'#032902'];
+            $this->postJson('/admin/system-customization',$payload)->assertRedirect();
+            $id=$custom->templateId($kind,999);self::assertNotNull($id);
+            $content=$custom->renderMail((object)['email_template_version_id'=>$id,'kind'=>$kind,'congress_edition_id'=>999,'sender_name'=>'TEST ONLY host'],['subject'=>'Original','body'=>'Mandatory decision'],[$variable=>'TEST-123']);
+            self::assertSame('Decision TEST-123',$content['subject']);
+            self::assertStringContainsString('Mandatory decision',$content['body']);
+        }
+    }
+
     public function test_email_logo_is_versioned_validated_and_public_without_template_data(): void
     {
         $this->actingAs($this->admin);

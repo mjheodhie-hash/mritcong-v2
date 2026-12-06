@@ -111,6 +111,7 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
             'mail.default'=>'array','mail.mailers'=>['array'=>['transport'=>'array'],'brevo'=>['transport'=>'brevo','key'=>'TEST ONLY']],
             'mail.qa'=>['enabled'=>true,'edition_slug'=>'qa-rejection','recipients'=>$r->contact_email,'not_before'=>now()->utc()->subMinute()->format('Y-m-d\TH:i:s\Z')]]);
         Mail::purge('brevo');$this->adminBrowser();
+        $this->postJson('/admin/system-customization',['kind'=>'registration_rejected','scope'=>'global','base_version'=>0,'subject'=>'Decision {{registration_reference}}','body'=>'TEST ONLY additional notice','sender'=>'TEST ONLY host','email_color'=>'#032902'])->assertRedirect();
         DB::table('edition_settings')->where('id',$this->setting)->update(['approval_email_enabled'=>true]);
         $this->postJson('/manage/registrations/'.$r->id.'/review',['claim_id'=>$claim->id,'decision'=>'rejected','reason'=>'TEST ONLY private review note'])->assertRedirect();
         $mail=DB::table('email_messages')->sole();
@@ -119,6 +120,7 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         $job=new \App\Jobs\SendCongressDelivery($mail->id);$job->handle(app(\App\Services\CongressDelivery::class));$job->handle(app(\App\Services\CongressDelivery::class));
         self::assertCount(1,$http->recorded());$payload=$http->recorded()[0][0]->data();
         self::assertSame($r->contact_email,$payload['to'][0]['email']);self::assertStringContainsString($r->reference_code,$payload['textContent']);
+        self::assertSame('Decision '.$r->reference_code,$payload['subject']);self::assertStringContainsString('TEST ONLY additional notice',$payload['textContent']);self::assertNotNull($mail->email_template_version_id);
         self::assertStringNotContainsString('private review note',$payload['textContent']);self::assertArrayNotHasKey('attachment',$payload);
         $this->assertDatabaseHas('email_messages',['id'=>$mail->id,'status'=>'accepted','payload_ciphertext'=>null]);
     }
@@ -225,7 +227,7 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         $version=DB::table('evaluation_versions')->where('congress_edition_id',$this->edition)->sole();
         $questions=DB::table('evaluation_questions')->where('evaluation_version_id',$version->id)->orderBy('sort_order')->get();$question=$questions[0];
         if ($qa) {
-            $this->post('/manage/certificates/publish',['title'=>'TEST ONLY certificate','artwork'=>UploadedFile::fake()->image('artwork.jpg',1600,900),'expected_version'=>0,'confirmed'=>true])->assertRedirect();
+            $this->post('/manage/certificates/publish',['title'=>'TEST ONLY certificate','artwork'=>UploadedFile::fake()->image('artwork.jpg',1600,900),'expected_version'=>0,'confirmed'=>true,'name_center_x'=>360,'name_baseline_y'=>210,'name_max_width'=>500,'name_font_size'=>32,'name_color'=>'#123456'])->assertRedirect();
             DB::table('edition_settings')->where('id',$this->setting)->update(['certificate_generation_enabled'=>true,'certificate_delivery_enabled'=>true]);
             $this->assertDatabaseCount('certificates',0);
         }
@@ -296,7 +298,7 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         if (!$qa) $this->postJson('/manage/certificates/'.$p->id.'/issue',['confirmed'=>true,'reason'=>'TEST ONLY issue'])->assertStatus(409);
         $this->adminBrowser();
         if (!$qa) {
-            $this->post('/manage/certificates/publish',['title'=>'TEST ONLY certificate','artwork'=>UploadedFile::fake()->image('artwork.jpg',1600,900),'expected_version'=>0,'confirmed'=>true])->assertRedirect();
+            $this->post('/manage/certificates/publish',['title'=>'TEST ONLY certificate','artwork'=>UploadedFile::fake()->image('artwork.jpg',1600,900),'expected_version'=>0,'confirmed'=>true,'name_center_x'=>360,'name_baseline_y'=>210,'name_max_width'=>500,'name_font_size'=>32,'name_color'=>'#123456'])->assertRedirect();
             DB::table('edition_settings')->where('id',$this->setting)->update(['certificate_generation_enabled'=>true,'certificate_delivery_enabled'=>true]);
         }
         $this->postJson('/manage/certificates/'.$p->id.'/issue',['confirmed'=>true,'reason'=>'TEST ONLY issue'])->assertRedirect();
@@ -304,6 +306,10 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         $this->assertDatabaseCount('certificates',1);
         $cert=DB::table('certificates')->sole();self::assertSame('issued',$cert->status);
         $pdf=$this->get('/manage/certificates/'.$cert->id.'/download')->assertOk()->getContent();self::assertStringStartsWith('%PDF-1.4',$pdf);self::assertSame($cert->file_sha256,hash('sha256',$pdf));
+        self::assertSame(360,json_decode($cert->render_snapshot,true)['name_center_x']);
+        self::assertStringContainsString(' 210 Tm ',$pdf);
+        self::assertStringContainsString('0.07059 0.20392 0.33725 rg',$pdf);
+        try { \App\Services\CertificatePdf::layout(['name_center_x'=>50,'name_max_width'=>680]);self::fail('Out-of-bounds name area accepted.'); } catch (\InvalidArgumentException $ex) { self::assertStringContainsString('inside the artwork',$ex->getMessage()); }
         $certificateMail=DB::table('email_messages')->where('kind','certificate_issued')->sole();
         self::assertSame($p->email,$certificateMail->recipient_email);
         $job=new \App\Jobs\SendCongressDelivery($certificateMail->id);$job->handle(app(\App\Services\CongressDelivery::class));$job->handle(app(\App\Services\CongressDelivery::class));
