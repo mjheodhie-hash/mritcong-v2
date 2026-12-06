@@ -109,6 +109,7 @@ class EditionProgramController extends Controller
             }
             $this->audit($request,$edition,'edition.institutions_updated','edition_setting',$draft->id,['eligible_ids'=>$before],['eligible_ids'=>$ids]);
         });
+        \App\Services\WorkspaceNotice::success('Participating institutions saved.');
         return redirect()->route('admin.editions.program.show',$edition);
     }
     public function storeSchedule(Request $request,int $edition) { return $this->saveSchedule($request,$edition,null); }
@@ -138,6 +139,7 @@ class EditionProgramController extends Controller
             $item->forceFill($data + ['edition_setting_id'=>$draft->id,'starts_at'=>$start->utc(),'ends_at'=>$end?->utc(),'sort_order'=>(int)$v['sort_order'],'is_visible'=>$request->boolean('is_visible')])->save();
             $this->audit($request,$edition,$id === null ? 'edition.schedule_created' : 'edition.schedule_updated','edition_schedule_item',$item->id,$before,$this->scheduleData($item));
         });
+        \App\Services\WorkspaceNotice::success('Schedule saved.');
         return redirect()->route('admin.editions.program.show',$edition);
     }
     public function deleteSchedule(Request $request,int $edition,int $item)
@@ -151,6 +153,7 @@ class EditionProgramController extends Controller
             $row->delete();
             $this->audit($request,$edition,'edition.schedule_removed','edition_schedule_item',$item,$before,null);
         });
+        \App\Services\WorkspaceNotice::success('Schedule item removed from the draft.');
         return redirect()->route('admin.editions.program.show',$edition);
     }
 }

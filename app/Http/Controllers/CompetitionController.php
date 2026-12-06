@@ -117,7 +117,8 @@ final class CompetitionController extends Controller
             if($cid){$c=DB::table('competitions')->where('id',$cid)->where('congress_edition_id',$e->id)->lockForUpdate()->first();abort_unless($c,404);$prior=DB::table('competition_versions')->where('competition_id',$cid)->where('status','published')->first();abort_unless($prior&&(int)$prior->version===(int)$v['expected_version'],409);DB::table('competition_versions')->where('id',$prior->id)->update(['status'=>'retired','retired_at'=>$now,'updated_at'=>$now]);$number=(int)$prior->version+1;}
             else{abort_unless((int)$v['expected_version']===0,409);$cid=DB::table('competitions')->insertGetId(['public_id'=>(string)Str::uuid(),'congress_edition_id'=>$e->id,'slug'=>Str::slug($v['title']).'-'.Str::lower(Str::random(12)),'is_active'=>true,'created_at'=>$now,'updated_at'=>$now]);$number=1;}
             $id=DB::table('competition_versions')->insertGetId(['competition_id'=>$cid,'congress_edition_id'=>$e->id,'version'=>$number,'title'=>$v['title'],'mechanics'=>$v['mechanics'],'format'=>$v['format'],'min_members'=>$v['min_members'],'max_members'=>$v['max_members'],'coach_mode'=>$v['coach_mode'],'coach_required'=>$v['coach_required'],'fee_centavos'=>$v['fee_centavos'],'fee_basis'=>$v['fee_basis'],'entry_capacity'=>$v['entry_capacity']??null,'registration_opens_at'=>$opens->utc(),'registration_closes_at'=>$closes->utc(),'submission_requirements'=>empty($v['requirements'])?null:json_encode(array_values($v['requirements']),JSON_THROW_ON_ERROR),'registration_terms'=>$v['terms'],'no_refund_policy'=>$v['refund'],'status'=>'published','created_by'=>$u->id,'published_by'=>$u->id,'published_at'=>$now,'created_at'=>$now,'updated_at'=>$now]);$this->audit($u->id,$e->id,'competition.published','competition_version',$id,null);
-        });return redirect('/manage/competitions');
+        });\App\Services\WorkspaceNotice::success('Competition details published.');
+        return redirect('/manage/competitions');
     }
     public function issue(Request $r,int $participant) {
         $v=$r->validate(['version_id'=>'required|integer|min:1','member_role'=>'sometimes|in:contestant,coach','internal'=>'sometimes|boolean','confirmed'=>'accepted','reason'=>'required|string|max:1000']);
@@ -203,6 +204,7 @@ final class CompetitionController extends Controller
                 if(!app(\App\Services\CongressDelivery::class)->ready())throw ValidationException::withMessages(['decision'=>'Email delivery is not ready. Restore email delivery or turn off decision emails before reviewing.']);
                 app(\App\Services\CongressDelivery::class)->competitionDecision($x,$v['decision'],(int)$u->id);
             }
-        });return redirect('/manage/competitions');
+        });\App\Services\WorkspaceNotice::success('Competition decision saved. Check the email status for delivery progress.');
+        return redirect('/manage/competitions');
     }
 }

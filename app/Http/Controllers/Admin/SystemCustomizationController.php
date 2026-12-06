@@ -142,6 +142,7 @@ final class SystemCustomizationController extends Controller
             $id=DB::table($table)->insertGetId($data+['congress_edition_id'=>$edition,'version'=>$latest+1,'status'=>'published','created_by'=>$admin->id,'published_by'=>$admin->id,'published_at'=>$now,'created_at'=>$now,'updated_at'=>$now]);
             DB::table('audit_logs')->insert(['public_id'=>(string)Str::uuid(),'actor_type'=>'personnel','actor_user_id'=>$admin->id,'actor_role'=>'super_admin','module'=>'configuration','action'=>$branding?'branding.published':'email_template.published','subject_type'=>$branding?'branding_version':'email_template_version','subject_id'=>(string)$id,'result'=>'success','reason'=>null,'metadata'=>json_encode(['edition_id'=>$edition,'kind'=>$v['kind'],'version'=>$latest+1],JSON_THROW_ON_ERROR),'occurred_at'=>$now]);
         });
+        \App\Services\WorkspaceNotice::success($branding ? 'System appearance published.' : 'Email template published.');
         // Refresh the document so root semantic CSS changes immediately, not only on the next login.
         return $request->header('X-Inertia') ? Inertia::location('/admin/system-customization') : redirect('/admin/system-customization',303);
     }

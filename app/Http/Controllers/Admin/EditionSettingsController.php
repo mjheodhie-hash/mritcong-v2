@@ -187,6 +187,7 @@ class EditionSettingsController extends Controller
             }
             $this->audit($request, $draft, 'edition.settings_draft_saved', $before);
         });
+        \App\Services\WorkspaceNotice::success('Congress settings saved as a draft.');
         return redirect()->route('admin.editions.settings.show', $edition);
     }
 
@@ -239,6 +240,7 @@ class EditionSettingsController extends Controller
             $draft->forceFill(['status' => 'published', 'published_at' => now(), 'published_by' => $request->user()->id])->save();
             $this->audit($request, $draft, 'edition.settings_published', $before);
         });
+        \App\Services\WorkspaceNotice::success('Congress settings published.');
         return redirect()->route('admin.editions.settings.show', $edition);
     }
 }

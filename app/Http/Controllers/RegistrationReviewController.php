@@ -147,6 +147,7 @@ class RegistrationReviewController extends Controller
             DB::table('participants')->where('id',$p->id)->update(['full_name'=>$name,'normalized_name'=>IndividualRegistration::normalize($name),'email'=>$email,'contact_number'=>$phone,'updated_at'=>$now]);
             DB::table('audit_logs')->insert(['public_id'=>(string)Str::uuid(),'congress_edition_id'=>$e->id,'actor_user_id'=>$actor->id,'actor_type'=>'personnel','actor_role'=>$actor->account_type,'module'=>'registration','action'=>'participant.corrected','subject_type'=>'participant','subject_id'=>(string)$p->id,'result'=>'success','reason'=>'Verified correction recorded in restricted participant history.','metadata'=>json_encode(['registration_id'=>$r->id,'revision_number'=>$revision+1],JSON_THROW_ON_ERROR),'occurred_at'=>$now]);
         });
+        \App\Services\WorkspaceNotice::success('Attendee details corrected.');
         return back(303);
     }
 
@@ -206,6 +207,7 @@ class RegistrationReviewController extends Controller
             }
             DB::table('audit_logs')->insert(['public_id'=>(string)Str::uuid(),'congress_edition_id'=>$e->id,'actor_user_id'=>$actor->id,'actor_type'=>'personnel','actor_role'=>$actor->account_type,'module'=>'registration','action'=>'participant.batch_replaced','subject_type'=>'registration','subject_id'=>(string)$r->id,'result'=>'success','reason'=>'Verified substitution evidence recorded in restricted participant history.','metadata'=>json_encode(['batch_id'=>$batch,'participant_ids'=>$ids,'setting_id'=>$c['setting_id'],'policy_revision'=>$c['revision'],'participant_notice_id'=>$c['privacy']['participant']['id'],'representative_notice_id'=>$c['privacy']['representative']['id']],JSON_THROW_ON_ERROR),'occurred_at'=>$now]);
         },3);
+        \App\Services\WorkspaceNotice::success('Attendee replacement saved.');
         return back(303);
     }
 
@@ -317,6 +319,7 @@ class RegistrationReviewController extends Controller
                 'subject_type'=>'registration','subject_id'=>(string)$r->id,'result'=>'success','reason'=>$v['reason'],
                 'metadata'=>json_encode(['claim_id'=>$c?->id,'previous_status'=>$r->status,'distinct_name_groups_verified'=>count($duplicateNames),'duplicate_evidence'=>$duplicateNames?trim($v['duplicate_evidence']):null],JSON_THROW_ON_ERROR),'occurred_at'=>$now]);
         });
+        \App\Services\WorkspaceNotice::success('Registration decision saved. Check the email status for delivery progress.');
         return back(303);
     }
 }

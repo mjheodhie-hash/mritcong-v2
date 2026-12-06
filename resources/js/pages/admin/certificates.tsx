@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 type Row={email_status:string|null;id:number;full_name:string;preferred_certificate_name:string|null;reference_code:string;certificate_id:number|null;status:string|null};
 type Layout={name_center_x:number;name_baseline_y:number;name_max_width:number;name_font_size:number;name_color:string};
 type Props={listFilters:ListFilters;layout:Layout;edition:string|null;template:string|null;version:number;enabled:boolean;admin:boolean;rows:{data:Row[];total:number;prev_page_url:string|null;next_page_url:string|null}|null};
-const input='block w-full rounded-lg border p-2';const panel='rounded-xl border bg-card p-5 space-y-3';const btn='rounded-lg bg-primary px-4 py-2 text-primary-foreground disabled:opacity-50';
+const input='block min-w-0 w-full rounded-lg border border-input bg-card p-2 text-foreground';const panel='min-w-0 rounded-xl border bg-card p-3 sm:p-5 space-y-3';const btn='rounded-lg bg-primary px-4 py-2 text-primary-foreground disabled:opacity-50';
 export default function Certificates({listFilters,edition,template,version,layout,enabled,admin,rows}:Props){
  const list=serverRecordList(rows,listFilters,['not_issued','pending','generating','failed','issued']);
  const form=useForm({title:'',artwork:null as File|null,expected_version:version,confirmed:false,...layout});

@@ -39,6 +39,7 @@ class HandleInertiaRequests extends Middleware
         return [
             ...parent::share($request),
             'name' => config('app.name'),
+            'workspaceNotice' => fn () => $request->session()->get('workspace_notice'),
             'auth' => [
                 'user' => $request->user(),
             ],

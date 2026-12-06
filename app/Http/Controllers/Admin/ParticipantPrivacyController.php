@@ -80,6 +80,7 @@ class ParticipantPrivacyController extends Controller
         },3);
         // A new personnel version requires the publishing admin to acknowledge it too.
         if (!$savingDraft && $v['audience']==='personnel') return $request->header('X-Inertia') ? Inertia::location(route('personnel.privacy.show')) : redirect()->route('personnel.privacy.show',[],303);
+        \App\Services\WorkspaceNotice::success($savingDraft ? 'Privacy policy draft saved.' : 'Privacy policy published.');
         return back(303);
     }
 }

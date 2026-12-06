@@ -291,7 +291,7 @@ final class IndividualRegistrationTest extends IntegrationTestCase
         $this->get('/manage/registrations?sort=invalid')->assertUnprocessable();
         $this->get('/manage/registrations?kind=invalid')->assertUnprocessable();
         $this->get('/manage/registrations?search%5B%5D=invalid')->assertUnprocessable();
-        $this->postJson($url,$decision)->assertRedirect();$this->postJson($url,$decision)->assertUnprocessable();
+        $this->postJson($url,$decision)->assertRedirect()->assertSessionHas('workspace_notice.message','Registration decision saved. Check the email status for delivery progress.');$this->postJson($url,$decision)->assertUnprocessable();
         $this->assertDatabaseHas('registrations',['id'=>$r->id,'status'=>'approved']);$this->assertDatabaseHas('qr_credentials',['registration_id'=>$r->id,'kind'=>'individual']);
         $this->assertDatabaseCount('payment_claims',0);$this->assertDatabaseCount('payment_transactions',0);$this->assertDatabaseCount('payment_allocations',0);
     }

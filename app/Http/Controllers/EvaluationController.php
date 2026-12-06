@@ -47,7 +47,8 @@ final class EvaluationController extends Controller
             $id=DB::table('evaluation_versions')->insertGetId(['congress_edition_id'=>$e->id,'version'=>$next,'title'=>$v['title'],'instructions'=>$v['instructions']??null,'status'=>'published','created_by'=>$r->user()->id,'published_by'=>$r->user()->id,'published_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);
             foreach($v['questions'] as $i=>$q)DB::table('evaluation_questions')->insert(['evaluation_version_id'=>$id,'question_key'=>'q'.($i+1),'prompt'=>$q['prompt'],'question_type'=>$q['type'],'is_required'=>true,'configuration'=>json_encode($q['type']==='scale'?['min'=>1,'max'=>5]:(in_array($q['type'],['single_choice','multiple_choice'],true)?['options'=>$q['options']]:['max_length'=>$q['type']==='short_text'?255:2000])),'sort_order'=>$i,'created_at'=>now(),'updated_at'=>now()]);
             $this->audit($r,$e->id,'evaluation.publish','evaluation_version',$id,null);
-        });return back(303);
+        });\App\Services\WorkspaceNotice::success('Evaluation questionnaire published.');
+        return back(303);
     }
     public function issue(Request $r,int $participant) {
         $v=$r->validate(['confirmed'=>'accepted','reason'=>'required|string|max:1000']);

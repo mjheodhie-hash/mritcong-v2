@@ -139,12 +139,12 @@ final class ConfigurationVersioningTest extends IntegrationTestCase
     private function saveSettings(int $id, array $overrides = []): void
     {
         $page = $this->settings($id);
-        $this->putJson(self::URL.'/'.$id.'/settings', array_replace($page['values'], ['revision' => $page['revision']], $overrides))->assertRedirect(self::URL.'/'.$id.'/settings');
+        $this->putJson(self::URL.'/'.$id.'/settings', array_replace($page['values'], ['revision' => $page['revision']], $overrides))->assertRedirect(self::URL.'/'.$id.'/settings')->assertSessionHas('workspace_notice.message', 'Congress settings saved as a draft.');
     }
 
     private function publishSettings(int $id): void
     {
-        $this->postJson(self::URL.'/'.$id.'/settings/publish', ['revision'=>$this->settings($id)['revision'],'confirmed'=>true])->assertRedirect(self::URL.'/'.$id.'/settings');
+        $this->postJson(self::URL.'/'.$id.'/settings/publish', ['revision'=>$this->settings($id)['revision'],'confirmed'=>true])->assertRedirect(self::URL.'/'.$id.'/settings')->assertSessionHas('workspace_notice.message', 'Congress settings published.');
     }
 
     private function confirm(array $page): array

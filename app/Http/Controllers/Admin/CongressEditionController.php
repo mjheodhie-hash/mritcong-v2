@@ -119,6 +119,7 @@ class CongressEditionController extends Controller
             $id = DB::table('congress_editions')->insertGetId([...$data, 'timezone' => 'Asia/Manila', 'status' => 'draft', 'is_current' => false, 'created_at' => now(), 'updated_at' => now()]);
             $this->audit($request, $id, 'edition.created', null);
         });
+        \App\Services\WorkspaceNotice::success('Congress draft created.');
         return redirect()->route('admin.editions.index');
     }
 
@@ -143,6 +144,7 @@ class CongressEditionController extends Controller
             DB::table('congress_editions')->where('id', $edition)->update([...$data, 'updated_at' => now()]);
             $this->audit($request, $edition, 'edition.updated', $row);
         });
+        \App\Services\WorkspaceNotice::success('Congress details saved.');
         return redirect()->route('admin.editions.index');
     }
 
@@ -170,6 +172,7 @@ class CongressEditionController extends Controller
             DB::table('congress_editions')->where('id', $edition)->update(['status' => 'published', 'is_current' => true, 'published_at' => now(), 'updated_at' => now()]);
             $this->audit($request, $edition, 'edition.published', $row);
         });
+        \App\Services\WorkspaceNotice::success('Congress published.');
         return redirect()->route('admin.editions.index');
     }
 
@@ -186,6 +189,7 @@ class CongressEditionController extends Controller
             DB::table('congress_editions')->where('id', $edition)->update(['status' => 'archived', 'is_current' => false, 'archived_at' => now(), 'updated_at' => now()]);
             $this->audit($request, $edition, 'edition.archived', $row);
         });
+        \App\Services\WorkspaceNotice::success('Congress archived. Previous records are preserved.');
         return redirect()->route('admin.editions.index');
     }
 }
