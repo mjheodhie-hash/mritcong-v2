@@ -193,6 +193,14 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         self::assertSame('TEST ONLY approval subject',$subject);
         self::assertStringContainsString('TEST ONLY extra instructions',$text);
         self::assertStringContainsString('Do not post it publicly',$text);
+        $approvalAccess=DB::table('participant_access_credentials')->where('id',$ticketMail->participant_access_credential_id)->sole();
+        $approvalCode=\Illuminate\Support\Facades\Crypt::decryptString($approvalAccess->token_ciphertext);
+        self::assertSame(hash('sha256',$approvalCode),$approvalAccess->token_hash);
+        self::assertNotSame($approvalCode,$approvalAccess->token_ciphertext);
+        self::assertStringContainsString('https://mritcong.example.com/evaluation/open#code='.$approvalCode,$text);
+        self::assertStringContainsString('requires recorded attendance',$text);
+        $this->get('/evaluation/open')->assertOk()->assertDontSee($approvalCode);
+
         $token=\Illuminate\Support\Facades\Crypt::decryptString($q->token_ciphertext);
         self::assertSame(hash('sha256',$token),$q->token_hash);
         self::assertNotSame($token,$q->token_ciphertext);

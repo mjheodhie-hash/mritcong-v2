@@ -71,7 +71,7 @@ final class EvaluationController extends Controller
         return [$c,$p,$a];
     }
     public function show(Request $r) {
-        $e=$this->current();$eligible=$e?$this->eligibility($r,$e):null;$v=$e?$this->version($e->id):null;
+        $e=$this->current();$eligible=$e&&!$r->is('evaluation/open')?$this->eligibility($r,$e):null;$v=$e?$this->version($e->id):null;
         $done=$eligible&&DB::table('evaluation_submissions')->where('participant_id',$eligible[1]->id)->whereNull('voided_at')->exists();
         $ready=$eligible&&$v&&$this->open($e)&&!$done;
         $certificateReady=$done&&DB::table('certificates')->where('participant_id',$eligible[1]->id)->where('occupant_version',$eligible[1]->occupant_version)->where('status','issued')->whereNull('revoked_at')->exists();
@@ -81,9 +81,31 @@ final class EvaluationController extends Controller
         $r->session()->forget('evaluation.access_id');$code=$r->input('code');
         abort_unless(is_string($code)&&preg_match('/\A[a-f0-9]{64}\z/D',$code),422,'Invalid access code.');
         $c=DB::table('participant_access_credentials')->where('token_hash',hash('sha256',$code))->where('purpose','evaluation')->whereNull('revoked_at')->where('expires_at','>',now())->first();abort_unless($c,403,'Invalid or expired access code.');
-        $r->session()->put('evaluation.access_id',$c->id);$e=$this->current();if(!$e||!$this->eligibility($r,$e)){$r->session()->forget('evaluation.access_id');abort(403,'Evaluation access is unavailable.');}
+        $r->session()->put('evaluation.access_id',$c->id);$e=$this->current();if(!$e||!$this->eligibility($r,$e)){$r->session()->forget('evaluation.access_id');if(!$r->expectsJson())return $this->noStore(redirect('/evaluation/open',303)->withErrors(['code'=>'Evaluation access is not available yet. Make sure your attendance has been recorded, then open your private link again.']));abort(403,'Evaluation access is unavailable.');}
         $r->session()->regenerate();return $this->noStore(redirect('/evaluation',303));
     }
+    public function group(Request $r) {
+        $e=$this->current();$members=[];$registration=null;
+        $id=$r->is('evaluation/group/open')?null:$r->session()->get('evaluation.group_id');
+        if($id && $e){
+            $access=DB::table('representative_access_credentials')->where('id',$id)->where('purpose','member_distribution')->whereNull('revoked_at')->where('expires_at','>',now())->first();
+            $registration=$access?DB::table('registrations')->where('id',$access->registration_id)->where('congress_edition_id',$e->id)->where('status','approved')->where('kind','bulk')->where('contact_email',$access->recipient_email)->first():null;
+            if($registration){
+                $rows=DB::table('participants as p')->leftJoin('participant_access_credentials as c',function($j){$j->on('c.participant_id','=','p.id')->on('c.registration_id','=','p.registration_id')->on('c.occupant_version','=','p.occupant_version')->where('c.purpose','evaluation')->whereNull('c.revoked_at')->where('c.expires_at','>',now());})->where('p.registration_id',$registration->id)->where('p.status','active')->orderBy('p.slot_number')->get(['p.full_name','c.token_ciphertext','c.token_hash']);
+                foreach($rows as $p){$code=null;if($p->token_ciphertext){$candidate=Crypt::decryptString($p->token_ciphertext);if(hash_equals($p->token_hash,hash('sha256',$candidate)))$code=$candidate;}$members[]=['name'=>$p->full_name,'code'=>$code];}
+            }else $r->session()->forget('evaluation.group_id');
+        }
+        return $this->noStore(response()->view('public.evaluation-group',['registration'=>$registration,'members'=>$members,'edition'=>$e?->title]));
+    }
+    public function groupAccess(Request $r) {
+        $r->session()->forget('evaluation.group_id');$code=$r->input('code');
+        abort_unless(is_string($code)&&preg_match('/\A[a-f0-9]{64}\z/D',$code),422,'Invalid access code.');
+        $e=$this->current();abort_unless($e,403);
+        $c=DB::table('representative_access_credentials')->where('token_hash',hash('sha256',$code))->where('purpose','member_distribution')->whereNull('revoked_at')->where('expires_at','>',now())->first();
+        abort_unless($c&&DB::table('registrations')->where('id',$c->registration_id)->where('congress_edition_id',$e->id)->where('kind','bulk')->where('status','approved')->where('contact_email',$c->recipient_email)->exists(),403,'Invalid or expired group access.');
+        $r->session()->regenerate();$r->session()->put('evaluation.group_id',$c->id);return $this->noStore(redirect('/evaluation/group',303));
+    }
+    public function groupExit(Request $r) {$r->session()->forget('evaluation.group_id');return $this->noStore(redirect('/evaluation/group',303));}
     public function submit(Request $r) {
         $data=$r->validate(['version_id'=>'required|integer','answers'=>'required|array|max:30','answers.*'=>'required']);
         $completed=DB::transaction(function()use($r,$data){

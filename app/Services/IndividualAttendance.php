@@ -29,6 +29,35 @@ final class IndividualAttendance
             'occupant_version'=>$p?->occupant_version,'token_hash'=>hash('sha256',$token),'token_ciphertext'=>Crypt::encryptString($token),
             'issued_at'=>now(),'issued_by'=>$actor]);
     }
+    /** Approval-time codes are independent of attendance QR tickets. Call under the edition lock. */
+    public function evaluationCodes(object $registration, int $actor): array {
+        $edition=DB::table('congress_editions')->where('id',$registration->congress_edition_id)->first();
+        $settings=DB::table('edition_settings')->where('congress_edition_id',$edition->id)->where('status','published')->first();
+        // Keep access available through the scheduled evaluation and for private PDF retrieval.
+        $expiry=CarbonImmutable::parse($edition->congress_date,'Asia/Manila')->endOfDay()->addDays(30);
+        if($settings?->evaluation_closes_at){$close=CarbonImmutable::parse($settings->evaluation_closes_at)->addDays(7);if($close->gt($expiry))$expiry=$close;}
+        if($expiry->lte(now()))$expiry=CarbonImmutable::now()->addDays(7);
+        $members=DB::table('participants')->where('registration_id',$registration->id)->where('status','active')->lockForUpdate()->get();
+        $personal=null;
+        foreach($members as $p){
+            $id=$this->issueEvaluationCode($p,$expiry,$actor);
+            if($registration->kind==='individual')$personal=$id;
+        }
+        if($registration->kind==='individual')return ['participant_access_credential_id'=>$personal];
+        $token=bin2hex(random_bytes(32));
+        $id=DB::table('representative_access_credentials')->insertGetId(['public_id'=>(string)Str::uuid(),'registration_id'=>$registration->id,'purpose'=>'member_distribution','recipient_email'=>$registration->contact_email,'token_hash'=>hash('sha256',$token),'token_ciphertext'=>Crypt::encryptString($token),'issued_at'=>now(),'expires_at'=>$expiry,'issued_by'=>$actor]);
+        return ['representative_access_credential_id'=>$id];
+    }
+    private function issueEvaluationCode(object $p, CarbonImmutable $expiry,int $actor): int {
+        $token=bin2hex(random_bytes(32));
+        return DB::table('participant_access_credentials')->insertGetId(['public_id'=>(string)Str::uuid(),'registration_id'=>$p->registration_id,'participant_id'=>$p->id,'occupant_version'=>$p->occupant_version,'purpose'=>'evaluation','token_hash'=>hash('sha256',$token),'token_ciphertext'=>Crypt::encryptString($token),'issued_at'=>now(),'expires_at'=>$expiry,'issued_by'=>$actor]);
+    }
+    public function refreshGroupMemberCode(object $registration,int $participant,int $actor): void {
+        $group=DB::table('representative_access_credentials')->where('registration_id',$registration->id)->where('purpose','member_distribution')->where('recipient_email',$registration->contact_email)->whereNull('revoked_at')->where('expires_at','>',now())->first();
+        if(!$group)return;
+        $p=DB::table('participants')->where('registration_id',$registration->id)->where('id',$participant)->where('status','active')->first();
+        if($p)$this->issueEvaluationCode($p,CarbonImmutable::parse($group->expires_at),$actor);
+    }
     public function ticket(object $edition,int $registration): ?object {
         return DB::table('qr_credentials as q')->join('registrations as r','r.id','=','q.registration_id')
             ->leftJoin('participants as p','p.id','=','q.participant_id')->whereColumn('q.kind','r.kind')

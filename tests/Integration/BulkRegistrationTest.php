@@ -290,7 +290,28 @@ final class BulkRegistrationTest extends IntegrationTestCase
         self::assertSame(2,DB::table('participants')->where('fee_class','free')->count());$this->assertDatabaseCount('payment_claims',0);
         $committee=DB::table('users')->insertGetId(['name'=>'TEST ONLY reviewer','email'=>'free-bulk-reviewer@example.invalid','password'=>Hash::make('Integration-only!42'),'email_verified_at'=>now(),'account_type'=>'committee','is_active'=>true,'created_at'=>now(),'updated_at'=>now()]);
         DB::table('edition_memberships')->insert(['user_id'=>$committee,'congress_edition_id'=>$this->edition,'committee_role'=>'registration_committee','is_active'=>true,'assigned_by'=>$this->admin,'activated_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);
+        config(['app.url'=>'https://mritcong.example.com','app.debug'=>false,'mritcong-delivery.enabled'=>true,'mail.from.address'=>'sender@example.invalid','mail.from.name'=>'TEST ONLY','mail.default'=>'smtp','mail.mailers'=>['smtp'=>['transport'=>'array','host'=>'smtp.example.invalid','username'=>'sender@example.invalid','password'=>'TEST ONLY']]]);
+        DB::table('edition_settings')->where('id',$this->setting)->update(['approval_email_enabled'=>true]);
         $this->adminBrowser($committee);$this->postJson('/manage/registrations/'.$r->id.'/review',['decision'=>'approved','confirmed'=>true,'reason'=>'TEST ONLY reviewed free bulk'])->assertRedirect();
+        $group=DB::table('representative_access_credentials')->where('registration_id',$r->id)->sole();
+        $code=\Illuminate\Support\Facades\Crypt::decryptString($group->token_ciphertext);
+        $this->assertDatabaseCount('participant_access_credentials',2);
+        $this->assertDatabaseHas('email_messages',['registration_id'=>$r->id,'representative_access_credential_id'=>$group->id,'recipient_email'=>$r->contact_email]);
+        $mail=DB::table('email_messages')->where('registration_id',$r->id)->sole();
+        $content=app(\App\Services\CongressDelivery::class)->content($mail);
+        self::assertStringContainsString('/evaluation/group/open#code='.$code,$content['body']);
+        $first=DB::table('participant_access_credentials')->where('registration_id',$r->id)->orderBy('id')->first();
+        $memberCode=\Illuminate\Support\Facades\Crypt::decryptString($first->token_ciphertext);
+        $this->get('/evaluation/group')->assertOk()->assertDontSee($memberCode);
+        $this->postJson('/evaluation/group',['code'=>$memberCode])->assertForbidden();
+        $this->postJson('/evaluation/group',['code'=>$code])->assertRedirect('/evaluation/group');
+        $session=$this->app['session']->driver();$this->withCookie($session->getName(),$session->getId());
+        $this->get('/evaluation/group')->assertOk()->assertSee('TEST ONLY Free One')->assertSee('TEST ONLY Free Two')->assertSee($memberCode)->assertDontSee($r->contact_email);
+        $this->get('/evaluation/group/open')->assertOk()->assertDontSee($memberCode);
+        $this->postJson('/evaluation/access',['code'=>$memberCode])->assertForbidden();
+        $this->postJson('/evaluation/group/exit')->assertRedirect('/evaluation/group');
+        $this->get('/evaluation/group')->assertOk()->assertDontSee($memberCode);
+
         $this->assertDatabaseHas('qr_credentials',['registration_id'=>$r->id,'kind'=>'bulk']);$this->assertDatabaseCount('payment_transactions',0);$this->assertDatabaseCount('payment_allocations',0);
     }
 

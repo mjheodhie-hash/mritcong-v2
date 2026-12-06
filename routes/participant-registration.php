@@ -56,6 +56,11 @@ Route::middleware(['auth','verified','can:mritcong.workspace'])
         ->whereNumber('certificate')
         ->middleware(['can:mritcong.admin','throttle:10,1,certificate-revoke:']);
 });
+Route::get('/evaluation/group/open',[\App\Http\Controllers\EvaluationController::class,'group'])->middleware('throttle:30,1,evaluation-group-view:');
+Route::get('/evaluation/open',[\App\Http\Controllers\EvaluationController::class,'show'])->middleware('throttle:30,1,evaluation-link-view:');
+Route::get('/evaluation/group',[\App\Http\Controllers\EvaluationController::class,'group'])->middleware('throttle:30,1,evaluation-group-view:');
+Route::post('/evaluation/group',[\App\Http\Controllers\EvaluationController::class,'groupAccess'])->middleware('throttle:10,1,evaluation-group-access:');
+Route::post('/evaluation/group/exit',[\App\Http\Controllers\EvaluationController::class,'groupExit'])->middleware('throttle:10,1,evaluation-group-exit:');
 Route::get('/evaluation',[\App\Http\Controllers\EvaluationController::class,'show'])->name('evaluation.show');
 Route::post('/evaluation/access',[\App\Http\Controllers\EvaluationController::class,'access'])->middleware('throttle:10,1');
 Route::post('/evaluation/submit',[\App\Http\Controllers\EvaluationController::class,'submit'])->middleware('throttle:10,1');
