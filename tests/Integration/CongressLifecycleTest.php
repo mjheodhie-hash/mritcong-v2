@@ -242,8 +242,13 @@ final class CongressLifecycleTest extends IntegrationTestCase
         $policy = new \App\Services\QaMailPolicy(['enabled' => true, 'edition_slug' => $qa->slug, 'recipients' => 'qa@example.invalid', 'not_before' => '2035-01-10T00:00:00Z']);
         self::assertTrue($policy->allowsEdition(DB::table('congress_editions')->where('id', $qa->id)->first()));
         self::assertFalse($policy->allowsEdition($official));
-        $this->travelTo(Carbon::parse('2035-01-22 10:00:00', 'Asia/Manila'));
-        $this->postJson(self::URL.'/'.$qa->id.'/archive', $this->confirmation($qa->id))->assertRedirect(self::URL);
+        $this->postJson(self::URL.'/'.$qa->id.'/archive', $this->confirmation($qa->id))->assertUnprocessable()->assertJsonValidationErrors('reason');
+        config(['mail.qa.enabled'=>true]);
+        $this->postJson(self::URL.'/'.$qa->id.'/archive', $this->confirmation($qa->id,['reason'=>'TEST ONLY retire completed QA']))->assertUnprocessable()->assertJsonValidationErrors('confirmed');
+        config(['mail.qa.enabled'=>false]);
+        $this->postJson(self::URL.'/'.$qa->id.'/archive', $this->confirmation($qa->id,['reason'=>'TEST ONLY retire completed QA']))->assertRedirect(self::URL);
+        $this->assertDatabaseHas('congress_editions',['id'=>$qa->id,'status'=>'archived','is_current'=>false]);
+        $this->assertDatabaseHas('audit_logs',['congress_edition_id'=>$qa->id,'action'=>'edition.archived','reason'=>'TEST ONLY retire completed QA']);
         $this->get('/', ['X-Inertia' => 'true', 'X-Inertia-Version' => (string) app(\App\Http\Middleware\HandleInertiaRequests::class)->version(request())])->assertOk()->assertJsonPath('props.edition', null);
         $this->get('/dashboard', ['X-Inertia' => 'true', 'X-Inertia-Version' => (string) app(\App\Http\Middleware\HandleInertiaRequests::class)->version(request())])->assertOk()->assertJsonPath('props.stats.totalCongresses', 2)->assertJsonPath('props.stats.pastCongresses', 0)->assertJsonPath('props.history', []);
     }

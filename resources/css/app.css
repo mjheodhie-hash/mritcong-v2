@@ -195,3 +195,26 @@
     .mrit-public #participant-registration .mrit-button { width: 100%; }
     .mrit-public .mrit-public-card :is(p,a,summary) { overflow-wrap: anywhere; }
 }
+
+/* Pre-defense consistency: shared form and table rules across personnel modules. */
+.mrit-workspace main :is(section,form,article) { min-width: 0; }
+.mrit-workspace main :is(legend,summary) { font-weight: 650; }
+.mrit-workspace main fieldset { min-width: 0; }
+.mrit-workspace main summary { cursor: pointer; }
+.mrit-workspace main details[open] > summary { margin-bottom: .75rem; }
+.mrit-workspace main :is(input,textarea,select)[aria-invalid=true] { border-color: var(--destructive); }
+.mrit-workspace main :is(input,textarea,select):disabled { opacity: .65; cursor: not-allowed; }
+.mrit-workspace main :is(label,th,td) :is(button,a.mrit-workspace-action) { max-width: 100%; }
+.mrit-workspace main :is(a,button):focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.mrit-workspace main a.mrit-workspace-action { gap: .375rem; }
+.mrit-workspace main .overflow-x-auto { overscroll-behavior-inline: contain; scrollbar-width: thin; }
+.mrit-workspace main .overflow-x-auto:has(table) { border: 1px solid var(--border); border-radius: .75rem; }
+.mrit-workspace main table thead th { white-space: normal; }
+.mrit-public .mrit-public-card :is(details,summary) { overflow-wrap: anywhere; }
+.mrit-public .mrit-public-card details[open] > summary { margin-bottom: .5rem; }
+@media(max-width:640px) {
+    .mrit-workspace main :is(button,a.mrit-workspace-action) { white-space: normal; overflow-wrap: anywhere; }
+    .mrit-workspace main input[type=file] { max-width: 100%; }
+    .mrit-workspace main input[type=file]::file-selector-button { margin-inline-end: .375rem; }
+    .mrit-workspace main :is(form,section) > .flex { flex-wrap: wrap; }
+}

@@ -62,6 +62,9 @@ final class PublicHomeTest extends IntegrationTestCase
         self::assertSame([], $p['competitions']);
         self::assertSame([], $p['publicPolicies']);
         foreach ($p['registration'] as $state) self::assertSame('closed',$state['state']);
+        $admin=$this->admin();$content='TEST ONLY approved global registration policy.';
+        DB::table('privacy_policies')->insert(['audience'=>'participant','version'=>1,'title'=>\App\Services\RegistrationPrivacy::TITLE,'content'=>$content,'content_hash'=>hash('sha256',$content),'status'=>'published','created_by'=>$admin,'published_by'=>$admin,'published_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);
+        self::assertSame([$content],array_column($this->page()['publicPolicies'],'content'));
     }
 
     public function test_latest_archive_is_read_only_and_current_published_edition_takes_priority(): void

@@ -56,6 +56,7 @@ export default function ResetPassword({ passwordRules }: Props) {
                                 type="email"
                                 name="email"
                                 autoComplete="email"
+                                placeholder="e.g. personnel@example.com"
                                 value={email}
                                 className="mt-1 block w-full"
                                 readOnly

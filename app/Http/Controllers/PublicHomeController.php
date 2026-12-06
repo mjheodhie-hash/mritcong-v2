@@ -46,7 +46,7 @@ class PublicHomeController extends Controller
             ->orderBy('v.title')->get(['v.title','v.format','v.mechanics','v.venue'])->values() : collect();
         $policies = collect();
         $privacy = app(\App\Services\RegistrationPrivacy::class);
-        $unified = $current ? $privacy->unified() : null;
+        $unified = (!$edition || $current) ? $privacy->unified() : null;
         if ($unified) {
             if ($privacy->valid($unified)) $policies->push(['audience'=>'registration','title'=>$unified->title,'version'=>(int)$unified->version,'content'=>$unified->content]);
         } elseif ($edition) {

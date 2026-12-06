@@ -183,11 +183,18 @@ class CongressEditionController extends Controller
             $this->lockAdmin($request);
             $row = $this->lockedEdition($edition, $request);
             abort_unless($row->status === 'published', 403);
-            if (!$row->congress_date || $row->congress_date >= now('Asia/Manila')->toDateString()) {
+            $qa = str_starts_with($row->slug, 'qa-');
+            $reason = null;
+            if ($qa) {
+                if (config('mail.qa.enabled') || config('mail.qa.live_enabled') || config('mritcong-delivery.enabled') || config('mritcong-invitations.enabled')) {
+                    throw ValidationException::withMessages(['confirmed' => 'Disable both hosted email modes and both delivery flags, then deploy those settings before retiring a QA congress.']);
+                }
+                $reason = $request->validate(['reason' => 'required|string|min:10|max:500'])['reason'];
+            } elseif (!$row->congress_date || $row->congress_date >= now('Asia/Manila')->toDateString()) {
                 throw ValidationException::withMessages(['confirmed' => 'Archive only after the congress date has passed.']);
             }
             DB::table('congress_editions')->where('id', $edition)->update(['status' => 'archived', 'is_current' => false, 'archived_at' => now(), 'updated_at' => now()]);
-            $this->audit($request, $edition, 'edition.archived', $row);
+            $this->audit($request, $edition, 'edition.archived', $row, $reason);
         });
         \App\Services\WorkspaceNotice::success('Congress archived. Previous records are preserved.');
         return redirect()->route('admin.editions.index');

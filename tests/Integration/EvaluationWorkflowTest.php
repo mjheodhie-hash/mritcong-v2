@@ -261,7 +261,7 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         $this->postJson('/evaluation/access',['code'=>$approvalCode])->assertForbidden();
         $answers=['preferred_certificate_name'=>'TEST ONLY José D. Cruz','version_id'=>$version->id,'answers'=>[$question->id=>'5',$questions[1]->id=>'Yes',$questions[2]->id=>['Learning','Networking'],$questions[3]->id=>'Student',$questions[4]->id=>'Helpful session']];
         $this->postJson('/evaluation/submit',$answers)->assertForbidden();
-        $this->get('/evaluation')->assertOk()->assertSee('TEST ONLY privacy notice for participant');
+        $this->get('/evaluation')->assertOk()->assertSee('TEST ONLY privacy notice for participant')->assertDontSee('@endif',false)->assertDontSee('@if($authorized)',false)->assertDontSee('Sign out of evaluation');
         $this->postJson('/evaluation/email/request',['email'=>$p->email,'privacy'=>true,'privacy_policy_id'=>999999])->assertUnprocessable()->assertJsonValidationErrors('privacy');
         $this->postJson('/evaluation/email/request',['email'=>$p->email,'privacy'=>true,'privacy_policy_id'=>\App\Services\EvaluationEmailAccess::policy(app(\App\Services\IndividualAttendance::class)->current())->id])->assertRedirect('/evaluation');
         $job=Queue::pushed(\App\Jobs\SendRegistrationVerification::class)->last();self::assertNotNull($job);
@@ -272,7 +272,7 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         $this->withCookie($session->getName(),$session->getId());
         $this->postJson('/evaluation/submit',$answers)->assertForbidden();
         DB::table('edition_settings')->where('id',$this->setting)->update(['evaluation_enabled'=>true,'evaluation_opens_at'=>now()->subHour(),'evaluation_closes_at'=>now()->addHour()]);
-        $this->get('/evaluation')->assertOk()->assertSee('TEST ONLY rating');
+        $this->get('/evaluation')->assertOk()->assertSee('TEST ONLY rating')->assertSee('Sign out of evaluation')->assertDontSee('@endif',false)->assertDontSee('@if($authorized)',false);
         $this->travel(61)->seconds();
         $bad=$answers;$bad['answers'][$question->id]='6';$this->postJson('/evaluation/submit',$bad)->assertUnprocessable();
         $bad=$answers;$bad['answers'][$questions[1]->id]='Not listed';$this->postJson('/evaluation/submit',$bad)->assertUnprocessable();
@@ -344,7 +344,7 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
 
         } else $this->assertDatabaseCount('certificates',0);
         $this->postJson('/evaluation/submit',$answers)->assertStatus(409);
-        $this->get('/evaluation')->assertOk()->assertSee('Your evaluation has been recorded');
+        $this->get('/evaluation')->assertOk()->assertSee('Your evaluation has been recorded')->assertDontSee('@endif',false)->assertDontSee('@if($authorized)',false);
         $response=$this->get('/manage/reports/csv?status=approved')->assertOk();
         self::assertStringContainsString($r->reference_code,$response->streamedContent());
         $response=$this->get('/manage/reports/csv?status=rejected')->assertOk();

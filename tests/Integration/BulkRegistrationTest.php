@@ -269,6 +269,7 @@ final class BulkRegistrationTest extends IntegrationTestCase
         $this->get('/manage/attendee-status?kind=bulk&list_search='.urlencode($r->reference_code))->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',4)->where('summary.present',2));
         $this->get('/manage/attendee-status?kind=bulk&list_status=evaluation_pending')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',2));
         $this->get('/manage/attendee-status?kind=bulk&list_status=attendance_pending')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',2));
+        $this->get('/dashboard')->assertOk()->assertInertia(fn($page)=>$page->where('registrationCharts.statuses.0.kind','bulk')->where('registrationCharts.statuses.0.status','approved')->where('registrationCharts.statuses.0.total',1)->where('registrationCharts.stages.1.approved',4)->where('registrationCharts.stages.1.present',2)->where('competitionCharts',null));
         $query='/manage/reports?view=schools&kind=bulk&status=approved';
         $this->get($query)->assertOk()->assertInertia(fn ($page) => $page
             ->where('rows.total',1)

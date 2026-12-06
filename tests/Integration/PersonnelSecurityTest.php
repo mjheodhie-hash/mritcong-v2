@@ -512,6 +512,7 @@ final class PersonnelSecurityTest extends IntegrationTestCase
             ->assertJsonPath('props.stats.activeCongresses', 1)
             ->assertJsonPath('props.stats.committeeAccounts', 1)
             ->assertJsonPath('props.registrationMetrics.approvedAttendees',0)->assertJsonPath('props.competitionMetrics.entries',0)
+            ->assertJsonPath('props.registrationCharts.statuses',[])->assertJsonPath('props.registrationCharts.roles',[])->assertJsonPath('props.registrationCharts.stages.0.kind','individual')->assertJsonPath('props.registrationCharts.stages.1.approved',0)->assertJsonPath('props.competitionCharts.statuses',[])->assertJsonPath('props.competitionCharts.contests',[])->assertJsonPath('props.competitionCharts.members',[])
             ->assertJsonPath('props.recentCongresses.0.id', $this->archived)
             ->assertJsonPath('props.history.0.id', $this->archived)->assertJsonPath('props.history.0.approved',0)->assertJsonPath('props.delivery.enabled',false);
         DB::table('congress_editions')->where('id', $this->edition)->update(['status' => 'archived', 'is_current' => false, 'archived_at' => now()]);
@@ -527,13 +528,13 @@ final class PersonnelSecurityTest extends IntegrationTestCase
         $membership = $this->membership($this->edition, self::REG);
         $this->get('/dashboard', $headers)->assertOk()->assertJsonPath('props.workspace.role', self::REG)
             ->assertJsonPath('props.workspace.currentCongress.id', $this->edition)
-            ->assertJsonPath('props.stats', null)->assertJsonPath('props.recentCongresses', [])->assertJsonPath('props.registrationMetrics.present',0)->assertJsonPath('props.competitionMetrics',null)->assertJsonPath('props.history',[])->assertJsonPath('props.delivery',null);
+            ->assertJsonPath('props.stats', null)->assertJsonPath('props.recentCongresses', [])->assertJsonPath('props.registrationMetrics.present',0)->assertJsonPath('props.competitionMetrics',null)->assertJsonPath('props.competitionCharts',null)->assertJsonPath('props.registrationCharts.stages.0.present',0)->assertJsonPath('props.history',[])->assertJsonPath('props.delivery',null);
         $this->get('/manage/reports/xlsx?edition='.$this->archived)->assertForbidden();
         $this->get('/manage/reports/print?edition='.$this->archived)->assertForbidden();
         DB::table('edition_memberships')->where('id', $membership)->update(['is_active' => false, 'deactivated_at' => now()]);
         $this->membership($this->edition, self::COMP);
         $this->get('/dashboard', $headers)->assertOk()->assertJsonPath('props.workspace.role', self::COMP)
-            ->assertJsonPath('props.stats', null)->assertJsonPath('props.recentCongresses', [])->assertJsonPath('props.registrationMetrics',null)->assertJsonPath('props.competitionMetrics.entries',0);
+            ->assertJsonPath('props.stats', null)->assertJsonPath('props.recentCongresses', [])->assertJsonPath('props.registrationMetrics',null)->assertJsonPath('props.registrationCharts',null)->assertJsonPath('props.competitionMetrics.entries',0)->assertJsonPath('props.competitionCharts.statuses',[])->assertJsonPath('props.competitionCharts.contests',[])->assertJsonPath('props.competitionCharts.members',[]);
         $this->getJson('/admin/congress-editions')->assertForbidden();
         $this->get('/manage/reports/xlsx')->assertForbidden();
         $this->get('/manage/reports/print')->assertForbidden();
