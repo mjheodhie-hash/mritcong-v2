@@ -1,4 +1,6 @@
-import { createElement, Fragment, useEffect, useRef } from 'react';
+import { createElement, Fragment, useEffect, useRef, useState } from 'react';
+import { Bold, Italic, Underline, Heading2, Heading3, Pilcrow, List, ListOrdered, AlignLeft, AlignCenter, AlignRight, AlignJustify, Link2, Unlink, Undo2, Redo2 } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 export const prefix = 'MRITCONG-RICH-V1\n';
@@ -61,6 +63,11 @@ function fromDom(parent:Node):NodeValue[] {
 }
 export default function PolicyRichEditor({initial,onChange}:{initial:string;onChange:(value:string)=>void}) {
     const editor=useRef<HTMLDivElement>(null);
+    const [active,setActive]=useState<string[]>([]);
+    useEffect(()=>{
+        function refresh(){const el=editor.current;const selection=window.getSelection();if(!el||!selection?.anchorNode||!el.contains(selection.anchorNode)){setActive([]);return;}setActive(['bold','italic','underline','insertUnorderedList','insertOrderedList','justifyLeft','justifyCenter','justifyRight','justifyFull'].filter(cmd=>document.queryCommandState(cmd)));}
+        document.addEventListener('selectionchange',refresh);return()=>document.removeEventListener('selectionchange',refresh);
+    },[]);
     useEffect(()=>{
         const el=editor.current;if(!el)return;
         el.replaceChildren();
@@ -75,9 +82,14 @@ export default function PolicyRichEditor({initial,onChange}:{initial:string;onCh
         if(!selection?.anchorNode||!el.contains(selection.anchorNode)||!selection.focusNode||!el.contains(selection.focusNode))return;
         document.execCommand('styleWithCSS',false,'false');document.execCommand(name,false,value);sync();
     }
-    const button=(label:string,cmd:string,value?:string)=><button key={label} type="button" className="rounded border px-3 py-1.5 text-sm" onMouseDown={e=>e.preventDefault()} onClick={()=>command(cmd,value)}>{label}</button>;
-    return <div className="rounded-xl border"><div className="flex flex-wrap gap-1 border-b p-2" role="toolbar" aria-label="Policy formatting">
-        {button('Bold','bold')}{button('Italic','italic')}{button('Underline','underline')}{button('Heading','formatBlock','h2')}{button('Subheading','formatBlock','h3')}{button('Paragraph','formatBlock','p')}{button('Bullets','insertUnorderedList')}{button('Numbered list','insertOrderedList')}{button('Left','justifyLeft')}{button('Center','justifyCenter')}{button('Right','justifyRight')}{button('Justify','justifyFull')}
-        <button type="button" className="rounded border px-3 py-1.5 text-sm" onMouseDown={e=>e.preventDefault()} onClick={()=>{const href=window.prompt('Enter an HTTP or HTTPS link');if(safeLink(href))command('createLink',href);}}>Link</button>{button('Remove link','unlink')}{button('Undo','undo')}{button('Redo','redo')}
+    const button=(label:string,Icon:LucideIcon,cmd:string,value?:string,action?:()=>void)=><button key={label} type="button" aria-label={label} title={label} aria-pressed={['bold','italic','underline','insertUnorderedList','insertOrderedList','justifyLeft','justifyCenter','justifyRight','justifyFull'].includes(cmd)?active.includes(cmd):undefined} className={`inline-flex h-9 w-9 items-center justify-center rounded-md transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-primary ${active.includes(cmd)?'bg-primary/15 text-primary':'text-foreground'}`} onMouseDown={e=>e.preventDefault()} onClick={action??(()=>command(cmd,value))}><Icon className="size-4" aria-hidden="true"/></button>;
+    const group=(children:ReactNode)=><div className="flex items-center gap-0.5 border-r pr-2 last:border-0 last:pr-0">{children}</div>;
+    return <div className="overflow-hidden rounded-xl border bg-card"><div className="flex flex-wrap items-center gap-2 border-b bg-muted/40 p-2" role="toolbar" aria-label="Text formatting">
+        {group(<>{button('Undo',Undo2,'undo')}{button('Redo',Redo2,'redo')}</>)}
+        {group(<>{button('Normal text',Pilcrow,'formatBlock','p')}{button('Heading',Heading2,'formatBlock','h2')}{button('Subheading',Heading3,'formatBlock','h3')}</>)}
+        {group(<>{button('Bold',Bold,'bold')}{button('Italic',Italic,'italic')}{button('Underline',Underline,'underline')}</>)}
+        {group(<>{button('Bulleted list',List,'insertUnorderedList')}{button('Numbered list',ListOrdered,'insertOrderedList')}</>)}
+        {group(<>{button('Align left',AlignLeft,'justifyLeft')}{button('Align center',AlignCenter,'justifyCenter')}{button('Align right',AlignRight,'justifyRight')}{button('Justify',AlignJustify,'justifyFull')}</>)}
+        {group(<>{button('Insert link',Link2,'createLink',undefined,()=>{const href=window.prompt('Enter a website link (https:// or http://)');if(safeLink(href))command('createLink',href);})}{button('Remove link',Unlink,'unlink')}</>)}
     </div><div ref={editor} contentEditable suppressContentEditableWarning role="textbox" aria-label="Policy content" aria-multiline="true" className="min-h-64 break-words p-4 text-sm leading-relaxed [&_p]:my-2 [&_h2]:text-xl [&_h2]:font-bold [&_h3]:text-lg [&_h3]:font-bold [&_ul]:list-disc [&_ol]:list-decimal [&_li]:ml-6 [&_a]:underline" onInput={sync} onPaste={e=>{e.preventDefault();command('insertText',e.clipboardData.getData('text/plain'));}} onDrop={e=>e.preventDefault()}/></div>;
 }

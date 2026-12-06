@@ -177,6 +177,18 @@ final class CommitteeInvitations
         $this->dispatch($messageId);
     }
 
+    // Read-only check before showing password fields. Only a valid secret reveals link status.
+    public function activationLinkError(string $publicId, string $token): ?string
+    {
+        $invitation = DB::table('committee_invitations')->where('public_id', $publicId)->first();
+        if (!$invitation || !hash_equals($invitation->token_hash, hash('sha256', $token))) return 'This invitation link is invalid.';
+        if ($invitation->accepted_at) return 'This invitation link has already been used. Your account is already activated. Please sign in.';
+        if ($invitation->revoked_at) return 'This invitation is no longer valid. Contact the organizer.';
+        if (now()->gte(Carbon::parse($invitation->expires_at))) return 'This invitation has expired. Contact the organizer.';
+        if (!$this->readiness()['ready'] || !DB::table('congress_editions')->where('id', $invitation->congress_edition_id)->where('status', 'published')->where('is_current', true)->exists()) return 'Account activation is currently unavailable. Contact the organizer.';
+        return null;
+    }
+
     public function activate(string $publicId, array $data): void
     {
         if (!$this->readiness()['ready']) $this->reject('Activation is temporarily unavailable.');

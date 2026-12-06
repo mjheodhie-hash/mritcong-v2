@@ -227,6 +227,7 @@ final class CommitteeInvitationTest extends IntegrationTestCase
         $this->assertDatabaseHas('audit_logs', ['action' => 'personnel.invitation_revoked', 'subject_id' => $new->public_id]);
         Queue::assertPushed(SendCommitteeInvitation::class, 2);
         $this->guest();
+        $this->postJson(self::GUEST_URL.$old->public_id,['operation'=>'check_link','token'=>$oldToken])->assertStatus(422)->assertJsonPath('message','This invitation is no longer valid. Contact the organizer.');
         $this->post(self::GUEST_URL.$old->public_id, $this->activation($oldToken))->assertStatus(422);
         $this->post(self::GUEST_URL.$new->public_id, $this->activation($newToken))->assertStatus(422);
         $this->assertNoActivation();
@@ -267,6 +268,8 @@ final class CommitteeInvitationTest extends IntegrationTestCase
         $this->guest();
         $password = 'Aa1!'.str_repeat('b', 80).'Z9!';
         $data = $this->activation($token, ['password' => $password, 'password_confirmation' => $password]);
+        $this->postJson($url, ['operation'=>'check_link','token'=>$token])->assertOk()->assertJsonPath('valid',true);
+        $this->assertNoActivation();
         $this->post($url, $data)->assertRedirect(route('login'));
         $user = DB::table('users')->where('email', self::EMAIL)->sole();
         self::assertSame('committee', $user->account_type);
@@ -281,6 +284,7 @@ final class CommitteeInvitationTest extends IntegrationTestCase
         $this->assertDatabaseHas('email_messages', ['committee_invitation_id' => $invitation->id, 'status' => 'cancelled', 'payload_ciphertext' => null]);
         $this->assertDatabaseHas('audit_logs', ['action' => 'personnel.invitation_accepted', 'actor_user_id' => $user->id]);
         $this->assertGuest('web');
+        $this->postJson($url, ['operation'=>'check_link','token'=>$token])->assertStatus(422)->assertJsonPath('valid',false)->assertJsonPath('message','This invitation link has already been used. Your account is already activated. Please sign in.');
         $this->post($url, $data)->assertStatus(422);
         $this->assertDatabaseCount('users', 2);
         $this->assertDatabaseCount('edition_memberships', 1);
@@ -301,6 +305,20 @@ final class CommitteeInvitationTest extends IntegrationTestCase
         $this->assertAuthenticated('web');
         $this->assertDatabaseHas('privacy_acknowledgments', ['user_id'=>$user->id, 'privacy_policy_id'=>$this->policy, 'policy_content_hash'=>$this->policyHash, 'context'=>'personnel_login']);
         $this->assertDatabaseCount('privacy_acknowledgments', 2);
+    }
+
+    public function test_link_check_rejects_invalid_and_expired_links_without_password(): void
+    {
+        $this->simulateReadiness();
+        $this->actingAs($this->admin);
+        $invitation=$this->issue(); $token=$this->token($invitation);
+        $url=self::GUEST_URL.$invitation->public_id;
+        $this->guest();
+        $this->postJson($url,['operation'=>'check_link','token'=>str_repeat('0',64)])->assertStatus(422)->assertJsonPath('message','This invitation link is invalid.');
+        $this->postJson($url,['operation'=>'check_link','token'=>$token])->assertOk()->assertJsonPath('valid',true);
+        $this->travel(48)->hours();
+        $this->postJson($url,['operation'=>'check_link','token'=>$token])->assertStatus(422)->assertJsonPath('message','This invitation has expired. Contact the organizer.');
+        $this->assertNoActivation();
     }
 
     public function test_guest_and_authenticated_committee_cannot_issue_invitations(): void

@@ -13,9 +13,8 @@ final class PersonnelActivationController extends Controller
 {
     private function page(string $invitation, ?string $error = null, int $status = 200)
     {
-        $ready = app(CommitteeInvitations::class)->readiness()['ready'];
         return response()->view('personnel.activate', [
-            'invitation' => $invitation, 'ready' => $ready,
+            'invitation' => $invitation,
             'error' => $error,
         ], $status)->header('Cache-Control', 'no-store, private')->header('Referrer-Policy','no-referrer')
             ->header('X-Content-Type-Options','nosniff')->header('X-Frame-Options','DENY');
@@ -28,6 +27,13 @@ final class PersonnelActivationController extends Controller
 
     public function activate(Request $request, string $invitation, CommitteeInvitations $service)
     {
+        if ($request->input('operation') === 'check_link') {
+            $token = $request->input('token');
+            $error = is_string($token) && preg_match('/^[a-f0-9]{64}$/D', $token)
+                ? $service->activationLinkError($invitation, $token) : 'This invitation link is invalid.';
+            return response()->json(['valid' => $error === null, 'message' => $error], $error === null ? 200 : 422)
+                ->header('Cache-Control', 'no-store, private')->header('Referrer-Policy', 'no-referrer');
+        }
         // Never flash the submitted token or password into the session. Failed submissions require reopening the original link.
         $validator = Validator::make($request->only(['token','password','password_confirmation']), [
             'token' => ['required','string','regex:/^[a-f0-9]{64}$/D'],

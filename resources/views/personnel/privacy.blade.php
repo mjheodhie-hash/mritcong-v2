@@ -26,9 +26,6 @@
         <p>The approved personnel privacy notice is not available. Personnel sign-in is temporarily unavailable. Please contact the system administrator.</p>
         @guest<a href="{{ url('/') }}">Return to home</a>@endguest
     @endif
-    @auth
-        <form method="POST" action="{{ route('logout') }}" class="mrit-personnel-signout">@csrf<button type="submit">Sign out</button></form>
-    @endauth
 </main>
 </body>
 </html>

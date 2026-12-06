@@ -78,7 +78,7 @@ final class IndividualAttendance
                 // Revoking unused evaluation access prevents old sessions becoming valid after a new check-in.
                 DB::table('participant_access_credentials')->where('participant_id',$p->id)->where('purpose','evaluation')->whereNull('revoked_at')->update(['revoked_at'=>$now,'revoked_by'=>$user->id,'revocation_reason'=>'Erroneous attendance voided']);
                 DB::table('attendance_records')->where('id',$active->id)->update(['voided_at'=>$now,'voided_by'=>$user->id,'void_reason'=>$reason]);
-                $recordId=$active->id;$message='Erroneous check-in voided. History retained.';
+                $recordId=$active->id;$message='Mistaken check-in removed. The original record is kept in the history.';
             }elseif($active){$state='already_scanned';$message='Already checked in.';}
             $result=['result'=>$state,'message'=>$message];
             $id=DB::table('attendance_scan_requests')->insertGetId(['request_id'=>$requestId,'congress_edition_id'=>$e->id,'actor_user_id'=>$user->id,'operation'=>$operation,'request_fingerprint'=>$fingerprint,'result'=>$state,'response_metadata'=>json_encode($result,JSON_THROW_ON_ERROR),'created_at'=>$now,'completed_at'=>$now]);

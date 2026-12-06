@@ -290,7 +290,7 @@ final class CongressLifecycleTest extends IntegrationTestCase
         self::assertSame('Personnel Privacy Policy',$current->title);
         self::assertFalse($privacy->acknowledged($this->admin->id,$current));
         $this->assertDatabaseHas('privacy_acknowledgments',['privacy_policy_id'=>$this->policyId,'user_id'=>$this->admin->id]);
-        $this->get('/personnel/privacy')->assertOk()->assertSee('<strong>'.$text.'</strong>',false)->assertSee('href="https://example.invalid/privacy"',false)->assertDontSee('<script>literal</script>',false)->assertSee('&lt;script&gt;literal&lt;/script&gt;',false);
+        $this->get('/personnel/privacy')->assertOk()->assertSee('<strong>'.$text.'</strong>',false)->assertSee('href="https://example.invalid/privacy"',false)->assertDontSee('<script>literal</script>',false)->assertSee('&lt;script&gt;literal&lt;/script&gt;',false)->assertDontSee('Sign out')->assertDontSee('mrit-personnel-signout');
         $this->getJson(self::URL)->assertForbidden();
         $this->postJson(route('personnel.privacy.store'), ['acknowledge'=>true, 'policy_id'=>(int)$current->id, 'policy_hash'=>$current->content_hash])->assertRedirect(config('fortify.home', '/dashboard'));
         self::assertTrue($privacy->acknowledged($this->admin->id,$current));

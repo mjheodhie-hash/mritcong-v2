@@ -13,7 +13,6 @@ function Editor({audience,history,legacy}:{audience:Audience;history:Policy[];le
     const draft=history[0]?.status==='draft'?history[0]:undefined;
     const initial=draft?.content??(audience==='registration'&&current?.title!==titles.registration?'':current?.content??'');
     const form=useForm({audience,content:initial,base_version:history[0]?.version??0,draft_hash:draft?.content_hash??null});
-    const [preview,setPreview]=useState(true);
     function submit(operation:'draft'|'publish'){
         form.transform(data=>({...data,operation}));
         form.post('/admin/registration-privacy',{preserveScroll:true});
@@ -24,8 +23,6 @@ function Editor({audience,history,legacy}:{audience:Audience;history:Policy[];le
         <p className="text-sm">Current version: {current?.version??'Not published'} · Saved draft: {draft?.version??'None'}</p>
         <PolicyRichEditor initial={initial} onChange={content=>form.setData('content',content)}/>
         <p className="text-sm text-muted-foreground">Use the formatting toolbar. Pasted content is plain text. Save a draft to retain unfinished edits. Drafts are not visible to registrants or personnel.</p>
-        <button type="button" className="rounded-lg border px-3 py-2 text-sm" onClick={()=>setPreview(!preview)}>{preview?'Hide preview':'Show preview'}</button>
-        {preview&&<section className="rounded-xl border bg-card p-4"><h2 className="mb-4 font-heading text-lg font-bold">Policy preview</h2><PolicyDocument content={form.data.content}/></section>}
         {Object.values(form.errors).map((v,i)=><p key={i} className="text-sm text-red-700" role="alert">{v}</p>)}
         <div className="flex flex-wrap gap-2"><button type="button" disabled={form.processing||!form.isDirty||!form.data.content.trim()||form.data.content.length>20000} className="rounded-lg border px-4 py-2 font-semibold disabled:opacity-50" onClick={()=>submit('draft')}>Save draft</button><button type="button" disabled={form.processing||(!form.isDirty&&!draft)||form.data.content.length>20000} className="rounded-lg bg-primary px-4 py-2 font-semibold text-primary-foreground disabled:opacity-50" onClick={()=>submit('publish')}>Publish policy</button></div>
     </form><section className="space-y-3"><h2 className="font-heading text-lg font-bold">Version history</h2>{history.length?history.map(p=><details key={p.id} className="rounded-lg border p-3"><summary className="font-semibold">{p.title} · Version {p.version} · {p.status==='published'?'Published':p.status==='retired'?'Previous version':p.status}</summary><div className="mt-3"><PolicyDocument content={p.content}/></div></details>):<p className="text-sm text-muted-foreground">No published versions.</p>}</section>
