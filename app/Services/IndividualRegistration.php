@@ -28,7 +28,8 @@ final class IndividualRegistration
             || $now->lt($s->{$kind.'_opens_at'}) || $now->gte($s->{$kind.'_closes_at'})))
             || blank($s->registration_terms) || blank($s->no_refund_policy)) return null;
         // Unsupported custom requirements must not be silently bypassed.
-        if (!empty($s->participant_fields) || ($kind==='bulk' && !empty($s->bulk_registration_options))) return null;
+        $questions=RegistrationQuestions::forScope($s->participant_fields,$kind);
+        if ($questions===null || ($kind==='bulk' && !empty($s->bulk_registration_options))) return null;
         $policies = app(RegistrationPrivacy::class);
         $privacy = $policies->resolve($edition->id, 'participant');
         if (!$privacy) return null;
@@ -55,7 +56,7 @@ final class IndividualRegistration
             hash('sha256',$s->registration_terms),hash('sha256',$s->no_refund_policy),$fee,$early,$kind,$representative?->id,$representative?->content_hash],JSON_THROW_ON_ERROR));
         $walkIn=(bool)($actor && $s->walk_in_enabled && $edition->congress_date === $now->toDateString());
         if ($actor) $revision=hash('sha256',$revision.':internal:'.$actor->id.':'.(int)$walkIn);
-        return compact('edition','s','privacy','fee','early','methods','institutions','revision','kind','representative','walkIn');
+        return compact('edition','s','privacy','fee','early','methods','institutions','revision','kind','representative','walkIn','questions');
     }
 
     public function internalCategories(array $c): array
@@ -114,6 +115,9 @@ final class IndividualRegistration
                     if ($existing->source !== $source || ($actor && (int)$existing->encoded_by !== (int)$actor->id)) $this->fail('Registration request does not match its original source.');
                     return $existing;
                 }
+                $extra=RegistrationQuestions::snapshot($c['questions'],$data['additional_answers']??null);
+                $metadata=$roster?['participant_notice_id'=>$c['privacy']->id,'participant_notice_hash'=>$c['privacy']->content_hash,'representative_confirmed_notice_distribution'=>true,'roster_mapping'=>$ticket['roster_mapping']??null,'roster_format'=>strtolower($roster->getClientOriginalExtension()),'roster_worksheet'=>$ticket['roster_worksheet']??null]:[];
+                if($extra)$metadata['custom_answers']=$extra;
                 $evidenceBytes=null; $ackTime=null;
                 if ($actor) {
                     if (!$evidence || !in_array($data['internal_category']??null,$this->internalCategories($c),true) || mb_strlen(trim($data['internal_reason']??''))<10 || !($data['evidence_confirmed']??false)) $this->fail('Verified prior authorization and signed agreements are required.');
@@ -187,7 +191,7 @@ final class IndividualRegistration
                     'public_id'=>$ticket['key'],'reference_code'=>$code,'congress_edition_id'=>$e->id,'edition_setting_id'=>$s->id,
                     'institution_id'=>$institution->id,'institution_name_snapshot'=>$institution->name,'kind'=>$kind,'source'=>$source,'status'=>'pending','encoded_by'=>$actor?->id,'internal_reason'=>$actor?($data['internal_category'].': '.trim($data['internal_reason'])):null,
                     'contact_name'=>$data['full_name'],'contact_email'=>$email,'contact_number'=>$data['contact_number'],
-                    'representative_is_authorized'=>(bool)$roster,'additional_fields'=>$roster?json_encode(['participant_notice_id'=>$c['privacy']->id,'participant_notice_hash'=>$c['privacy']->content_hash,'representative_confirmed_notice_distribution'=>true,'roster_mapping'=>$ticket['roster_mapping']??null,'roster_format'=>$format,'roster_worksheet'=>$ticket['roster_worksheet']??null],JSON_THROW_ON_ERROR):null,'participant_count'=>$count,'paid_slots'=>$count-$free,'free_slots'=>$free,
+                    'representative_is_authorized'=>(bool)$roster,'additional_fields'=>$metadata?json_encode($metadata,JSON_THROW_ON_ERROR):null,'participant_count'=>$count,'paid_slots'=>$count-$free,'free_slots'=>$free,
                     'faculty_count_mode'=>$roster?(isset($data['faculty_count'])?'count_only':(in_array('unknown',array_column($members,'role'),true)?'unknown':'member_roles')):'member_roles',
                     'declared_faculty_count'=>$roster?BulkRoster::faculty($members,$data['faculty_count']??null):($data['role']==='faculty'?1:0),
                     'unit_fee_centavos'=>$fee,'gross_centavos'=>$count*$fee,'discount_centavos'=>$free*$fee,'amount_due_centavos'=>$due,

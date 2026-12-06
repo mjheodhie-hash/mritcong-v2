@@ -107,7 +107,7 @@ final class EvaluationController extends Controller
     }
     public function groupExit(Request $r) {$r->session()->forget('evaluation.group_id');return $this->noStore(redirect('/evaluation/group',303));}
     public function submit(Request $r) {
-        $data=$r->validate(['version_id'=>'required|integer','answers'=>'required|array|max:30','answers.*'=>'required']);
+        $data=$r->validate(['version_id'=>'required|integer','answers'=>'required|array|max:30','answers.*'=>'required','preferred_certificate_name'=>'nullable|string|max:255']);
         $completed=DB::transaction(function()use($r,$data){
             $e=$this->current(true);abort_unless($e&&$this->open($e),403,'Evaluation is closed.');$eligible=$this->eligibility($r,$e);abort_unless($eligible,403);[$c,$p,$a]=$eligible;
             abort_if(DB::table('evaluation_submissions')->where('participant_id',$p->id)->whereNull('voided_at')->exists(),409,'Evaluation already completed.');
@@ -128,7 +128,13 @@ final class EvaluationController extends Controller
                     else abort_unless($q->question_type==='long_text',422,'Unsupported question type.');
                 }$answers[$q->id]=$answer;
             }
-            $id=DB::table('evaluation_submissions')->insertGetId(['public_id'=>(string)Str::uuid(),'request_id'=>(string)Str::uuid(),'congress_edition_id'=>$e->id,'registration_id'=>$p->registration_id,'participant_id'=>$p->id,'occupant_version'=>$p->occupant_version,'attendance_record_id'=>$a->id,'evaluation_version_id'=>$v->id,'participant_access_credential_id'=>$c->id,'submitted_at'=>now()]);
+            // The authenticated evaluation access identifies the actual attendee, not the editable printed name.
+            $preferred=isset($data['preferred_certificate_name'])?trim($data['preferred_certificate_name']):null;
+            if($preferred!==null && $preferred!==''){
+                $encoded=@iconv('UTF-8','Windows-1252',$preferred);
+                if(!preg_match('/\A[\p{L}\p{M} .\x{2019}\x{0027}-]+\z/uD',$preferred)||!preg_match('/\p{L}/u',$preferred)||$encoded===false||strlen($encoded)>255) throw \Illuminate\Validation\ValidationException::withMessages(['preferred_certificate_name'=>'Enter your name using letters, spaces, periods, hyphens or apostrophes supported by the certificate font.']);
+            }else $preferred=null;
+            $id=DB::table('evaluation_submissions')->insertGetId(['public_id'=>(string)Str::uuid(),'request_id'=>(string)Str::uuid(),'congress_edition_id'=>$e->id,'registration_id'=>$p->registration_id,'participant_id'=>$p->id,'occupant_version'=>$p->occupant_version,'attendance_record_id'=>$a->id,'evaluation_version_id'=>$v->id,'participant_access_credential_id'=>$c->id,'preferred_certificate_name'=>$preferred,'submitted_at'=>now()]);
             foreach($answers as $qid=>$answer)DB::table('evaluation_answers')->insert(['evaluation_submission_id'=>$id,'evaluation_version_id'=>$v->id,'evaluation_question_id'=>$qid,'answer'=>json_encode($answer,JSON_THROW_ON_ERROR)]);
             return [(int)$e->id,(int)$p->id,(int)$id];
         });

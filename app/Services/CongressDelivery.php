@@ -62,7 +62,7 @@ final class CongressDelivery
         // Never send a member's certificate to a representative without a verified individual destination.
         if(!filter_var($p->email,FILTER_VALIDATE_EMAIL))return;
         $this->record(['idempotency_key'=>hash('sha256','certificate|'.$id),'kind'=>'certificate_issued','congress_edition_id'=>$c->congress_edition_id,'registration_id'=>$c->registration_id,
-            'participant_id'=>$p->id,'occupant_version'=>$c->occupant_version,'certificate_id'=>$id,'recipient_type'=>'member','recipient_email'=>$p->email,'recipient_name'=>$p->full_name,'requested_by'=>$actor]);
+            'participant_id'=>$p->id,'occupant_version'=>$c->occupant_version,'certificate_id'=>$id,'recipient_type'=>'member','recipient_email'=>$p->email,'recipient_name'=>$c->recipient_name,'requested_by'=>$actor]);
     }
     public function passwordReset(\App\Models\User $user, string $token, int $edition): void
     {
@@ -152,11 +152,11 @@ final class CongressDelivery
         if($m->kind!=='certificate_issued'||!$s->certificate_delivery_enabled||!$s->certificate_generation_enabled)return null;
         $c=DB::table('certificates')->where('id',$m->certificate_id)->where('registration_id',$r->id)->where('participant_id',$m->participant_id)->where('occupant_version',$m->occupant_version)->where('status','issued')->whereNull('revoked_at')->first();
         $p=$c?DB::table('participants')->where('id',$c->participant_id)->where('registration_id',$r->id)->where('occupant_version',$c->occupant_version)->where('status','active')->first():null;
-        if(!$p||$p->email!==$m->recipient_email||$c->recipient_name!==$p->full_name||$c->disk!=='local'||!preg_match('/\Acertificates\/[a-f0-9-]{36}\.pdf\z/D',$c->storage_path))return null;
-        $valid=DB::table('evaluation_submissions as s')->join('attendance_records as a','a.id','=','s.attendance_record_id')->where('s.id',$c->evaluation_submission_id)->where('s.participant_id',$p->id)->where('s.registration_id',$r->id)->where('s.occupant_version',$p->occupant_version)->whereColumn('a.occupant_version','s.occupant_version')->whereNull('s.voided_at')->whereNull('a.voided_at')->exists();
+        if(!$p||$p->email!==$m->recipient_email||$c->recipient_name!==$m->recipient_name||$c->disk!=='local'||!preg_match('/\Acertificates\/[a-f0-9-]{36}\.pdf\z/D',$c->storage_path))return null;
+        $valid=DB::table('evaluation_submissions as s')->join('attendance_records as a','a.id','=','s.attendance_record_id')->where('s.id',$c->evaluation_submission_id)->where('s.participant_id',$p->id)->where('s.registration_id',$r->id)->where('s.occupant_version',$p->occupant_version)->whereColumn('a.occupant_version','s.occupant_version')->whereNull('s.voided_at')->whereNull('a.voided_at')->whereRaw('COALESCE(s.preferred_certificate_name, ?) = ?',[$p->full_name,$c->recipient_name])->exists();
         if(!$valid||!Storage::disk('local')->exists($c->storage_path))return null;
         $bytes=Storage::disk('local')->get($c->storage_path);if(!is_string($bytes)||!hash_equals($c->file_sha256,hash('sha256',$bytes)))return null;
         return app(SystemCustomization::class)->renderMail($m,['subject'=>'MRITCONG certificate of participation','body'=>"Your certificate for {$e->title} is attached.\nReference: {$c->reference_code}\nYou may verify its authenticity using the certificate verification page on the official system.",
-            'bytes'=>$bytes,'name'=>$c->reference_code.'.pdf','mime'=>'application/pdf'],SystemCustomization::mailValues($e,$p->full_name)+['registration_reference'=>$r->reference_code,'certificate_reference'=>$c->reference_code]);
+            'bytes'=>$bytes,'name'=>$c->reference_code.'.pdf','mime'=>'application/pdf'],SystemCustomization::mailValues($e,$c->recipient_name)+['registration_reference'=>$r->reference_code,'certificate_reference'=>$c->reference_code]);
     }
 }

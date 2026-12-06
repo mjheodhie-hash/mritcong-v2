@@ -203,6 +203,22 @@ final class IndividualRegistrationTest extends IntegrationTestCase
         $this->assertDatabaseCount('payment_transactions',0);$this->assertDatabaseCount('qr_credentials',0);Queue::assertNothingPushed();Mail::assertNothingSent();
     }
 
+    public function test_custom_registration_questions_are_checked_and_saved_with_original_labels(): void
+    {
+        $service=app(IndividualRegistration::class);
+        $base=['scope'=>'individual','required'=>true,'placeholder'=>'','options'=>[]];
+        $questions=[['label'=>'TEST ONLY short','type'=>'short_text']+$base,['label'=>'TEST ONLY long','type'=>'long_text']+$base,['label'=>'TEST ONLY choice','type'=>'dropdown','options'=>['School','Online']]+$base,['label'=>'TEST ONLY radio','type'=>'radio','options'=>['Yes','No']]+$base,['label'=>'TEST ONLY multi','type'=>'checkboxes','options'=>['A','B']]+$base,['label'=>'TEST ONLY other scope','type'=>'short_text','scope'=>'competition']+$base];
+        DB::table('edition_settings')->where('id',$this->setting)->update(['participant_fields'=>json_encode($questions,JSON_THROW_ON_ERROR)]);
+        $c=$service->configuration();self::assertCount(5,$c['questions']);$ticket=$service->ticket($c);
+        $answers=['q0'=>'Sample','q1'=>'Sample longer answer','q2'=>'School','q3'=>'Yes','q4'=>['A','B']];
+        foreach([[],array_replace($answers,['q2'=>'Other']),array_replace($answers,['q4'=>['A','A']]),array_replace($answers,['q5'=>'Unexpected'])] as $invalid){
+            try{$service->submit($this->details(['additional_answers'=>$invalid]),$ticket,$this->receipt());self::fail('Invalid custom answers accepted.');}catch(ValidationException $ex){self::assertArrayHasKey('additional_answers',$ex->errors());}
+        }
+        $this->assertDatabaseCount('registrations',0);
+        $record=$service->submit($this->details(['additional_answers'=>$answers]),$ticket,$this->receipt());
+        $saved=json_decode($record->additional_fields,true)['custom_answers'];self::assertCount(5,$saved);self::assertSame('TEST ONLY choice',$saved[2]['label']);self::assertSame(['A','B'],$saved[4]['answer']);
+    }
+
     public function test_individual_submission_creates_one_slot_and_private_evidence_with_capacity_and_idempotency(): void
     {
         $service=app(IndividualRegistration::class);

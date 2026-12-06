@@ -56,6 +56,7 @@ class EditionSettingsController extends Controller
         foreach (['roster_max_bytes' => 2097152, 'receipt_max_bytes' => 5242880, 'supporting_document_max_bytes' => 10485760, 'image_max_bytes' => 5242880] as $key => $default) {
             $data[$key] = (string) ($row?->$key ?? $default);
         }
+        $data['participant_fields'] = $row?->participant_fields ?? [];
         $data['promo_basis'] = $row?->promo_basis ?? 'paying_slots';
         foreach (self::POLICIES as $key) {
             $data[$key] = $row?->$key ?? '';
@@ -122,7 +123,9 @@ class EditionSettingsController extends Controller
         foreach (['attendance_enabled','attendance_opens_at','attendance_closes_at'] as $key) $rules[$key] = ['prohibited'];
         foreach ($this->dates() as $key) $rules[$key] = ['nullable', 'date_format:Y-m-d\TH:i'];
         $v = $request->validate($rules);
+        $questions = $request->has('participant_fields') ? \App\Services\RegistrationQuestions::normalize($request->input('participant_fields')) : null;
         $out = ['currency' => 'PHP', 'promo_basis' => $v['promo_basis']];
+        if ($questions !== null) $out['participant_fields'] = $questions ?: null;
         foreach (self::SWITCHES as $key) $out[$key] = $request->boolean($key);
         foreach ([...self::NUMBERS, ...self::LIMITS] as $key) $out[$key] = isset($v[$key]) ? (int) $v[$key] : null;
         foreach (self::POLICIES as $key) $out[$key] = $v[$key] ?? null;

@@ -205,6 +205,21 @@ final class ConfigurationVersioningTest extends IntegrationTestCase
         self::assertSame(1, $this->auditCount($id, 'edition.settings_published'));
     }
 
+    public function test_registration_questions_are_validated_and_versioned(): void
+    {
+        $this->actingAs($this->admin);
+        $id=$this->createDraft();$url=self::URL.'/'.$id.'/settings';
+        $q=['label'=>'TEST ONLY discovery','scope'=>'individual','type'=>'dropdown','required'=>true,'placeholder'=>'','options'=>['School','Online']];
+        $page=$this->settings($id);
+        $this->putJson($url,array_replace($page['values'],['revision'=>$page['revision'],'participant_fields'=>[array_replace($q,['options'=>['School','School']])]]))->assertUnprocessable()->assertJsonValidationErrors('additional_answers');
+        $this->saveSettings($id,['participant_fields'=>[$q]]);$this->publishSettings($id);
+        $published=DB::table('edition_settings')->where('congress_edition_id',$id)->where('status','published')->sole();
+        self::assertSame('TEST ONLY discovery',json_decode($published->participant_fields,true)[0]['label']);
+        $this->saveSettings($id,['participant_fields'=>[]]);
+        self::assertSame([], $this->settings($id)['values']['participant_fields']);
+        self::assertSame('TEST ONLY discovery',json_decode(DB::table('edition_settings')->where('id',$published->id)->value('participant_fields'),true)[0]['label']);
+    }
+
     public function test_payment_validation_stale_revision_and_redacted_audit(): void
     {
         $this->actingAs($this->admin);

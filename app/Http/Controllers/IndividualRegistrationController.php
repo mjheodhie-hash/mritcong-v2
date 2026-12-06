@@ -40,7 +40,7 @@ class IndividualRegistrationController extends Controller
             'configuration'=>$c ? ['title'=>$c['edition']->title,'revision'=>$c['revision'],'fee'=>$c['fee'],
                 'policy'=>['title'=>$c['privacy']->title,'version'=>$c['privacy']->version,'content'=>$c['privacy']->content],
                 'terms'=>$c['s']->registration_terms,'refund'=>$c['s']->no_refund_policy,
-                'institutions'=>$agreed?$c['institutions']:[],
+                'questions'=>$agreed?$c['questions']:[],'institutions'=>$agreed?$c['institutions']:[],
                 'methods'=>$agreed?$c['methods']->map(fn($m)=>[
                     'id'=>$m->id,'provider_name'=>$m->provider_name,'account_name'=>$m->account_name,'account_number'=>$m->account_number,
                     'instructions'=>$m->instructions,'qr'=>filled($m->payment_qr_path)?route($this->routeName($request,'qr'),$m->id):null]):[],
@@ -72,7 +72,7 @@ class IndividualRegistrationController extends Controller
         $c=$service->configuration(false,'individual',$actor);
         if (!$c || !$service->validTicket($ticket,$c) || !hash_equals($ticket['key'],(string)$request->input('ticket_key')))
             throw ValidationException::withMessages(['registration'=>'Please read the current agreements before registering.']);
-        $v=$request->validate(['ticket_key'=>'required|uuid','full_name'=>'required|string|max:255','email'=>'required|email:rfc|max:255',
+        $v=$request->validate(['additional_answers'=>'nullable|array|max:15','ticket_key'=>'required|uuid','full_name'=>'required|string|max:255','email'=>'required|email:rfc|max:255',
             'contact_number'=>['required','string','max:40','regex:/^[+0-9().\s-]{7,40}$/D'],
             'institution_id'=>'required|integer','role'=>'required|in:student,faculty,professional,other','role_detail'=>'required|string|max:255',
             'payment_method_id'=>($c['fee']>0?'required':'prohibited').'|nullable|integer','payment_reference'=>($c['fee']>0?'required':'prohibited').'|nullable|string|max:255',

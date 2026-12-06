@@ -244,7 +244,7 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         $this->assertDatabaseHas('participant_access_credentials',['participant_id'=>$p->id,'token_hash'=>hash('sha256',$code)]);
         $newCode=$this->postJson($access,['confirmed'=>true,'reason'=>'TEST ONLY replacement'])->assertOk()->json('code');
         $this->postJson('/evaluation/access',['code'=>$code])->assertForbidden();
-        $answers=['version_id'=>$version->id,'answers'=>[$question->id=>'5',$questions[1]->id=>'Yes',$questions[2]->id=>['Learning','Networking'],$questions[3]->id=>'Student',$questions[4]->id=>'Helpful session']];
+        $answers=['preferred_certificate_name'=>'TEST ONLY José D. Cruz','version_id'=>$version->id,'answers'=>[$question->id=>'5',$questions[1]->id=>'Yes',$questions[2]->id=>['Learning','Networking'],$questions[3]->id=>'Student',$questions[4]->id=>'Helpful session']];
         $this->postJson('/evaluation/submit',$answers)->assertForbidden();
         $this->postJson('/evaluation/access',['code'=>$newCode])->assertRedirect('/evaluation');
         $session=$this->app['session']->driver();
@@ -262,9 +262,12 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         $this->travel(61)->seconds();
         $this->postJson('/evaluation/submit',$bad)->assertUnprocessable();
         $this->assertDatabaseCount('evaluation_submissions',0);
+        $this->postJson('/evaluation/submit',array_replace($answers,['preferred_certificate_name'=>'<script>']))->assertUnprocessable()->assertJsonValidationErrors('preferred_certificate_name');
         $this->postJson('/evaluation/submit',$answers)->assertRedirect('/evaluation');
         $this->assertDatabaseCount('evaluation_submissions',1);
         $this->assertDatabaseCount('evaluation_answers',5);
+        $this->assertDatabaseHas('evaluation_submissions',['participant_id'=>$p->id,'preferred_certificate_name'=>'TEST ONLY José D. Cruz']);
+        $this->assertDatabaseHas('participants',['id'=>$p->id,'full_name'=>$p->full_name]);
         if ($qa) {
             $this->assertDatabaseCount('certificates',1);
             $this->assertDatabaseHas('certificates',['participant_id'=>$p->id,'status'=>'issued','requested_by'=>null]);
@@ -312,14 +315,15 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         $this->postJson('/manage/certificates/'.$p->id.'/issue',['confirmed'=>true,'reason'=>'TEST ONLY issue'])->assertRedirect();
         $this->postJson('/manage/certificates/'.$p->id.'/issue',['confirmed'=>true,'reason'=>'TEST ONLY repeated'])->assertRedirect();
         $this->assertDatabaseCount('certificates',1);
-        $cert=DB::table('certificates')->sole();self::assertSame('issued',$cert->status);
+        $cert=DB::table('certificates')->sole();self::assertSame('issued',$cert->status);self::assertSame('TEST ONLY José D. Cruz',$cert->recipient_name);
         $pdf=$this->get('/manage/certificates/'.$cert->id.'/download')->assertOk()->getContent();self::assertStringStartsWith('%PDF-1.4',$pdf);self::assertSame($cert->file_sha256,hash('sha256',$pdf));
         self::assertSame(360,json_decode($cert->render_snapshot,true)['name_center_x']);
+        self::assertStringContainsString('<'.bin2hex(iconv('UTF-8','Windows-1252','TEST ONLY José D. Cruz')).'>',$pdf);
         self::assertStringContainsString(' 210 Tm ',$pdf);
         self::assertStringContainsString('0.07059 0.20392 0.33725 rg',$pdf);
         try { \App\Services\CertificatePdf::layout(['name_center_x'=>50,'name_max_width'=>680]);self::fail('Out-of-bounds name area accepted.'); } catch (\InvalidArgumentException $ex) { self::assertStringContainsString('inside the artwork',$ex->getMessage()); }
         $certificateMail=DB::table('email_messages')->where('kind','certificate_issued')->sole();
-        self::assertSame($p->email,$certificateMail->recipient_email);
+        self::assertSame($p->email,$certificateMail->recipient_email);self::assertSame($cert->recipient_name,$certificateMail->recipient_name);
         $job=new \App\Jobs\SendCongressDelivery($certificateMail->id);$job->handle(app(\App\Services\CongressDelivery::class));$job->handle(app(\App\Services\CongressDelivery::class));
         self::assertSame(2,$count());
         if ($qa) {

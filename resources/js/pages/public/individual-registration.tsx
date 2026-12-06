@@ -3,11 +3,12 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import PublicLayout from '@/layouts/public-layout';
 import AppLayout from '@/layouts/app-layout';
+import { ExtraQuestions, DraftAnswerSummary, type Question, type Answers } from '@/components/registration-questions';
 import PolicyDocument from '@/components/policy-document';
 
 type Institution = { id: number; name: string; abbreviation: string | null };
 type Method = { id: number; provider_name: string; account_name: string; account_number: string; instructions: string; qr: string | null };
-type Config = { title: string; revision: string; fee: number; policy: { title: string; version: number; content: string }; terms: string; refund: string; institutions: Institution[]; methods: Method[]; receiptLimit: number; evidenceLimit:number };
+type Config = { questions:Question[]; title: string; revision: string; fee: number; policy: { title: string; version: number; content: string }; terms: string; refund: string; institutions: Institution[]; methods: Method[]; receiptLimit: number; evidenceLimit:number };
 type Props = { internal:boolean; walkIn:boolean; configuration: Config | null; agreed: boolean; ticketKey: string | null; completed: { reference: string } | null };
 const input = 'mt-1 block w-full rounded-lg border border-border bg-white px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-ring';
 const primary = 'mrit-button mrit-button--primary disabled:cursor-not-allowed disabled:opacity-50';
@@ -36,7 +37,7 @@ function Agreements({c,internal,path}:{c:Config;internal:boolean;path:string}) {
     </form>;
 }
 function RegistrationForm({c,keyValue,internal,path,walkIn}:{c:Config;keyValue:string;internal:boolean;path:string;walkIn:boolean}) {
-    const form=useForm({ticket_key:keyValue,full_name:'',email:'',contact_number:'',institution_id:'',role:'',role_detail:'',payment_method_id:'',payment_reference:'',payment_amount:'',receipt:null as File|null,internal_category:'',internal_reason:'',acknowledged_at:'',evidence_confirmed:false,evidence:null as File|null});
+    const form=useForm({ticket_key:keyValue,additional_answers:{} as Answers,full_name:'',email:'',contact_number:'',institution_id:'',role:'',role_detail:'',payment_method_id:'',payment_reference:'',payment_amount:'',receipt:null as File|null,internal_category:'',internal_reason:'',acknowledged_at:'',evidence_confirmed:false,evidence:null as File|null});
     const [review,setReview]=useState(false);
     const [schoolSearch,setSchoolSearch]=useState('');
     const method=c.methods.find(m=>String(m.id)===form.data.payment_method_id);
@@ -57,6 +58,7 @@ function RegistrationForm({c,keyValue,internal,path,walkIn}:{c:Config;keyValue:s
                 <Field label="Participant type" error={form.errors.role}><select className={input} required value={form.data.role} onChange={e=>form.setData('role',e.target.value)}><option value="">Select type</option>{Object.entries(roles).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></Field>
                 <Field label="Course and year level / position / other details" error={form.errors.role_detail}><input className={input} required maxLength={255} placeholder="e.g. BSIT, 3rd Year" value={form.data.role_detail} onChange={e=>form.setData('role_detail',e.target.value)}/></Field>
             </div>
+            <ExtraQuestions questions={c.questions} answers={form.data.additional_answers} change={a=>form.setData('additional_answers',a)}/>
             {internal&&<section className="space-y-4 rounded-xl border bg-accent/30 p-4">
                 <h3 className="font-heading text-lg font-bold">Documented internal registration</h3><p className="text-sm">Verified prior arrangements, timely payments or technical submission failures. Walk-ins require the published switch and the official congress date. Registration remains pending until payment review.</p>
                 <Field label="Reason category" error={form.errors.internal_category}><select required className={input} value={form.data.internal_category} onChange={e=>form.setData('internal_category',e.target.value)}><option value="">Choose reason</option><option value="prior_arrangement">Verified prior arrangement</option><option value="timely_payment">Verified timely payment</option><option value="technical_failure">Verified technical submission failure</option>{walkIn&&<option value="walk_in">Authorized onsite walk-in</option>}</select></Field>
@@ -80,7 +82,7 @@ function RegistrationForm({c,keyValue,internal,path,walkIn}:{c:Config;keyValue:s
         {review&&<div className="space-y-2 rounded-xl border p-4 text-sm break-words">{internal&&<><p><strong>Internal reason:</strong> {form.data.internal_category} — {form.data.internal_reason}</p><p><strong>Acknowledged:</strong> {form.data.acknowledged_at} (PHT)</p><p><strong>Signed evidence:</strong> {form.data.evidence?.name}</p></>}
             <p><strong>Name:</strong> {form.data.full_name}</p><p><strong>Email:</strong> {form.data.email}</p><p><strong>Contact:</strong> {form.data.contact_number}</p>
             <p><strong>Institution:</strong> {school?.name}</p><p><strong>Participant type:</strong> {roles[form.data.role as keyof typeof roles]} — {form.data.role_detail}</p>
-            <p><strong>Fee:</strong> {money(c.fee)}</p>{c.fee>0&&<><p><strong>Payment method:</strong> {method?.provider_name}</p><p><strong>Reference:</strong> {form.data.payment_reference}</p><p><strong>Reported amount:</strong> PHP {form.data.payment_amount}</p><p><strong>Receipt:</strong> {form.data.receipt?.name}</p></>}
+            <DraftAnswerSummary questions={c.questions} answers={form.data.additional_answers}/><p><strong>Fee:</strong> {money(c.fee)}</p>{c.fee>0&&<><p><strong>Payment method:</strong> {method?.provider_name}</p><p><strong>Reference:</strong> {form.data.payment_reference}</p><p><strong>Reported amount:</strong> PHP {form.data.payment_amount}</p><p><strong>Receipt:</strong> {form.data.receipt?.name}</p></>}
         </div>}
         <div className="flex flex-wrap gap-3">{review&&<button type="button" className="mrit-button mrit-button--outline" onClick={()=>setReview(false)}>Edit details</button>}<button className={primary} disabled={form.processing}>{form.processing?'Submitting…':review?'Submit registration':'Review registration'}</button></div>
     </form>;
