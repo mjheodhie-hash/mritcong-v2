@@ -286,6 +286,11 @@ final class IndividualRegistrationTest extends IntegrationTestCase
         $committee=DB::table('users')->insertGetId(['name'=>'TEST ONLY reviewer','email'=>'free-reviewer@example.invalid','password'=>Hash::make('Integration-only!42'),'email_verified_at'=>now(),'account_type'=>'committee','is_active'=>true,'created_at'=>now(),'updated_at'=>now()]);
         DB::table('edition_memberships')->insert(['user_id'=>$committee,'congress_edition_id'=>$this->edition,'committee_role'=>'registration_committee','is_active'=>true,'assigned_by'=>$this->admin,'activated_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);
         $this->adminBrowser($committee);$this->get('/manage/registrations')->assertOk()->assertInertia(fn($page)=>$page->where('rows.data.0.claim_id',null));
+        $this->get('/manage/registrations?kind=individual&sort=name_asc&search='.urlencode($r->institution_name_snapshot))->assertOk()->assertInertia(fn($page)=>$page->where('kind','individual')->where('sort','name_asc')->where('rows.total',1)->where('rows.data.0.id',$r->id));
+        $this->get('/manage/registrations?kind=bulk&sort=oldest')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',0));
+        $this->get('/manage/registrations?sort=invalid')->assertUnprocessable();
+        $this->get('/manage/registrations?kind=invalid')->assertUnprocessable();
+        $this->get('/manage/registrations?search%5B%5D=invalid')->assertUnprocessable();
         $this->postJson($url,$decision)->assertRedirect();$this->postJson($url,$decision)->assertUnprocessable();
         $this->assertDatabaseHas('registrations',['id'=>$r->id,'status'=>'approved']);$this->assertDatabaseHas('qr_credentials',['registration_id'=>$r->id,'kind'=>'individual']);
         $this->assertDatabaseCount('payment_claims',0);$this->assertDatabaseCount('payment_transactions',0);$this->assertDatabaseCount('payment_allocations',0);

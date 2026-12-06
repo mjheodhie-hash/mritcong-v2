@@ -25,25 +25,32 @@ class RegistrationReviewController extends Controller
     public function index(Request $request)
     {
         $e=$this->edition($request);
-        $search=trim((string)$request->query('search',''));
-        $status=(string)$request->query('status','all');
-        abort_unless(mb_strlen($search)<=100 && in_array($status,['all','pending','on_hold','approved','rejected','cancelled'],true),422);
+        $search=$request->query('search','');
+        $status=$request->query('status','all');
+        $kind=$request->query('kind','all');
+        $sort=$request->query('sort','newest');
+        abort_unless(is_string($search) && mb_strlen($search)<=100 && in_array($status,['all','pending','on_hold','approved','rejected','cancelled'],true)
+            && in_array($kind,['all','individual','bulk'],true) && in_array($sort,['newest','oldest','name_asc','name_desc'],true),422);
+        $search=trim($search);
         $rows=$e ? DB::table('registrations as r')->leftJoin('payment_claims as c','c.registration_id','=','r.id')
             ->leftJoin('edition_payment_methods as m','m.id','=','c.edition_payment_method_id')
             ->where('r.congress_edition_id',$e->id)
             ->where(fn($q)=>$q->whereNotIn('c.status',['superseded'])->orWhere(fn($q)=>$q->whereNull('c.id')->where('r.amount_due_centavos',0)))
             ->when($status!=='all',fn($q)=>$q->where('r.status',$status))
+            ->when($kind!=='all',fn($q)=>$q->where('r.kind',$kind))
             ->when($search!=='',fn($q)=>$q->where(function($q)use($search){
                 $q->where('r.reference_code','ilike','%'.$search.'%')->orWhere('r.contact_name','ilike','%'.$search.'%')
-                  ->orWhere('r.contact_email','ilike','%'.$search.'%');
+                  ->orWhere('r.contact_email','ilike','%'.$search.'%')->orWhere('r.institution_name_snapshot','ilike','%'.$search.'%');
             }))
-            ->orderByDesc('r.id')->paginate(25,['r.id','r.reference_code','r.contact_name','r.contact_email','r.contact_number','r.additional_fields',
+            ->when($sort==='name_asc',fn($q)=>$q->orderByRaw('LOWER(r.contact_name) ASC'))
+            ->when($sort==='name_desc',fn($q)=>$q->orderByRaw('LOWER(r.contact_name) DESC'))
+            ->orderBy('r.id',$sort==='oldest'?'asc':'desc')->paginate(25,['r.id','r.reference_code','r.contact_name','r.contact_email','r.contact_number','r.additional_fields',
                 DB::raw("(SELECT status FROM email_messages em WHERE em.registration_id=r.id AND em.kind='registration_approved' ORDER BY em.id DESC LIMIT 1) AS email_status"),'r.kind','r.source','r.internal_reason',DB::raw("(SELECT id FROM registration_files f WHERE f.registration_id=r.id AND f.kind='internal_evidence' LIMIT 1) AS internal_evidence_id"),'r.participant_count' ,'r.paid_slots','r.free_slots','r.declared_faculty_count','r.institution_name_snapshot','r.status','r.amount_due_centavos','r.review_reason','c.submitted_reference','c.submitted_amount_centavos',
                 'c.id as claim_id','c.receipt_file_id','m.provider_name','m.account_name','m.account_number',DB::raw("EXISTS (SELECT 1 FROM qr_credentials q WHERE q.registration_id = r.id AND q.revoked_at IS NULL AND (q.expires_at IS NULL OR q.expires_at > CURRENT_TIMESTAMP)) AS has_ticket")])->withQueryString() : null;
         if($rows)$rows->getCollection()->transform(function($row){$row->custom_answers=json_decode($row->additional_fields??'{}',true)['custom_answers']??[];unset($row->additional_fields);return $row;});
         $canReview=$e && ($request->user()->can('mritcong.registration.manage',$e->id)||$request->user()->can('mritcong.finance.reconcile',$e->id));
         return Inertia::render('admin/registration-review',[
-            'edition'=>$e?->title,'rows'=>$rows,'search'=>$search,'status'=>$status,'canReview'=>(bool)$canReview,'canCorrect'=>(bool)($e && $request->user()->can('mritcong.registration.manage',$e->id)),
+            'edition'=>$e?->title,'rows'=>$rows,'search'=>$search,'status'=>$status,'kind'=>$kind,'sort'=>$sort,'canReview'=>(bool)$canReview,'canCorrect'=>(bool)($e && $request->user()->can('mritcong.registration.manage',$e->id)),
             'internalAvailable'=>(bool)($e && $request->user()->can('mritcong.registration.manage',$e->id) && DB::table('edition_settings')->where('congress_edition_id',$e->id)->where('status','published')->where('internal_participant_enabled',true)->exists()),
             'substitution'=>$e && $request->user()->can('mritcong.registration.manage',$e->id)?$this->substitutionContext($e):null,
         ]);

@@ -64,12 +64,17 @@ function fromDom(parent:Node):NodeValue[] {
 export default function PolicyRichEditor({initial,onChange}:{initial:string;onChange:(value:string)=>void}) {
     const editor=useRef<HTMLDivElement>(null);
     const [active,setActive]=useState<string[]>([]);
+    const savedRange=useRef<Range|null>(null);
+    const [linkOpen,setLinkOpen]=useState(false);
+    const [linkValue,setLinkValue]=useState('');
+    const [linkError,setLinkError]=useState('');
     useEffect(()=>{
         function refresh(){const el=editor.current;const selection=window.getSelection();if(!el||!selection?.anchorNode||!el.contains(selection.anchorNode)){setActive([]);return;}setActive(['bold','italic','underline','insertUnorderedList','insertOrderedList','justifyLeft','justifyCenter','justifyRight','justifyFull'].filter(cmd=>document.queryCommandState(cmd)));}
         document.addEventListener('selectionchange',refresh);return()=>document.removeEventListener('selectionchange',refresh);
     },[]);
     useEffect(()=>{
         const el=editor.current;if(!el)return;
+        savedRange.current=null;setLinkOpen(false);setLinkValue('');setLinkError('');
         el.replaceChildren();
         const tree=readRich(initial);
         appendNodes(el,tree??initial.split(/\r?\n/).map(line=>({tag:'p',children:[line||'']})));
@@ -82,6 +87,22 @@ export default function PolicyRichEditor({initial,onChange}:{initial:string;onCh
         if(!selection?.anchorNode||!el.contains(selection.anchorNode)||!selection.focusNode||!el.contains(selection.focusNode))return;
         document.execCommand('styleWithCSS',false,'false');document.execCommand(name,false,value);sync();
     }
+    function openLink(){
+        const el=editor.current;const selection=window.getSelection();
+        setLinkValue('');setLinkError('');savedRange.current=null;
+        if(!el||!selection?.rangeCount||selection.isCollapsed||!el.contains(selection.getRangeAt(0).commonAncestorContainer)){
+            setLinkOpen(true);setLinkError('Select the words you want to turn into a link, then choose Insert link.');return;
+        }
+        savedRange.current=selection.getRangeAt(0).cloneRange();setLinkOpen(true);
+    }
+    function addLink(){
+        const range=savedRange.current;const el=editor.current;const href=linkValue.trim();
+        if(!safeLink(href)){setLinkError('Enter a valid website address starting with https:// or http://.');return;}
+        if(!el||!range||range.collapsed||!el.contains(range.commonAncestorContainer)){setLinkError('Select the words again before inserting a link.');return;}
+        el.focus();const selection=window.getSelection();if(!selection)return;
+        selection.removeAllRanges();selection.addRange(range);command('createLink',href);
+        savedRange.current=null;setLinkOpen(false);setLinkError('');setLinkValue('');
+    }
     const button=(label:string,Icon:LucideIcon,cmd:string,value?:string,action?:()=>void)=><button key={label} type="button" aria-label={label} title={label} aria-pressed={['bold','italic','underline','insertUnorderedList','insertOrderedList','justifyLeft','justifyCenter','justifyRight','justifyFull'].includes(cmd)?active.includes(cmd):undefined} className={`inline-flex h-9 w-9 items-center justify-center rounded-md transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-primary ${active.includes(cmd)?'bg-primary/15 text-primary':'text-foreground'}`} onMouseDown={e=>e.preventDefault()} onClick={action??(()=>command(cmd,value))}><Icon className="size-4" aria-hidden="true"/></button>;
     const group=(children:ReactNode)=><div className="flex items-center gap-0.5 border-r pr-2 last:border-0 last:pr-0">{children}</div>;
     return <div className="overflow-hidden rounded-xl border bg-card"><div className="flex flex-wrap items-center gap-2 border-b bg-muted/40 p-2" role="toolbar" aria-label="Text formatting">
@@ -90,6 +111,6 @@ export default function PolicyRichEditor({initial,onChange}:{initial:string;onCh
         {group(<>{button('Bold',Bold,'bold')}{button('Italic',Italic,'italic')}{button('Underline',Underline,'underline')}</>)}
         {group(<>{button('Bulleted list',List,'insertUnorderedList')}{button('Numbered list',ListOrdered,'insertOrderedList')}</>)}
         {group(<>{button('Align left',AlignLeft,'justifyLeft')}{button('Align center',AlignCenter,'justifyCenter')}{button('Align right',AlignRight,'justifyRight')}{button('Justify',AlignJustify,'justifyFull')}</>)}
-        {group(<>{button('Insert link',Link2,'createLink',undefined,()=>{const href=window.prompt('Enter a website link (https:// or http://)');if(safeLink(href))command('createLink',href);})}{button('Remove link',Unlink,'unlink')}</>)}
-    </div><div ref={editor} contentEditable suppressContentEditableWarning role="textbox" aria-label="Policy content" aria-multiline="true" className="min-h-64 break-words p-4 text-sm leading-relaxed [&_p]:my-2 [&_h2]:text-xl [&_h2]:font-bold [&_h3]:text-lg [&_h3]:font-bold [&_ul]:list-disc [&_ol]:list-decimal [&_li]:ml-6 [&_a]:underline" onInput={sync} onPaste={e=>{e.preventDefault();command('insertText',e.clipboardData.getData('text/plain'));}} onDrop={e=>e.preventDefault()}/></div>;
+        {group(<>{button('Insert link',Link2,'createLink',undefined,openLink)}{button('Remove link',Unlink,'unlink')}</>)}
+    </div>{linkOpen&&<div className="space-y-2 border-b bg-card p-3"><label className="block text-sm font-medium">Website address<input type="text" inputMode="url" className="mt-1 w-full rounded-md border border-input bg-background p-2 text-sm" value={linkValue} onChange={e=>{setLinkValue(e.target.value);if(savedRange.current)setLinkError('');}} placeholder="e.g. https://example.org" onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();addLink();}if(e.key==='Escape'){e.preventDefault();setLinkOpen(false);savedRange.current=null;}}}/></label>{linkError&&<p role="alert" className="text-sm text-destructive">{linkError}</p>}<div className="flex flex-wrap gap-2"><button type="button" onClick={addLink} className="rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">Insert link</button><button type="button" className="rounded-md border px-3 py-2 text-sm" onClick={()=>{setLinkOpen(false);savedRange.current=null;}}>Cancel</button></div></div>}<div ref={editor} contentEditable suppressContentEditableWarning role="textbox" aria-label="Policy content" aria-multiline="true" className="min-h-64 break-words p-4 text-sm leading-relaxed [&_p]:my-2 [&_h2]:text-xl [&_h2]:font-bold [&_h3]:text-lg [&_h3]:font-bold [&_ul]:list-disc [&_ol]:list-decimal [&_li]:ml-6 [&_a]:underline" onInput={()=>{if(linkOpen){savedRange.current=null;setLinkError('The text changed. Select the words again before inserting a link.');}sync();}} onPaste={e=>{e.preventDefault();command('insertText',e.clipboardData.getData('text/plain'));}} onDrop={e=>e.preventDefault()}/></div>;
 }
