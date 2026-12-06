@@ -5,6 +5,8 @@ use App\Http\Controllers\DashboardController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', PublicHomeController::class)->name('home');
+Route::get('/brand/current/{kind}', [\App\Http\Controllers\Admin\SystemCustomizationController::class,'currentBrandImage'])->whereIn('kind',['logo','icon'])->name('brand.current');
+Route::get('/brand/image/{version}/{kind}/{digest}', [\App\Http\Controllers\Admin\SystemCustomizationController::class,'brandImage'])->whereNumber('version')->whereIn('kind',['logo','banner'])->where('digest','[a-f0-9]{64}')->name('brand.image');
 Route::get('/email-logo/{version}/{digest}.png', [\App\Http\Controllers\Admin\SystemCustomizationController::class,'logo'])->whereNumber('version')->where('digest','[a-f0-9]{64}')->middleware('throttle:120,1')->name('email-logo.show');
 
 Route::middleware(['auth', 'verified'])->group(function () {

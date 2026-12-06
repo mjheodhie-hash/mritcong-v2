@@ -442,6 +442,55 @@ final class ConfigurationVersioningTest extends IntegrationTestCase
         $this->postJson($url,$payload)->assertForbidden();
     }
 
+    public function test_brand_images_and_organizers_are_versioned_and_public_only_after_publication(): void
+    {
+        $url='/admin/system-customization';
+        $this->get('/brand/current/logo')->assertRedirect('/brand/mritc-logo.webp');
+        $this->actingAs($this->admin);
+        $payload=['kind'=>'branding','scope'=>'global','base_version'=>0,'colors'=>\App\Services\SystemCustomization::COLORS];
+        $this->post($url,$payload+['system_logo'=>UploadedFile::fake()->image('too-large.png',513,20)],['Accept'=>'application/json'])->assertUnprocessable()->assertJsonValidationErrors('system_logo');
+        $this->postJson($url,$payload+['organizers'=>['TEST ONLY Organization','test only organization']])->assertUnprocessable()->assertJsonValidationErrors('organizers');
+        $this->post($url,$payload+['system_logo'=>UploadedFile::fake()->image('logo.png',64,64),'system_banner'=>UploadedFile::fake()->image('banner.jpg',1200,400),'organizers'=>['TEST ONLY Organization']],['Accept'=>'application/json'])->assertRedirect($url);
+        $custom=app(\App\Services\SystemCustomization::class);
+        $old=$custom->branding(null);
+        $logo=$custom::mediaUrl($old,'logo');$banner=$custom::mediaUrl($old,'banner');
+        self::assertNotNull($logo);self::assertNotNull($banner);
+        $png=$this->get($logo)->assertOk()->assertHeader('Content-Type','image/png')->getContent();
+        self::assertStringStartsWith("\x89PNG\r\n\x1a\n",$png);
+        $this->get($banner)->assertOk()->assertHeader('Content-Type','image/jpeg');
+        $this->get('/brand/current/icon')->assertRedirect($logo);
+        $this->get('/brand/image/'.$old->id.'/logo/'.str_repeat('0',64))->assertNotFound();
+        $this->get('/', ['X-Inertia'=>'true','X-Inertia-Version'=>(string)app(\App\Http\Middleware\HandleInertiaRequests::class)->version(request())])->assertOk()->assertJsonPath('props.organizers',['TEST ONLY Organization'])->assertJsonPath('props.bannerUrl',$banner);
+        // A palette-only update retains media; explicitly removing it restores the original logo.
+        $this->postJson($url,array_replace($payload,['base_version'=>1]))->assertRedirect($url);
+        $next=$custom->branding(null);
+        self::assertSame($png,$this->get($custom::mediaUrl($next,'logo'))->assertOk()->getContent());
+        self::assertSame(['TEST ONLY Organization'],$custom::organizers($next));
+        $this->postJson($url,array_replace($payload,['base_version'=>2,'remove_system_logo'=>true,'remove_system_banner'=>true,'update_organizers'=>true]))->assertRedirect($url);
+        $current=$custom->branding(null);
+        self::assertNull($custom::mediaUrl($current,'logo'));self::assertNull($custom::mediaUrl($current,'banner'));
+        self::assertSame([],$custom::organizers($current));
+        $this->get('/brand/current/logo')->assertRedirect('/brand/mritc-logo.webp');
+        self::assertSame($png,$this->get($logo)->assertOk()->getContent());
+        $this->assertDatabaseHas('branding_versions',['id'=>$old->id,'status'=>'retired']);
+        $draft=DB::table('branding_versions')->insertGetId(['version'=>4,'status'=>'draft','public_content'=>$old->public_content,'created_by'=>$this->admin->id,'created_at'=>now(),'updated_at'=>now()]);
+        $this->get('/brand/image/'.$draft.'/logo/'.hash('sha256',$png))->assertNotFound();
+    }
+
+    public function test_password_recovery_template_is_publishable_without_secret_variables(): void
+    {
+        $this->actingAs($this->admin);
+        $url='/admin/system-customization';
+        $payload=['kind'=>'password_reset','scope'=>'global','base_version'=>0,'subject'=>'Account recovery for {{recipient_name}}','body'=>'TEST ONLY help','sender'=>'TEST ONLY support','email_color'=>'#032902'];
+        $this->postJson($url,array_replace($payload,['subject'=>'{{reset_token}}']))->assertUnprocessable();
+        $this->postJson($url,$payload)->assertRedirect($url);
+        $custom=app(\App\Services\SystemCustomization::class);
+        $id=$custom->templateId('password_reset',999);
+        self::assertNotNull($id);
+        self::assertSame('TEST ONLY support',$custom->senderName('password_reset',999,$id));
+        $this->assertDatabaseHas('email_template_versions',['id'=>$id,'template_key'=>'password_reset','status'=>'published']);
+    }
+
     public function test_email_template_publication_rejects_stale_versions_and_preserves_queued_content(): void
     {
         $this->actingAs($this->admin);

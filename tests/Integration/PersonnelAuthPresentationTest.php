@@ -62,7 +62,7 @@ final class PersonnelAuthPresentationTest extends IntegrationTestCase
     public function test_branded_privacy_page_preserves_explicit_acknowledgment_and_escaped_policy(): void
     {
         [$admin, $id, $hash, $content] = $this->fixture();
-        $this->get('/personnel/privacy')->assertOk()->assertSee('/brand/mritc-logo.webp')
+        $this->get('/personnel/privacy')->assertOk()->assertSee('/brand/current/logo')
             ->assertSee($content)->assertDontSee('<b>escaped policy</b>', false)
             ->assertDontSee('Version 1')
             ->assertSee('name="acknowledge" value="1" required', false)

@@ -18,7 +18,8 @@ final class SystemCustomizationController extends Controller
         $edition=$custom->currentEdition();
         $scopes=[];
         foreach (array_filter(['global'=>null,'edition'=>$edition],fn($id,$key)=>$key==='global'||$id!==null,ARRAY_FILTER_USE_BOTH) as $key=>$id) {
-            $branding=$custom->scope('branding_versions',$id)->orderByDesc('version')->get();
+            $branding=$custom->scope('branding_versions',$id)->orderByDesc('version')->get(['version','status',...array_keys(SystemCustomization::COLORS)]);
+            $effective=$custom->branding($id);
             $templates=[];
             foreach(SystemCustomization::TEMPLATES as $kind=>$subject) {
                 $templates[$kind]=$custom->scope('email_template_versions',$id)->where('template_key',$kind)->orderByDesc('version')->get(['id','version','status','subject_template','body_template'])->map(function($row) use($kind) {
@@ -27,8 +28,9 @@ final class SystemCustomizationController extends Controller
                     return $row;
                 });
             }
-            $scopes[$key]=['edition_id'=>$id,'colors'=>array_replace(SystemCustomization::COLORS,array_intersect_key((array)$custom->branding($id),SystemCustomization::COLORS)),
-                'branding'=>$branding->map(fn($r)=>['version'=>$r->version,'status'=>$r->status,'colors'=>array_intersect_key((array)$r,SystemCustomization::COLORS)]),'templates'=>$templates];
+            $scopes[$key]=['edition_id'=>$id,'colors'=>array_replace(SystemCustomization::COLORS,array_intersect_key((array)$effective,SystemCustomization::COLORS)),
+                'branding'=>$branding->map(fn($r)=>['version'=>$r->version,'status'=>$r->status,'colors'=>array_intersect_key((array)$r,SystemCustomization::COLORS)]),'templates'=>$templates,
+                'media'=>['logo_url'=>SystemCustomization::mediaUrl($effective,'logo'),'banner_url'=>SystemCustomization::mediaUrl($effective,'banner'),'organizers'=>SystemCustomization::organizers($effective)]];
         }
         return Inertia::render('admin/system-customization',['scopes'=>$scopes,'defaults'=>SystemCustomization::COLORS,'subjects'=>SystemCustomization::TEMPLATES,'senderDefault'=>config('mail.from.name'),'variables'=>array_map(fn($kind)=>EmailTemplateContent::variables($kind),array_combine(array_keys(SystemCustomization::TEMPLATES),array_keys(SystemCustomization::TEMPLATES)))]);
     }
@@ -46,12 +48,48 @@ final class SystemCustomizationController extends Controller
         return response($bytes,200,['Content-Type'=>'image/png','X-Content-Type-Options'=>'nosniff','Cache-Control'=>'no-store']);
     }
 
+    public function brandImage(int $version, string $kind, string $digest)
+    {
+        $row=DB::table('branding_versions')->where('id',$version)->whereIn('status',['published','retired'])->first();
+        abort_unless($row,404);
+        $bytes=SystemCustomization::mediaBytes($row,$kind);
+        abort_unless($bytes!==null && hash_equals(hash('sha256',$bytes),$digest),404);
+        return response($bytes,200,['Content-Type'=>$kind==='logo'?'image/png':'image/jpeg','X-Content-Type-Options'=>'nosniff','Cache-Control'=>'public, max-age=86400']);
+    }
+
+    public function currentBrandImage(string $kind, SystemCustomization $custom)
+    {
+        $url=SystemCustomization::mediaUrl($custom->branding($custom->currentEdition()),'logo');
+        return redirect($url ?? ($kind==='icon'?'/brand/mritc-icon.png':'/brand/mritc-logo.webp'))->header('Cache-Control','no-store');
+    }
+
     public function publish(Request $request, SystemCustomization $custom)
     {
         $v=$request->validate(['kind'=>['required',\Illuminate\Validation\Rule::in(['branding',...array_keys(SystemCustomization::TEMPLATES)])],'scope'=>'required|in:global,edition',
             'edition_id'=>'nullable|integer','base_version'=>'required|integer|min:0',
-            'colors'=>'required_if:kind,branding|array','subject'=>'required_unless:kind,branding|nullable|string|max:150','body'=>'nullable|string|max:80000','sender'=>'nullable|string|max:150','email_color'=>'nullable|string|max:7','email_header'=>'nullable|string|max:150','email_footer'=>'nullable|string|max:150','email_logo'=>'nullable|file|mimes:png,jpg,jpeg|max:512','remove_logo'=>'sometimes|boolean']);
+            'colors'=>'required_if:kind,branding|array','subject'=>'required_unless:kind,branding|nullable|string|max:150','body'=>'nullable|string|max:80000','sender'=>'nullable|string|max:150','email_color'=>'nullable|string|max:7','email_header'=>'nullable|string|max:150','email_footer'=>'nullable|string|max:150','email_logo'=>'nullable|file|mimes:png,jpg,jpeg|max:512','remove_logo'=>'sometimes|boolean',
+            'system_logo'=>'nullable|file|mimes:png,jpg,jpeg|max:512','remove_system_logo'=>'sometimes|boolean',
+            'system_banner'=>'nullable|file|mimes:png,jpg,jpeg|max:2048','remove_system_banner'=>'sometimes|boolean',
+            'update_organizers'=>'sometimes|boolean','organizers'=>'nullable|array|max:12','organizers.*'=>'required|string|max:150']);
         $branding=$v['kind']==='branding';
+        $systemMedia=[];
+        foreach (['logo','banner'] as $kind) {
+            $field='system_'.$kind; $removeField='remove_system_'.$kind;
+            if ($request->hasFile($field) || !empty($v[$removeField])) {
+                if (!$branding || ($request->hasFile($field) && !empty($v[$removeField]))) throw ValidationException::withMessages([$field=>'Choose either upload or remove in Appearance.']);
+                if (!empty($v[$removeField])) { $systemMedia[$kind]=null; continue; }
+                try {
+                    $bytes=file_get_contents($request->file($field)->getRealPath());
+                    $systemMedia[$kind]=$kind==='logo'?EmailTemplateContent::normalizeLogo($bytes):SystemCustomization::normalizeBanner($bytes);
+                } catch (\Throwable) { throw ValidationException::withMessages([$field=>$kind==='logo'?'Use a PNG or JPEG up to 512 × 512 pixels and 512 KB (optimized PNG up to 96 KB).':'Use a PNG or JPEG, 320–1600 pixels wide, 100–900 pixels high, up to 2 MB (optimized JPEG up to 300 KB).']); }
+            }
+        }
+        if ($branding && (array_key_exists('organizers',$v) || !empty($v['update_organizers']))) {
+            $names=array_values(array_map('trim',$v['organizers']??[]));
+            foreach($names as $name) if ($name==='' || preg_match('/[\x00-\x1f\x7f]/u',$name)) throw ValidationException::withMessages(['organizers'=>'Enter one organization name per line.']);
+            if(count(array_unique(array_map('mb_strtolower',$names)))!==count($names)) throw ValidationException::withMessages(['organizers'=>'Do not repeat organization names.']);
+            $systemMedia['organizers']=$names;
+        }
         $logo=null; $remove=(bool)($v['remove_logo']??false);
         if ($request->hasFile('email_logo')) {
             if ($branding || $remove || !isset($v['sender'])) throw ValidationException::withMessages(['email_logo'=>'Select either upload or remove on an email template.']);
@@ -71,7 +109,7 @@ final class SystemCustomizationController extends Controller
             } catch (\Throwable) { throw ValidationException::withMessages(['body'=>'Check the subject, sender, color contrast, supported variables and message formatting.']); }
             $data=['subject_template'=>trim($v['subject']),'body_template'=>trim($body),'template_key'=>$v['kind']];
         }
-        DB::transaction(function() use($request,$custom,$v,$branding,$data,$logo,$remove){
+        DB::transaction(function() use($request,$custom,$v,$branding,$data,$logo,$remove,$systemMedia){
             $admin=DB::table('users')->where('id',$request->user()->id)->where('account_type','super_admin')->where('is_active',true)->whereNotNull('email_verified_at')->lockForUpdate()->first();
             abort_unless($admin,403);
             $edition=null;
@@ -85,6 +123,12 @@ final class SystemCustomizationController extends Controller
             if(!$branding)$scope->where('template_key',$v['kind']);
             $latest=(int)(clone $scope)->max('version');
             if($latest!==(int)$v['base_version']) throw ValidationException::withMessages(['base_version'=>'Configuration changed. Reload before publishing.']);
+            if ($branding) {
+                $prior=$custom->branding($edition);
+                $public=SystemCustomization::publicContent($prior);
+                foreach ($systemMedia as $key=>$value) { if ($value===null) unset($public[$key]); else $public[$key]=$value; }
+                $data['public_content']=$public?json_encode($public,JSON_THROW_ON_ERROR):null;
+            }
             if (!$branding && isset($v['sender'])) {
                 $prior=(clone $scope)->where('status','published')->first();
                 try {

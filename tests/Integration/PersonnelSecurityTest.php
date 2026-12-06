@@ -378,6 +378,9 @@ final class PersonnelSecurityTest extends IntegrationTestCase
         config(['app.url'=>'https://mritcong.example.com','app.debug'=>false,'mritcong-delivery.enabled'=>true,'mail.from.address'=>'sender@example.invalid','mail.from.name'=>'TEST ONLY',
             'mail.default'=>'array','mail.mailers'=>['array'=>['transport'=>'array'],'brevo'=>['transport'=>'brevo','key'=>'TEST ONLY']],
             'mail.qa'=>['enabled'=>true,'edition_slug'=>'qa-recovery','recipients'=>$this->committee->email,'not_before'=>now()->utc()->subMinute()->format('Y-m-d\TH:i:s\Z')]]);
+        $subject='Reset for {{recipient_name}}';
+        $body=\App\Services\EmailTemplateContent::encode('password_reset',$subject,'TEST ONLY extra recovery instructions','TEST ONLY support','#032902','TEST ONLY heading','');
+        $template=DB::table('email_template_versions')->insertGetId(['template_key'=>'password_reset','version'=>1,'subject_template'=>$subject,'body_template'=>$body,'status'=>'published','created_by'=>$this->admin->id,'published_by'=>$this->admin->id,'published_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);
         $this->login();$stale=$this->savedSession();$this->browser();
         DB::table('sessions')->updateOrInsert(['id'=>$stale['id']],$stale);
         $generic=$this->postJson('/forgot-password',['email'=>'unknown@example.invalid'])->assertOk()->json('message');
@@ -394,6 +397,14 @@ final class PersonnelSecurityTest extends IntegrationTestCase
         self::assertStringNotContainsString($token,$mail->payload_ciphertext);
         $content=app(\App\Services\CongressDelivery::class)->content($mail);
         self::assertStringContainsString('/reset-password/continue#token='.$token,$content['body']);
+        self::assertSame($template,(int)$mail->email_template_version_id);
+        self::assertSame('TEST ONLY support',$mail->sender_name);
+        self::assertSame('Reset for '.$this->committee->name,$content['subject']);
+        self::assertStringContainsString('TEST ONLY extra recovery instructions',$content['body']);
+        self::assertStringContainsString('can only be used once',$content['body']);
+        self::assertStringContainsString('href="https://mritcong.example.com/reset-password/continue#token='.$token,$content['html']);
+        DB::table('email_template_versions')->where('id',$template)->update(['status'=>'retired','retired_at'=>now(),'updated_at'=>now()]);
+        self::assertSame($content,app(\App\Services\CongressDelivery::class)->content($mail));
         $this->postJson('/forgot-password',['email'=>$this->committee->email])->assertOk()->assertJsonPath('message',$generic);
         $this->assertDatabaseCount('email_messages',1);
         $password='Replacement-only!42';

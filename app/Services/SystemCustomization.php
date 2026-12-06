@@ -8,7 +8,7 @@ use Illuminate\Validation\ValidationException;
 final class SystemCustomization
 {
     public const COLORS = ['primary_color'=>'#032902', 'secondary_color'=>'#1C8C02', 'accent_color'=>'#A4D140', 'muted_accent_color'=>'#D4E78E', 'background_color'=>'#EDF1FD', 'surface_color'=>'#FFFFFF', 'text_color'=>'#032902'];
-    public const TEMPLATES = ['committee_invitation'=>'MRITCONG personnel invitation', 'registration_approved'=>'MRITCONG registration approved', 'certificate_issued'=>'MRITCONG certificate of participation', 'registration_rejected'=>'MRITCONG registration not approved', 'competition_approved'=>'MRITCONG competition registration approved', 'competition_rejected'=>'MRITCONG competition registration not approved'];
+    public const TEMPLATES = ['committee_invitation'=>'MRITCONG personnel invitation', 'registration_approved'=>'MRITCONG registration approved', 'certificate_issued'=>'MRITCONG certificate of participation', 'registration_rejected'=>'MRITCONG registration not approved', 'competition_approved'=>'MRITCONG competition registration approved', 'competition_rejected'=>'MRITCONG competition registration not approved', 'password_reset'=>'Reset your MRITCONG password'];
 
     public function currentEdition(): ?int
     {
@@ -22,10 +22,64 @@ final class SystemCustomization
         return $edition === null ? $q->whereNull('congress_edition_id') : $q->where('congress_edition_id', $edition);
     }
 
-    public function branding(?int $edition): ?object
+    public function branding(?int $edition, array $columns = ['*']): ?object
     {
-        $global = fn () => $this->scope('branding_versions', null)->where('status', 'published')->first();
-        return $edition === null ? $global() : ($this->scope('branding_versions', $edition)->where('status', 'published')->first() ?? $global());
+        $global = fn () => $this->scope('branding_versions', null)->where('status', 'published')->first($columns);
+        return $edition === null ? $global() : ($this->scope('branding_versions', $edition)->where('status', 'published')->first($columns) ?? $global());
+    }
+
+    /** Images are normalized raster data in the existing versioned public-content field. */
+    public static function publicContent(?object $row): array
+    {
+        $data = $row && is_string($row->public_content ?? null) ? json_decode($row->public_content, true) : [];
+        return is_array($data) ? $data : [];
+    }
+
+    public static function normalizeBanner(string $bytes): string
+    {
+        $size = @getimagesizefromstring($bytes);
+        if (strlen($bytes) > 2097152 || !$size || !in_array($size[2], [IMAGETYPE_PNG, IMAGETYPE_JPEG], true)
+            || $size[0] < 320 || $size[1] < 100 || $size[0] > 1600 || $size[1] > 900) {
+            throw new \InvalidArgumentException('Use a PNG or JPEG banner, 320–1600 pixels wide and 100–900 pixels high, up to 2 MB.');
+        }
+        $source = @imagecreatefromstring($bytes);
+        if (!$source) throw new \InvalidArgumentException('Invalid banner image.');
+        $image = imagecreatetruecolor($size[0], $size[1]);
+        if (!$image) throw new \InvalidArgumentException('Could not prepare banner.');
+        imagefill($image, 0, 0, imagecolorallocate($image, 255, 255, 255));
+        imagecopy($image, $source, 0, 0, 0, 0, $size[0], $size[1]);
+        ob_start();
+        try { $ok = imagejpeg($image, null, 82); $jpeg = ob_get_contents(); }
+        finally { ob_end_clean(); }
+        if (!$ok || !is_string($jpeg) || strlen($jpeg) > 307200) throw new \InvalidArgumentException('Use a simpler banner (optimized JPEG must be at most 300 KB).');
+        return base64_encode($jpeg);
+    }
+
+    public static function mediaBytes(object $row, string $kind): ?string
+    {
+        $value = self::publicContent($row)[$kind] ?? null;
+        if (!is_string($value)) return null;
+        try {
+            if ($kind === 'logo') return EmailTemplateContent::logoBytes($value);
+            if ($kind !== 'banner' || strlen($value) > 409600) return null;
+            $bytes = base64_decode($value, true);
+            $size = $bytes !== false ? @getimagesizefromstring($bytes) : false;
+            return $size && $size[2] === IMAGETYPE_JPEG && $size[0] >= 320 && $size[1] >= 100
+                && $size[0] <= 1600 && $size[1] <= 900 && base64_encode($bytes) === $value ? $bytes : null;
+        } catch (\Throwable) { return null; }
+    }
+
+    public static function mediaUrl(?object $row, string $kind): ?string
+    {
+        $bytes = $row ? self::mediaBytes($row, $kind) : null;
+        return $bytes === null ? null : '/brand/image/'.$row->id.'/'.$kind.'/'.hash('sha256', $bytes);
+    }
+
+    public static function organizers(?object $row): array
+    {
+        $values = self::publicContent($row)['organizers'] ?? [];
+        if (!is_array($values)) return [];
+        return array_values(array_filter(array_slice($values, 0, 12), fn($value) => is_string($value) && trim($value) !== '' && mb_strlen($value) <= 150));
     }
 
     public static function contrast(string $a, string $b): float
@@ -71,7 +125,7 @@ final class SystemCustomization
 
     public function css(): string
     {
-        $row = $this->branding($this->currentEdition());
+        $row = $this->branding($this->currentEdition(), array_keys(self::COLORS));
         if (!$row) return '';
         try { $c = self::palette((array)$row); } catch (ValidationException) { return ''; }
         $map = ['brand-deep'=>'primary_color','brand-primary'=>'secondary_color','brand-lime'=>'accent_color','brand-tint'=>'muted_accent_color','brand-ice'=>'background_color','background'=>'background_color','foreground'=>'text_color','card'=>'surface_color','popover'=>'surface_color','sidebar'=>'surface_color','primary'=>'action','ring'=>'action','chart-1'=>'action','accent'=>'muted_accent_color'];

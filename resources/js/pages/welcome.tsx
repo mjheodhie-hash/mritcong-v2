@@ -8,7 +8,7 @@ type RegistrationState = { state: 'archived' | 'closed' | 'not_configured' | 'sc
 type ScheduleItem = { id: number; title: string; description: string | null; speaker_name: string | null; speaker_designation: string | null; venue: string | null; starts_at: string; ends_at: string | null };
 type Competition = { title: string; format: string; mechanics: string | null; venue: string | null };
 type Policy = { audience: string; title: string; version: number; content: string };
-type Props = { edition: Edition | null; registration: Record<'individual' | 'bulk' | 'competition', RegistrationState>; schedule: ScheduleItem[]; competitions: Competition[]; publicPolicies: Policy[]; individualAvailable: boolean };
+type Props = { edition: Edition | null; registration: Record<'individual' | 'bulk' | 'competition', RegistrationState>; schedule: ScheduleItem[]; competitions: Competition[]; publicPolicies: Policy[]; individualAvailable: boolean; bannerUrl: string | null; organizers: string[] };
 const dateLabel = (value: string) => new Intl.DateTimeFormat('en-PH', { dateStyle: 'long', timeZone: 'Asia/Manila' }).format(new Date(`${value}T12:00:00+08:00`));
 const timeLabel = (value: string) => new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Manila' }).format(new Date(value));
 const registrationLabel = (state: RegistrationState) => ({ archived: 'Past Congress · Closed', closed: 'Closed', not_configured: 'Not available yet', scheduled: 'Scheduled', configured_open: 'Check registration requirements' }[state.state]);
@@ -22,7 +22,7 @@ const steps = [
     { title: 'Attend and complete evaluation', description: 'Follow the official attendance, evaluation and certificate requirements for the edition.', Icon: GraduationCap },
 ];
 
-export default function Welcome({ edition, registration, schedule, competitions, publicPolicies, individualAvailable }: Props) {
+export default function Welcome({ edition, registration, schedule, competitions, publicPolicies, individualAvailable, bannerUrl, organizers }: Props) {
     return (
         <PublicLayout>
             <Head title="Home" />
@@ -44,16 +44,17 @@ export default function Welcome({ edition, registration, schedule, competitions,
                         <span className="mrit-orbit mrit-orbit--inner" />
                         <span className="mrit-art-leaf mrit-art-leaf--one" />
                         <span className="mrit-art-leaf mrit-art-leaf--two" />
-                        <div className="mrit-hero-mark"><img src="/brand/mritc-logo.webp" alt="" width={1254} height={1254} fetchPriority="high" /></div>
+                        <div className="mrit-hero-mark"><img src="/brand/current/logo" alt="" width={1254} height={1254} fetchPriority="high" /></div>
                     </div>
                 </div>
             </section>
+            {bannerUrl && <div className="mrit-container py-5"><img src={bannerUrl} alt="Congress banner" className="mx-auto max-h-[36rem] w-full rounded-xl object-contain" /></div>}
             <section id="about" className="mrit-section">
                 <div className="mrit-container">
                     <div className="mrit-section-heading">
                         <span className="mrit-eyebrow">About the congress</span>
                         <h2>A shared space for technology and collaboration</h2>
-                        <p>{edition?.description || 'MRITCONG supports the regional congress experience for students, educators, institutions, participants and authorized organizers.'}</p>{edition?.venue_address && <p>{edition.venue_address}</p>}
+                        <p>{edition?.description || 'MRITCONG supports the regional congress experience for students, educators, institutions, participants and authorized organizers.'}</p>{edition?.venue_address && <p>{edition.venue_address}</p>}{organizers.length > 0 && <div className="mt-4"><h3 className="font-semibold">Organizing organizations</h3><ul className="list-disc pl-5">{organizers.map(name=><li key={name}>{name}</li>)}</ul></div>}
                     </div>
                     <div className="mrit-feature-grid">
                         <article className="mrit-public-card"><span className="mrit-icon-tile"><UsersRound size={22} aria-hidden="true" /></span><h3>Participant registration</h3><p>Individual and Bulk Registration, subject to the official congress requirements.</p></article>
@@ -95,7 +96,7 @@ export default function Welcome({ edition, registration, schedule, competitions,
             </section>
             <section className="mrit-section mrit-section--tint">
                 <div className="mrit-container mrit-path-grid">
-                    <article id="privacy" className="mrit-public-card"><h2>Privacy Notices</h2>{publicPolicies.length ? publicPolicies.map(policy => <details key={policy.audience}><summary>{policy.title} · Version {policy.version}</summary><div className="mt-3"><PolicyDocument content={policy.content}/></div></details>) : <p>No public privacy notice has been published for this congress. This page does not accept registration submissions.</p>}</article>
+                    <article id="privacy" className="mrit-public-card"><h2>Privacy Notices</h2>{publicPolicies.length ? publicPolicies.map(policy => <details key={policy.audience}><summary>{policy.title}</summary><div className="mt-3"><PolicyDocument content={policy.content}/></div></details>) : <p>No public privacy notice has been published for this congress. This page does not accept registration submissions.</p>}</article>
                     <article id="contact" className="mrit-public-card"><h2>Organizer contact</h2><p>Official contact details will be provided through the authorized congress information channels. No unverified contact details are listed here.</p></article>
                 </div>
             </section>

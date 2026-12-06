@@ -82,7 +82,7 @@ final class CongressDelivery
         $this->record(['idempotency_key'=>hash('sha256',$kind.'|'.$entry->id),'kind'=>$kind,'congress_edition_id'=>$entry->congress_edition_id,'competition_registration_id'=>$entry->id,
             'recipient_type'=>'competition_contact','recipient_email'=>$entry->contact_email,'recipient_name'=>$entry->contact_name,'requested_by'=>$actor]);
     }
-    private function passwordResetContent(object $m,array $payload): ?array
+    private function passwordResetContent(object $m,array $payload,object $edition): ?array
     {
         $token=$payload['token']??null;
         $user=\App\Models\User::query()->where('id',$m->recipient_user_id)->where('is_active',true)->whereNotNull('email_verified_at')->first();
@@ -91,9 +91,19 @@ final class CongressDelivery
         // Keep the secret out of the HTTP request path, server logs and referrer URLs.
         $link=rtrim(config('app.url'),'/').'/reset-password/continue#token='.rawurlencode($token).'&email='.rawurlencode($user->email);
         $intro='A password reset was requested for your MRITCONG account. Open the private link below to set a new password.';
-        $end='This link is valid for up to 60 minutes and can only be used once. If you did not request a reset, ignore this email.';
+        $minutes=(int)config('auth.passwords.users.expire',60);
+        $end='This link is valid for up to '.$minutes.' minutes and can only be used once. If you did not request a reset, ignore this email.';
         $safe=htmlspecialchars($link,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
-        return ['subject'=>'Reset your MRITCONG password','body'=>"{$intro}\n\n{$link}\n\n{$end}",'html'=>'<!doctype html><html><body><h2>Reset your password</h2><p>'.$intro.'</p><p><a href="'.$safe.'">Reset password</a></p><p>'.$end.'</p></body></html>'];
+        $content=['subject'=>'Reset your MRITCONG password','body'=>"{$intro}\n\n{$link}\n\n{$end}",'html'=>'<!doctype html><html><body><h2>Reset your password</h2><p>'.$intro.'</p><p><a href="'.$safe.'">Reset password</a></p><p>'.$end.'</p></body></html>'];
+        $rendered=app(SystemCustomization::class)->renderMail($m,$content,SystemCustomization::mailValues($edition,$user->name));
+        if (!$rendered) return null;
+        if ($m->email_template_version_id) {
+            if (!isset($rendered['additional_html'])) {
+                $rendered['html']='<!doctype html><html><body><p>'.nl2br(htmlspecialchars($rendered['body'],ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8')).'</p></body></html>';
+            }
+            $rendered['html']=str_replace('</body>','<p style="padding:16px"><a href="'.$safe.'">Reset password</a></p></body>',$rendered['html']);
+        }
+        return $rendered;
     }
     /** Re-resolve recipient, live credential and evidence before claiming/sending. No arbitrary addresses or paths. */
     public function content(object $m): ?array
@@ -103,7 +113,7 @@ final class CongressDelivery
         if(!$e||$m->sender_email!==config('mail.from.address')||$m->sender_name!==app(SystemCustomization::class)->senderName($m->kind,(int)$m->congress_edition_id,$m->email_template_version_id)||!filter_var($m->recipient_email,FILTER_VALIDATE_EMAIL)||\Carbon\CarbonImmutable::parse($m->expires_at)->lte(now()))return null;
         $payload=json_decode(Crypt::decryptString($m->payload_ciphertext),true,512,JSON_THROW_ON_ERROR);
         if(($payload['reference']??null)!==$m->idempotency_key)return null;
-        if($m->kind==='password_reset')return $this->passwordResetContent($m,$payload);
+        if($m->kind==='password_reset')return $this->passwordResetContent($m,$payload,$e);
         if(!$s)return null;
         if(in_array($m->kind,['competition_approved','competition_rejected'],true)) {
             $decision=$m->kind==='competition_approved'?'approved':'rejected';

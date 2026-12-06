@@ -3,7 +3,7 @@ export default function MritcongBrand({ inverse = false }: { inverse?: boolean }
     return (
         <span className={`mrit-brand${inverse ? ' mrit-brand--inverse' : ''}`}>
             <span className="mrit-brand__mark">
-                <img src="/brand/mritc-logo.webp" alt="" width={1254} height={1254} />
+                <img src="/brand/current/logo" alt="" width={1254} height={1254} />
             </span>
             <span className="mrit-brand__text">
                 <span className="mrit-brand__name">MRITCONG</span>

@@ -55,7 +55,13 @@ class PublicHomeController extends Controller
                 if ($privacy->valid($policy)) $policies->push(['audience'=>$audience,'title'=>$policy->title,'version'=>(int)$policy->version,'content'=>$policy->content]);
             }
         }
+        $custom=app(\App\Services\SystemCustomization::class);
+        $brand=$edition && $edition->status==='archived'
+            ? $custom->scope('branding_versions',(int)$edition->id)->where('status','published')->first()
+            : $custom->branding($edition?(int)$edition->id:null);
         return Inertia::render('welcome', [
+            'bannerUrl'=>\App\Services\SystemCustomization::mediaUrl($brand,'banner'),
+            'organizers'=>\App\Services\SystemCustomization::organizers($brand),
             'edition' => $edition ? [
                 'number'=>(int)$edition->edition_number, 'year'=>(int)$edition->year, 'title'=>$edition->title,
                 'theme'=>$edition->theme,'is_qa'=>str_starts_with($edition->slug, 'qa-'),'description'=>$edition->description,
