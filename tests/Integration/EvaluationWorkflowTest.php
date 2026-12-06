@@ -198,15 +198,15 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         $p=DB::table('participants')->where('registration_id',$r->id)->sole();
         $this->postJson('/manage/evaluation/publish',[])->assertForbidden();
         $this->adminBrowser();
-        $this->postJson('/manage/evaluation/publish',['title'=>'TEST ONLY evaluation','instructions'=>'TEST ONLY instructions','questions'=>[['prompt'=>'TEST ONLY rating','type'=>'scale']],'expected_version'=>0,'confirmed'=>true])->assertRedirect();
+        $this->postJson('/manage/evaluation/publish',['title'=>'TEST ONLY evaluation','instructions'=>'TEST ONLY instructions','questions'=>[['prompt'=>'TEST ONLY rating','type'=>'scale'],['prompt'=>'TEST ONLY single','type'=>'single_choice','options'=>['Yes','No']],['prompt'=>'TEST ONLY multiple','type'=>'multiple_choice','options'=>['Learning','Networking']],['prompt'=>'TEST ONLY short','type'=>'short_text'],['prompt'=>'TEST ONLY feedback','type'=>'long_text']],'expected_version'=>0,'confirmed'=>true])->assertRedirect();
         $version=DB::table('evaluation_versions')->where('congress_edition_id',$this->edition)->sole();
-        $question=DB::table('evaluation_questions')->where('evaluation_version_id',$version->id)->sole();
+        $questions=DB::table('evaluation_questions')->where('evaluation_version_id',$version->id)->orderBy('sort_order')->get();$question=$questions[0];
         $access='/manage/evaluation/'.$p->id.'/access';
         $code=$this->postJson($access,['confirmed'=>true,'reason'=>'TEST ONLY identity verified'])->assertOk()->json('code');
         $this->assertDatabaseHas('participant_access_credentials',['participant_id'=>$p->id,'token_hash'=>hash('sha256',$code)]);
         $newCode=$this->postJson($access,['confirmed'=>true,'reason'=>'TEST ONLY replacement'])->assertOk()->json('code');
         $this->postJson('/evaluation/access',['code'=>$code])->assertForbidden();
-        $answers=['version_id'=>$version->id,'answers'=>[$question->id=>'5']];
+        $answers=['version_id'=>$version->id,'answers'=>[$question->id=>'5',$questions[1]->id=>'Yes',$questions[2]->id=>['Learning','Networking'],$questions[3]->id=>'Student',$questions[4]->id=>'Helpful session']];
         $this->postJson('/evaluation/submit',$answers)->assertForbidden();
         $this->postJson('/evaluation/access',['code'=>$newCode])->assertRedirect('/evaluation');
         $session=$this->app['session']->driver();
@@ -214,10 +214,19 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         $this->postJson('/evaluation/submit',$answers)->assertForbidden();
         DB::table('edition_settings')->where('id',$this->setting)->update(['evaluation_enabled'=>true,'evaluation_opens_at'=>now()->subHour(),'evaluation_closes_at'=>now()->addHour()]);
         $this->get('/evaluation')->assertOk()->assertSee('TEST ONLY rating');
-        $this->postJson('/evaluation/submit',['version_id'=>$version->id,'answers'=>[$question->id=>'6']])->assertUnprocessable();
+        $bad=$answers;$bad['answers'][$question->id]='6';$this->postJson('/evaluation/submit',$bad)->assertUnprocessable();
+        $bad=$answers;$bad['answers'][$questions[1]->id]='Not listed';$this->postJson('/evaluation/submit',$bad)->assertUnprocessable();
+        $bad=$answers;$bad['answers'][$questions[2]->id]=['Learning','Learning'];$this->postJson('/evaluation/submit',$bad)->assertUnprocessable();
+        // Unnamed throttles share the user's request counter. Verify the limit,
+        // then let the frozen test clock pass its one-minute window.
+        $bad=$answers;$bad['answers'][$questions[2]->id]=['Not listed'];$this->postJson('/evaluation/submit',$bad)->assertStatus(429);
+        $this->assertDatabaseCount('evaluation_submissions',0);
+        $this->travel(61)->seconds();
+        $this->postJson('/evaluation/submit',$bad)->assertUnprocessable();
+        $this->assertDatabaseCount('evaluation_submissions',0);
         $this->postJson('/evaluation/submit',$answers)->assertRedirect('/evaluation');
         $this->assertDatabaseCount('evaluation_submissions',1);
-        $this->assertDatabaseCount('evaluation_answers',1);
+        $this->assertDatabaseCount('evaluation_answers',5);
         $this->postJson('/evaluation/submit',$answers)->assertStatus(409);
         $this->get('/evaluation')->assertOk()->assertSee('Your evaluation has been recorded');
         $response=$this->get('/manage/reports/csv?status=approved')->assertOk();
