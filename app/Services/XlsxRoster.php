@@ -49,7 +49,7 @@ final class XlsxRoster
         return $value;
     }
 
-    public static function read(string $bytes, ?int $selected, bool $inspect): array
+    public static function read(string $bytes, ?int $selected, bool $inspect,bool $strict=false): array
     {
         if (!class_exists(ZipArchive::class) || !class_exists(DOMDocument::class)) self::fail('Excel import is unavailable. Ask the organizer or use CSV.');
         if (!str_starts_with($bytes, "PK\x03\x04")) self::fail('Upload a genuine, unencrypted XLSX workbook.');
@@ -127,7 +127,7 @@ final class XlsxRoster
                 $documents[$path] = $xp;
             }
             if ($selected === null) {
-                if (!$inspect && count($sheets) !== 1) self::fail('Use Map columns to choose the roster worksheet first.');
+                if (!$inspect && count($sheets) !== 1 && (!$strict || !in_array('participants',array_map(fn($s)=>strtolower($s['name']),$sheets),true))) self::fail('Use the Participants worksheet in the provided template.');
                 $selected = $sheets[0]['id'];
                 foreach ($sheets as $sheet) if (strcasecmp($sheet['name'], 'Participants') === 0) $selected = $sheet['id'];
             }
@@ -153,6 +153,7 @@ final class XlsxRoster
                     $col = 0; foreach (str_split($m[1]) as $letter) $col = $col*26+ord($letter)-64;
                     if (isset($seen[$col]) || $col > 16384) self::fail('Invalid or repeated XLSX cell.');
                     $seen[$col] = true;
+                    if ($strict && $col > 4) continue;
                     $type = $cell->getAttribute('t'); $v = $xp->query('./s:v', $cell);
                     $inline = $xp->query('./s:is', $cell);
                     if ($v->length > 1 || $inline->length > 1 || ($v->length && $inline->length)) self::fail('Malformed XLSX cell.');

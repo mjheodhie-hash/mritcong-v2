@@ -1,5 +1,5 @@
 import { Link, usePage } from '@inertiajs/react';
-import { CalendarDays, ClipboardList, FileText, Globe, LayoutGrid, Mail, Settings, UsersRound, X } from 'lucide-react';
+import { CalendarDays, ClipboardList, FileText, Globe, LayoutGrid, Mail, Settings, UsersRound, X, ScanLine, Award, ChartNoAxesCombined, Trophy } from 'lucide-react';
 import AppLogo from '@/components/app-logo';
 import { NavMain } from '@/components/nav-main';
 import { NavUser } from '@/components/nav-user';
@@ -28,8 +28,12 @@ function SidebarContents() {
         </SidebarHeader>
         <SidebarContent className="gap-3 py-3">
             {workspace && <NavMain label="Overview" items={[{ title: 'Dashboard', href: dashboard(), icon: LayoutGrid }]} />}
-            {(admin || workspace?.role === 'registration_committee') && <NavMain label="Registration & Attendance" items={[{title:'Registrations and Payments',href:'/manage/registrations',icon:ClipboardList},{title:"Attendance",href:"/manage/attendance",icon:CalendarDays},{title:"Attendee Status",href:"/manage/attendee-status",icon:UsersRound},{title:"Evaluation",href:"/manage/evaluation",icon:FileText},{title:"Certificates",href:"/manage/certificates",icon:FileText},{title:"Reports",href:"/manage/reports",icon:ClipboardList}]} />}
-            {(admin || workspace?.role === "competition_committee") && <NavMain label="Competitions" items={[{title:"Competitions",href:"/manage/competitions",icon:ClipboardList}]} />}
+            {(admin || workspace?.role === 'registration_committee') && <>
+                <NavMain label="Registration" items={[{title:'Registrations and Payments',href:'/manage/registrations',icon:ClipboardList},{title:'Attendee Status',href:'/manage/attendee-status',icon:UsersRound}]} />
+                <NavMain label="Congress day" items={[{title:'Attendance & QR Scanner',href:'/manage/attendance',icon:ScanLine}]} />
+                <NavMain label="After the congress" items={[{title:'Evaluation',href:'/manage/evaluation',icon:FileText},{title:'Certificates',href:'/manage/certificates',icon:Award},{title:'Reports',href:'/manage/reports',icon:ChartNoAxesCombined}]} />
+            </>}
+            {(admin || workspace?.role === "competition_committee") && <NavMain label="Competitions" items={[{title:"Competitions",href:"/manage/competitions",icon:Trophy}]} />}
             {admin && <>
                 <NavMain label="Congress" items={[{ title: 'Congress Management', href: '/admin/congress-editions', icon: CalendarDays }]} />
                 <NavMain label="System Settings" items={[{title:"System Appearance & Email",href:"/admin/system-customization",icon:Settings},{title:"Privacy Policies",href:"/admin/registration-privacy",icon:FileText}]} />

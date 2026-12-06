@@ -30,7 +30,7 @@ final class SystemCustomizationController extends Controller
             }
             $scopes[$key]=['edition_id'=>$id,'colors'=>array_replace(SystemCustomization::COLORS,array_intersect_key((array)$effective,SystemCustomization::COLORS)),
                 'branding'=>$branding->map(fn($r)=>['version'=>$r->version,'status'=>$r->status,'colors'=>array_intersect_key((array)$r,SystemCustomization::COLORS)]),'templates'=>$templates,
-                'media'=>['logo_url'=>SystemCustomization::mediaUrl($effective,'logo'),'banner_url'=>SystemCustomization::mediaUrl($effective,'banner'),'organizers'=>SystemCustomization::organizers($effective)]];
+                'media'=>['logo_url'=>SystemCustomization::mediaUrl($effective,'logo'),'banner_url'=>SystemCustomization::mediaUrl($effective,'banner'),'organizers'=>SystemCustomization::organizers($effective),'organizer_contact'=>SystemCustomization::organizerContact($effective)]];
         }
         return Inertia::render('admin/system-customization',['scopes'=>$scopes,'defaults'=>SystemCustomization::COLORS,'subjects'=>SystemCustomization::TEMPLATES,'senderDefault'=>config('mail.from.name'),'variables'=>array_map(fn($kind)=>EmailTemplateContent::variables($kind),array_combine(array_keys(SystemCustomization::TEMPLATES),array_keys(SystemCustomization::TEMPLATES)))]);
     }
@@ -70,7 +70,7 @@ final class SystemCustomizationController extends Controller
             'colors'=>'required_if:kind,branding|array','subject'=>'required_unless:kind,branding|nullable|string|max:150','body'=>'nullable|string|max:80000','sender'=>'nullable|string|max:150','email_color'=>'nullable|string|max:7','email_header'=>'nullable|string|max:150','email_footer'=>'nullable|string|max:150','email_logo'=>'nullable|file|mimes:png,jpg,jpeg|max:512','remove_logo'=>'sometimes|boolean',
             'system_logo'=>'nullable|file|mimes:png,jpg,jpeg|max:512','remove_system_logo'=>'sometimes|boolean',
             'system_banner'=>'nullable|file|mimes:png,jpg,jpeg|max:2048','remove_system_banner'=>'sometimes|boolean',
-            'update_organizers'=>'sometimes|boolean','organizers'=>'nullable|array|max:12','organizers.*'=>'required|string|max:150']);
+            'update_organizers'=>'sometimes|boolean','organizers'=>'nullable|array|max:12','organizers.*'=>'required|string|max:150','organizer_contact'=>'nullable|array:organization,person,phone,email,website','organizer_contact.organization'=>'required_with:organizer_contact|string|max:150','organizer_contact.person'=>'required_with:organizer_contact|string|max:150','organizer_contact.phone'=>['required_with:organizer_contact','string','max:40','regex:/^[+0-9(). -]{7,40}$/D'],'organizer_contact.email'=>'required_with:organizer_contact|email:rfc|max:254','organizer_contact.website'=>['required_with:organizer_contact','url:https','max:500']]);
         $branding=$v['kind']==='branding';
         $systemMedia=[];
         foreach (['logo','banner'] as $kind) {
@@ -90,6 +90,7 @@ final class SystemCustomizationController extends Controller
             if(count(array_unique(array_map('mb_strtolower',$names)))!==count($names)) throw ValidationException::withMessages(['organizers'=>'Do not repeat organization names.']);
             $systemMedia['organizers']=$names;
         }
+        if ($branding && isset($v['organizer_contact'])) { $systemMedia['organizer_contact']=array_map('trim',$v['organizer_contact']); }
         $logo=null; $remove=(bool)($v['remove_logo']??false);
         if ($request->hasFile('email_logo')) {
             if ($branding || $remove || !isset($v['sender'])) throw ValidationException::withMessages(['email_logo'=>'Select either upload or remove on an email template.']);

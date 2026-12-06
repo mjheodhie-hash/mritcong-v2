@@ -255,10 +255,11 @@ final class ConfigurationVersioningTest extends IntegrationTestCase
             $this->saveSettings($id);
             $url = self::URL.'/'.$id.'/payment-methods';
             $headers = ['Accept' => 'application/json'];
-            $this->post($url, $this->methodData($id, ['qr' => UploadedFile::fake()->createWithContent('invalid.png', 'not an image')]), $headers)->assertUnprocessable()->assertJsonValidationErrors('qr');
-            $this->post($url, $this->methodData($id, ['qr' => UploadedFile::fake()->image('small.png', 32, 32)]), $headers)->assertUnprocessable()->assertJsonValidationErrors('qr');
+            $this->post($url, $this->methodData($id, ['method_type'=>'e_wallet','provider_name'=>'GCash','qr' => UploadedFile::fake()->createWithContent('invalid.png', 'not an image')]), $headers)->assertUnprocessable()->assertJsonValidationErrors('qr');
+            $this->post($url, $this->methodData($id, ['method_type'=>'e_wallet','provider_name'=>'GCash','qr' => UploadedFile::fake()->image('small.png', 32, 32)]), $headers)->assertUnprocessable()->assertJsonValidationErrors('qr');
             $this->assertDatabaseCount('edition_payment_methods', 0);
-            $this->post($url, $this->methodData($id, ['qr' => UploadedFile::fake()->image('fixture.png', 128, 128)]), $headers)->assertRedirect($url);
+            $this->post($url, $this->methodData($id, ['qr' => UploadedFile::fake()->image('fixture.png', 128, 128)]), $headers)->assertUnprocessable()->assertJsonValidationErrors('qr');
+            $this->post($url, $this->methodData($id, ['method_type'=>'e_wallet','provider_name'=>'GCash','qr' => UploadedFile::fake()->image('fixture.png', 128, 128)]), $headers)->assertRedirect($url);
             $method = DB::table('edition_payment_methods')->sole();
             $path = $method->payment_qr_path;
             self::assertMatchesRegularExpression('/^payment-qr\/[a-f0-9-]{36}\.png$/', $path);
@@ -269,7 +270,7 @@ final class ConfigurationVersioningTest extends IntegrationTestCase
             self::assertStringContainsString('no-store', $response->headers->get('Cache-Control'));
             $other = $this->createDraft(102);
             $this->get(self::URL.'/'.$other.'/payment-methods/'.$method->id.'/qr')->assertNotFound();
-            $this->post($url.'/'.$method->id, $this->methodData($id, ['qr' => UploadedFile::fake()->image('replacement.jpg', 128, 128)]), $headers)->assertRedirect($url);
+            $this->post($url.'/'.$method->id, $this->methodData($id, ['method_type'=>'e_wallet','provider_name'=>'GCash','qr' => UploadedFile::fake()->image('replacement.jpg', 128, 128)]), $headers)->assertRedirect($url);
             $new = DB::table('edition_payment_methods')->where('id', $method->id)->value('payment_qr_path');
             self::assertNotSame($path, $new);
             Storage::disk('local')->assertExists([$path, $new]);
@@ -468,6 +469,7 @@ final class ConfigurationVersioningTest extends IntegrationTestCase
         $this->post($url,$payload+['system_logo'=>UploadedFile::fake()->image('logo.png',64,64),'system_banner'=>UploadedFile::fake()->image('banner.jpg',1200,400),'organizers'=>['TEST ONLY Organization']],['Accept'=>'application/json'])->assertRedirect($url);
         $custom=app(\App\Services\SystemCustomization::class);
         $old=$custom->branding(null);
+        self::assertSame(\App\Services\SystemCustomization::ORGANIZER_CONTACT,$custom::organizerContact($old));
         $logo=$custom::mediaUrl($old,'logo');$banner=$custom::mediaUrl($old,'banner');
         self::assertNotNull($logo);self::assertNotNull($banner);
         $png=$this->get($logo)->assertOk()->assertHeader('Content-Type','image/png')->getContent();
@@ -477,8 +479,12 @@ final class ConfigurationVersioningTest extends IntegrationTestCase
         $this->get('/brand/image/'.$old->id.'/logo/'.str_repeat('0',64))->assertNotFound();
         $this->get('/', ['X-Inertia'=>'true','X-Inertia-Version'=>(string)app(\App\Http\Middleware\HandleInertiaRequests::class)->version(request())])->assertOk()->assertJsonPath('props.organizers',['TEST ONLY Organization'])->assertJsonPath('props.bannerUrl',$banner);
         // A palette-only update retains media; explicitly removing it restores the original logo.
-        $this->postJson($url,array_replace($payload,['base_version'=>1]))->assertRedirect($url);
+        $contact=['organization'=>'TEST ONLY Host','person'=>'TEST ONLY Contact','phone'=>'09123456789','email'=>'host@example.invalid','website'=>'https://example.invalid/contact'];
+        $this->postJson($url,array_replace($payload,['base_version'=>1,'organizer_contact'=>array_replace($contact,['website'=>'javascript:alert(1)'])]))->assertUnprocessable()->assertJsonValidationErrors('organizer_contact.website');
+        $this->postJson($url,array_replace($payload,['base_version'=>1,'organizer_contact'=>$contact]))->assertRedirect($url);
         $next=$custom->branding(null);
+        self::assertSame($contact,$custom::organizerContact($next));
+        self::assertSame(\App\Services\SystemCustomization::ORGANIZER_CONTACT,$custom::organizerContact($old));
         self::assertSame($png,$this->get($custom::mediaUrl($next,'logo'))->assertOk()->getContent());
         self::assertSame(['TEST ONLY Organization'],$custom::organizers($next));
         $this->postJson($url,array_replace($payload,['base_version'=>2,'remove_system_logo'=>true,'remove_system_banner'=>true,'update_organizers'=>true]))->assertRedirect($url);

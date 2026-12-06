@@ -8,6 +8,11 @@ use Illuminate\Validation\ValidationException;
 final class SystemCustomization
 {
     public const COLORS = ['primary_color'=>'#032902', 'secondary_color'=>'#1C8C02', 'accent_color'=>'#A4D140', 'muted_accent_color'=>'#D4E78E', 'background_color'=>'#EDF1FD', 'surface_color'=>'#FFFFFF', 'text_color'=>'#032902'];
+    public const ORGANIZER_CONTACT = ['organization'=>'DWCC School of Information and Technology','person'=>'Chenee A. Naluz','phone'=>'0915-545-8832','email'=>'schoolofit@dwcc.edu.ph','website'=>'https://www.facebook.com/sit.dwcc.edu.ph'];
+    public static function organizerContact(?object $row): array {
+        $stored=self::publicContent($row)['organizer_contact']??null;
+        return is_array($stored)?array_replace(self::ORGANIZER_CONTACT,array_filter(array_intersect_key($stored,self::ORGANIZER_CONTACT),'is_string')):self::ORGANIZER_CONTACT;
+    }
     public const TEMPLATES = ['committee_invitation'=>'MRITCONG personnel invitation', 'registration_approved'=>'MRITCONG registration approved', 'certificate_issued'=>'MRITCONG certificate of participation', 'registration_rejected'=>'MRITCONG registration not approved', 'competition_approved'=>'MRITCONG competition registration approved', 'competition_rejected'=>'MRITCONG competition registration not approved', 'password_reset'=>'Reset your MRITCONG password','registration_email_verification'=>'Verify your MRITCONG registration email','evaluation_email_verification'=>'Verify your MRITCONG evaluation email'];
 
     public function currentEdition(): ?int

@@ -47,7 +47,7 @@ class IndividualRegistrationController extends Controller
                 'questions'=>$agreed?$c['questions']:[],'institutions'=>$agreed?$c['institutions']:[],
                 'methods'=>$agreed?$c['methods']->map(fn($m)=>[
                     'id'=>$m->id,'provider_name'=>$m->provider_name,'account_name'=>$m->account_name,'account_number'=>$m->account_number,
-                    'instructions'=>$m->instructions,'qr'=>filled($m->payment_qr_path)?route($this->routeName($request,'qr'),$m->id):null]):[],
+                    'instructions'=>$m->instructions,'qr'=>IndividualRegistration::hasPaymentQr($m)?route($this->routeName($request,'qr'),$m->id):null]):[],
                 'receiptLimit'=>min((int)$c['s']->receipt_max_bytes,5*1024*1024),'evidenceLimit'=>min((int)$c['s']->supporting_document_max_bytes,5*1024*1024),
             ]:null,'agreed'=>(bool)$agreed,'ticketKey'=>$agreed?$ticket['key']:null,
             'completed'=>$request->session()->has($this->key($request,IndividualRegistration::DONE)) ? ['reference'=>$request->session()->get($this->key($request,IndividualRegistration::DONE))['reference']] : null,
@@ -104,7 +104,7 @@ class IndividualRegistrationController extends Controller
         $c=$service->configuration(false,'individual',$actor);
         abort_unless($c && $service->validTicket($request->session()->get($this->key($request,IndividualRegistration::TICKET)),$c),404);
         if(!$actor)abort_unless(Verification::proof($request->session()->get($this->key($request,IndividualRegistration::TICKET)),$c['edition'],'individual'),403);
-        $path=$c['methods']->firstWhere('id',$method)?->payment_qr_path;
+        $selected=$c['methods']->firstWhere('id',$method);abort_unless(IndividualRegistration::hasPaymentQr($selected),404);$path=$selected->payment_qr_path;
         abort_unless(is_string($path) && preg_match('/\Apayment-qr\/[a-f0-9-]{36}\.png\z/D',$path) && Storage::disk('local')->exists($path),404);
         return Storage::disk('local')->response($path,'payment-qr.png',['Content-Type'=>'image/png','Cache-Control'=>'private, no-store','X-Content-Type-Options'=>'nosniff'],'inline');
     }

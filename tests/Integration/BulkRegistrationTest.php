@@ -105,16 +105,10 @@ final class BulkRegistrationTest extends IntegrationTestCase
 
     private function rosterWithEmails(string $fixture): string
     {
-        $bytes=file_get_contents(__DIR__.'/fixtures/r9b/'.$fixture.'.xlsx');
-        $sheet=$fixture==='shared'?'xl/worksheets/sheet2.xml':'xl/worksheets/sheet1.xml';
-        return $this->mutateWorkbook($bytes,$sheet,function($xml)use($fixture){
-            $xml=str_replace(['A1:B4','spans="1:2"'],['A1:C4','spans="1:3"'],$xml);
-            return preg_replace_callback('/(<row r="([1-4])"[^>]*>)(.*?)(<\/row>)/s',function($m)use($fixture){
-                if($m[3]==='')return $m[0]; // retain the deliberately blank row
-                $n=(int)$m[2];$value=$fixture==='inline'&&$n===1?'email':"member{$n}@example.invalid";
-                return $m[1].$m[3].'<c r="C'.$n.'" t="inlineStr"><is><t>'.$value.'</t></is></c>'.$m[4];
-            },$xml);
-        });
+        $rows=[\App\Services\BulkRoster::TEMPLATE_COLUMNS,['TEST ONLY Alpha','member1@example.invalid','Faculty','09123456789'],['TEST ONLY Beta','member2@example.invalid','Student','09123456780']];
+        if($fixture==='shared'){$rows[]=['TEST ONLY Gamma','member3@example.invalid','Professional','09123456781'];$rows[]=['TEST ONLY Delta','member4@example.invalid','Other','09123456782'];}
+        $rows[]=['','','','','Ordinary note outside roster columns'];
+        return \App\Services\ReportWorkbook::render($rows,[],true);
     }
 
     private function unifiedPolicyFixture(): int
@@ -143,48 +137,58 @@ final class BulkRegistrationTest extends IntegrationTestCase
         $c=$service->configuration(false,'bulk');self::assertNotNull($c);
         if($unifiedId){self::assertSame($unifiedId,(int)$c['privacy']->id);self::assertSame($unifiedId,(int)$c['representative']->id);}
         foreach([4=>0,30=>0,31=>1,62=>2] as $total=>$free)self::assertSame($free,\App\Services\BulkRoster::quote($c,$total)['free']);
-        self::assertCount(4,\App\Services\BulkRoster::parseBytes("full_name,email\nTEST ONLY One,one@example.invalid\nTEST ONLY Two,two@example.invalid\nTEST ONLY Three,three@example.invalid\nTEST ONLY Four,four@example.invalid\n",$c));
-        foreach(["full_name\nTEST ONLY One\nTEST ONLY Two\n","full_name,email\nTEST ONLY One,\nTEST ONLY Two,two@example.invalid\n","full_name,email\nTEST ONLY One,one@example.invalid\nTEST ONLY Two,ONE@example.invalid\n"] as $badRoster){try{\App\Services\BulkRoster::parseBytes($badRoster,$c);self::fail('Missing or duplicate email accepted.');}catch(ValidationException $ex){self::assertArrayHasKey('roster',$ex->errors());}}
-        // Legacy evidence can still be re-read; a new upload cannot omit emails.
+        $header="full_name,email,participant_role,contact_number\n";
+        $good=$header."TEST ONLY One,one@example.invalid,Student,09123456789,Note\n,,,,Outside table\nTEST ONLY Two,two@example.invalid,Faculty,09123456780\n";
+        self::assertCount(2,\App\Services\BulkRoster::parseBytes($good,$c));
+        foreach([
+            ["full_name,email,contact_number\nTEST ONLY One,one@example.invalid,09123456789\n",'participant_role is required'],
+            [$header."TEST ONLY One,,Student,09123456789\n","TEST ONLY One's email must be filled"],
+            [$header."TEST ONLY One,one@example.invalid,,09123456789\n","TEST ONLY One's role must be filled"],
+            [$header."TEST ONLY One,one@example.invalid,Student,\n","TEST ONLY One's contact number must be filled"],
+            [$header.",one@example.invalid,Student,09123456789\n",'Full name is required'],
+            [$header."TEST ONLY One,one@example.invalid,Unknown,09123456789\n",'role must be Student'],
+            [$header."TEST ONLY One,one@example.invalid,Student,09123456789\nTEST ONLY Two,ONE@example.invalid,Faculty,09123456780\n",'already used on row 2'],
+        ] as [$badRoster,$message]){try{\App\Services\BulkRoster::parseBytes($badRoster,$c);self::fail('Invalid roster accepted.');}catch(ValidationException $ex){self::assertStringContainsString($message,$ex->errors()['roster'][0]);}}
+        // Historical evidence remains readable, without allowing a new submission to omit details.
         self::assertCount(2,\App\Services\BulkRoster::parseBytes("full_name\nTEST ONLY One\nTEST ONLY Two\n",$c,null,'csv',null,false));
-        $this->get('/register/bulk/template/names')->assertOk()->assertSee('full_name,email');
-        $this->get('/register/bulk/template/names-xlsx')->assertOk()->assertHeader('Content-Type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-        try {\App\Services\BulkRoster::parseBytes("full_name,email\n=BAD(),bad@example.invalid\nTEST ONLY Name,name@example.invalid\n",$c);self::fail('Formula-like row accepted.');}catch(ValidationException $ex){self::assertArrayHasKey('roster',$ex->errors());}
+        $this->get('/register/bulk/template/csv')->assertOk()->assertSee('full_name,email,participant_role,contact_number');
+        $this->get('/register/bulk/template/xlsx')->assertOk()->assertHeader('Content-Type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        $this->get('/register/bulk/template/names')->assertOk()->assertSee('full_name,email,participant_role,contact_number');
+        try {\App\Services\BulkRoster::parseBytes($header."=BAD(),bad@example.invalid,Student,09123456789\n",$c);self::fail('Formula-like row accepted.');}catch(ValidationException $ex){self::assertArrayHasKey('roster',$ex->errors());}
         $this->postJson('/register/bulk/preview',[])->assertUnprocessable();
         $this->postJson('/register/bulk/acknowledge',['revision'=>$c['revision'],'privacy'=>true,'participant_notice'=>true,'terms'=>true,'refund'=>true,'authority'=>true])->assertRedirect('/register/bulk');
         $session=$this->app['session']->driver();$ticket=$session->get('mritcong.bulk.agreement');self::assertIsArray($ticket);$this->withCookie($session->getName(),$session->getId())->withCredentials();
         $this->postJson('/register/bulk/preview',[])->assertUnprocessable()->assertJsonValidationErrors('email');
         $this->verifyRegistrationEmail('bulk',$this->details()['email']);
-        $csv="TEST ONLY Alpha,Faculty,member1@example.invalid,\nTEST ONLY Alpha,Student,member2@example.invalid,\nTEST ONLY Gamma,Unspecified,member3@example.invalid,\nTEST ONLY Delta,Other,member4@example.invalid,\n";
-        $mapping=['header'=>false,'columns'=>['full_name'=>0,'participant_role'=>1,'email'=>2,'contact_number'=>3]];
-        $legacy=\App\Services\BulkRoster::parseBytes("first_name,middle_initial,last_name,suffix,year_level_or_role,email\nTEST,A,One,Jr.,Faculty,one@example.invalid\nTEST,,Two,,Fourth Year,two@example.invalid\n",$c);self::assertSame('TEST A One Jr.',$legacy[0]['full_name']);self::assertSame('Fourth Year',$legacy[1]['role_detail']);self::assertSame('unknown',$legacy[1]['role']);
+        $csv=$header."TEST ONLY Alpha,member1@example.invalid,Faculty,09123456789\nTEST ONLY Alpha,member2@example.invalid,Student,09123456780\nTEST ONLY Gamma,member3@example.invalid,Professional,09123456781\nTEST ONLY Delta,member4@example.invalid,Other,09123456782\n,,,,Outside table\n";
+        $legacy=\App\Services\BulkRoster::parseBytes("first_name,middle_initial,last_name,suffix,year_level_or_role,email\nTEST,A,One,Jr.,Faculty,one@example.invalid\nTEST,,Two,,Fourth Year,two@example.invalid\n",$c,null,'csv',null,false);self::assertSame('TEST A One Jr.',$legacy[0]['full_name']);self::assertSame('Fourth Year',$legacy[1]['role_detail']);self::assertSame('unknown',$legacy[1]['role']);
         $format=$excel?'xlsx':'csv';
         $bytes=$excel?$this->rosterWithEmails('shared'):$csv;
         $file=fn()=>UploadedFile::fake()->createWithContent('roster.'.$format,$bytes);
-        $sheet=$excel?['worksheet'=>1]:[];
         if($excel){
             $inline=$this->rosterWithEmails('inline');
             $parsed=\App\Services\BulkRoster::parseBytes($inline,$c,null,'xlsx');
-            self::assertCount(2,$parsed);self::assertSame('09123456789',$parsed[0]['contact_number']);self::assertNull($parsed[1]['contact_number']);
+            self::assertCount(2,$parsed);self::assertSame('09123456789',$parsed[0]['contact_number']);self::assertSame('09123456780',$parsed[1]['contact_number']);
+            $missingPhone=$this->mutateWorkbook($inline,'xl/worksheets/sheet1.xml',fn($xml)=>str_replace('09123456789','',$xml));
+            try{\App\Services\BulkRoster::parseBytes($missingPhone,$c,null,'xlsx');self::fail('Missing XLSX contact accepted.');}catch(ValidationException $ex){self::assertStringContainsString("TEST ONLY Alpha's contact number must be filled",$ex->errors()['roster'][0]);}
             $external=$this->mutateWorkbook($bytes,'xl/_rels/workbook.xml.rels',fn($xml)=>str_replace('</Relationships>','<Relationship Id="rId99" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/externalLink" Target="https://example.invalid/private" TargetMode="External"/></Relationships>',$xml));
             $oversized=$this->mutateWorkbook($bytes,'docProps/custom.xml',fn($xml)=>str_repeat('A',4*1024*1024+1));
-            foreach([[file_get_contents(__DIR__.'/fixtures/r9b/formula.xlsx'),null],['not a zip',null],[$bytes,19],[$bytes,null],[$external,1],[$oversized,1]] as [$bad,$selected]){
-                try{\App\Services\BulkRoster::parseBytes($bad,$c,null,'xlsx',$selected);self::fail('Unsafe or ambiguous workbook accepted.');}catch(ValidationException $ex){self::assertArrayHasKey('roster',$ex->errors());}
+            foreach([[file_get_contents(__DIR__.'/fixtures/r9b/formula.xlsx'),null],['not a zip',null],[$bytes,19],[$external,null],[$oversized,null]] as [$bad,$selected]){
+                try{\App\Services\BulkRoster::parseBytes($bad,$c,null,'xlsx',$selected);self::fail('Unsafe workbook accepted.');}catch(ValidationException $ex){self::assertArrayHasKey('roster',$ex->errors());}
             }
-            $this->post('/register/bulk/preview',['ticket_key'=>$ticket['key'],'roster'=>$file(),'inspect_only'=>'1','worksheet'=>0],['Accept'=>'application/json'])->assertOk()->assertJsonPath('worksheet',0)->assertJsonPath('sample.0.0','Choose the Participants sheet');
-            $mapping=['header'=>false,'columns'=>['full_name'=>0,'participant_role'=>1,'email'=>2]];
-            $this->post('/register/bulk/preview',['ticket_key'=>$ticket['key'],'roster'=>$file(),'mapping'=>json_encode($mapping)],['Accept'=>'application/json'])->assertUnprocessable();
+            // Old headerless workbook still imports for historical review with explicit mapping.
+            $legacyBook=file_get_contents(__DIR__.'/fixtures/r9b/shared.xlsx');
+            $legacyFile=UploadedFile::fake()->createWithContent('old.xlsx',$legacyBook);
+            $inspection=\App\Services\BulkRoster::inspect($legacyFile,$c,0);self::assertSame('Choose the Participants sheet',$inspection['sample'][0][0]);
         }
-        $inspected=$this->post('/register/bulk/preview',['ticket_key'=>$ticket['key'],'roster'=>$file(),'inspect_only'=>'1'],['Accept'=>'application/json'])->assertOk()->assertJsonPath('sample.0.0','TEST ONLY Alpha')->assertJsonPath('width',$excel?3:4);
-        if($excel)$inspected->assertJsonCount(2,'worksheets')->assertJsonPath('worksheet',1)->assertJsonPath('worksheets.1.name','Participants');
-        foreach([['header'=>false,'columns'=>['full_name'=>0,'email'=>0]],['header'=>false,'columns'=>['full_name'=>8]]] as $invalid){try{\App\Services\BulkRoster::parseBytes($csv,$c,$invalid);self::fail('Invalid mapping accepted.');}catch(ValidationException $ex){self::assertArrayHasKey('roster',$ex->errors());}}
-        $preview=$this->post('/register/bulk/preview',['ticket_key'=>$ticket['key'],'roster'=>$file(),'mapping'=>json_encode($mapping)]+$sheet,['Accept'=>'application/json'])->assertOk()->assertJsonCount(4,'members')->assertJsonPath('quote.due',200000)->assertJsonCount($excel?0:1,'duplicate_names')->json();
+        foreach([['header'=>false,'columns'=>['full_name'=>0,'email'=>0]],['header'=>false,'columns'=>['full_name'=>8]]] as $invalid){try{\App\Services\BulkRoster::parseBytes($csv,$c,$invalid);self::fail('Nonstandard mapping accepted.');}catch(ValidationException $ex){self::assertArrayHasKey('roster',$ex->errors());}}
+        $preview=$this->post('/register/bulk/preview',['ticket_key'=>$ticket['key'],'roster'=>$file()],['Accept'=>'application/json'])->assertOk()->assertJsonCount(4,'members')->assertJsonPath('quote.due',200000)->assertJsonCount($excel?0:1,'duplicate_names')->json();
         $data=$this->details(['full_name'=>'TEST ONLY Representative','additional_answers'=>['q0'=>'Sample group answer'],'payment_reference'=>'BULKTEST001','payment_amount'=>'2000.00','ticket_key'=>$ticket['key'],'roster_hash'=>$preview['hash'],'roster_preview_key'=>$preview['preview_key'],'roster'=>$file(),'receipt'=>$this->receipt(),'authority'=>true,'faculty_count'=>1]);
         $this->withCookie($session->getName(),$session->getId());$this->postJson('/register/bulk',array_replace($data,['roster_preview_key'=>(string)\Illuminate\Support\Str::uuid()]))->assertUnprocessable();
         $data['roster']=$file();$data['receipt']=$this->receipt();
         $this->withCookie($session->getName(),$session->getId());$this->post('/register/bulk',$data)->assertRedirect('/register/bulk');
         $r=DB::table('registrations')->where('kind','bulk')->sole();self::assertSame(4,(int)$r->participant_count);self::assertSame(1,(int)$r->declared_faculty_count);
-        $this->assertDatabaseCount('participants',4);$this->assertDatabaseCount('qr_credentials',0);$this->assertDatabaseHas('participants',['registration_id'=>$r->id,'full_name'=>'TEST ONLY Gamma','role'=>'unknown','email'=>'member3@example.invalid','contact_number'=>null]);
+        $this->assertDatabaseCount('participants',4);$this->assertDatabaseCount('qr_credentials',0);$this->assertDatabaseHas('participants',['registration_id'=>$r->id,'full_name'=>'TEST ONLY Gamma','role'=>'professional','email'=>'member3@example.invalid','contact_number'=>'09123456781']);
         $this->assertDatabaseHas('privacy_acknowledgments',['context'=>'bulk_registration','subject_reference'=>$r->public_id]);
         if($unifiedId)$this->assertDatabaseHas('privacy_acknowledgments',['context'=>'bulk_registration','subject_reference'=>$r->public_id,'privacy_policy_id'=>$unifiedId]);
         $claim=DB::table('payment_claims')->where('registration_id',$r->id)->sole();
@@ -194,7 +198,7 @@ final class BulkRegistrationTest extends IntegrationTestCase
         self::assertSame(hash('sha256',$bytes),$original->sha256);
         self::assertSame($bytes,Storage::disk('local')->get($original->storage_path));
         $metadata=json_decode($r->additional_fields,true,512,JSON_THROW_ON_ERROR);
-        self::assertSame('Sample group answer',$metadata['custom_answers'][0]['answer']);self::assertSame($format,$metadata['roster_format']);self::assertSame($excel?1:null,$metadata['roster_worksheet']);
+        self::assertSame('Sample group answer',$metadata['custom_answers'][0]['answer']);self::assertSame($format,$metadata['roster_format']);self::assertNull($metadata['roster_worksheet']);self::assertSame(2,$metadata['roster_schema']);
         $this->get('/manage/registrations/'.$r->id.'/roster-file')->assertOk()->assertDownload('original-roster.'.$format);
 
         $committee=DB::table('users')->insertGetId(['name'=>'TEST ONLY committee','email'=>'bulk-scan@example.invalid','password'=>Hash::make('Integration-only!42'),'email_verified_at'=>now(),'account_type'=>'committee','is_active'=>true,'created_at'=>now(),'updated_at'=>now()]);
@@ -270,11 +274,11 @@ final class BulkRegistrationTest extends IntegrationTestCase
             ->where('rows.total',1)
             ->where('rows.data.0.approved',4)->where('rows.data.0.present',2)
             ->where('rows.data.0.not_checked_in',2)->where('rows.data.0.bulk',4)
-            ->where('rows.data.0.identified_faculty',1)->where('rows.data.0.unknown_role',1));
+            ->where('rows.data.0.identified_faculty',1)->where('rows.data.0.unknown_role',0));
         $csv=$this->get('/manage/reports/csv?view=schools&kind=bulk&status=approved')->assertOk()->streamedContent();
         $records=array_map(fn($line)=>str_getcsv($line,',','"',''),explode("\n",trim($csv)));
         self::assertCount(2,$records);
-        self::assertSame(['TEST ONLY congress','TEST ONLY institution','4','2','2','50.00','0','4','1','1'],$records[1]);
+        self::assertSame(['TEST ONLY congress','TEST ONLY institution','4','2','2','50.00','0','4','1','0'],$records[1]);
         $this->get('/manage/reports?attendance=present&kind=bulk')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',2));
         $this->get('/manage/reports?attendance=not_checked_in&kind=bulk')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',2));
         $this->get('/manage/reports?kind=individual')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',0));
@@ -327,7 +331,7 @@ final class BulkRegistrationTest extends IntegrationTestCase
         $this->postJson('/register/bulk/acknowledge',['revision'=>$c['revision'],'privacy'=>true,'participant_notice'=>true,'terms'=>true,'refund'=>true,'authority'=>true])->assertRedirect('/register/bulk');
         $session=$this->app['session']->driver();$ticket=$session->get('mritcong.bulk.agreement');$this->withCookie($session->getName(),$session->getId())->withCredentials();
         $this->verifyRegistrationEmail('bulk',$this->details()['email']);
-        $file=fn()=>UploadedFile::fake()->createWithContent('roster.csv',"full_name,email\nTEST ONLY Free One,free-one@example.invalid\nTEST ONLY Free Two,free-two@example.invalid\n");
+        $file=fn()=>UploadedFile::fake()->createWithContent('roster.csv',"full_name,email,participant_role,contact_number\nTEST ONLY Free One,free-one@example.invalid,Student,09123456789\nTEST ONLY Free Two,free-two@example.invalid,Faculty,09123456780\n");
         $preview=$this->post('/register/bulk/preview',['ticket_key'=>$ticket['key'],'roster'=>$file()],['Accept'=>'application/json'])->assertOk()->assertJsonPath('quote.due',0)->assertJsonPath('quote.free',2)->json();
         $data=$this->details(['ticket_key'=>$ticket['key'],'roster_hash'=>$preview['hash'],'roster_preview_key'=>$preview['preview_key'],'roster'=>$file(),'authority'=>true]);unset($data['payment_method_id'],$data['payment_reference'],$data['payment_amount']);
         $this->post('/register/bulk',$data)->assertRedirect('/register/bulk');$r=DB::table('registrations')->sole();
@@ -385,7 +389,7 @@ final class BulkRegistrationTest extends IntegrationTestCase
         $this->postJson('/register/bulk/acknowledge',$agreements)->assertUnprocessable();
         $this->postJson($url.'/acknowledge',$agreements)->assertRedirect($url);
         $session=$this->app['session']->driver();$ticket=$session->get('mritcong.bulk.agreement.internal.'.$committee);self::assertIsArray($ticket);$this->withCookie($session->getName(),$session->getId())->withCredentials();
-        $bytes=$excel?$this->rosterWithEmails('inline'):"full_name,email\n".implode("\n",array_map(fn($i)=>'TEST ONLY Member '.$i.',member'.$i.'@example.invalid',range(1,31)))."\n";
+        $bytes=$excel?$this->rosterWithEmails('inline'):"full_name,email,participant_role,contact_number\n".implode("\n",array_map(fn($i)=>'TEST ONLY Member '.$i.',member'.$i.'@example.invalid,Student,09123456789',range(1,31)))."\n";
         $file=fn()=>UploadedFile::fake()->createWithContent('roster.'.($excel?'xlsx':'csv'),$bytes);
         $evidence=fn()=>UploadedFile::fake()->createWithContent('signed.pdf',"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n");
         $preview=$this->post($url.'/preview',['ticket_key'=>$ticket['key'],'roster'=>$file()],['Accept'=>'application/json'])->assertOk()->assertJsonCount($excel?2:31,'members')->assertJsonPath('quote.free',$excel?0:1)->json();

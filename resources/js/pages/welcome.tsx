@@ -1,5 +1,5 @@
 import { Head } from '@inertiajs/react';
-import { ArrowRight, CalendarDays, ClipboardList, GraduationCap, Info, ScanLine, Trophy, UserRound, UsersRound } from 'lucide-react';
+import { ArrowRight, CalendarDays, ClipboardList, GraduationCap, Info, Mail, Phone, ExternalLink, ScanLine, Trophy, UserRound, UsersRound } from 'lucide-react';
 import PublicLayout from '@/layouts/public-layout';
 import PolicyDocument from '@/components/policy-document';
 
@@ -8,7 +8,7 @@ type RegistrationState = { state: 'archived' | 'closed' | 'not_configured' | 'sc
 type ScheduleItem = { id: number; title: string; description: string | null; speaker_name: string | null; speaker_designation: string | null; venue: string | null; starts_at: string; ends_at: string | null };
 type Competition = { title: string; format: string; mechanics: string | null; venue: string | null };
 type Policy = { audience: string; title: string; version: number; content: string };
-type Props = { edition: Edition | null; registration: Record<'individual' | 'bulk' | 'competition', RegistrationState>; schedule: ScheduleItem[]; competitions: Competition[]; publicPolicies: Policy[]; individualAvailable: boolean; bannerUrl: string | null; organizers: string[] };
+type Props = { edition: Edition | null; registration: Record<'individual' | 'bulk' | 'competition', RegistrationState>; schedule: ScheduleItem[]; competitions: Competition[]; publicPolicies: Policy[]; individualAvailable: boolean; bannerUrl: string | null; organizers: string[]; organizerContact: {organization:string;person:string;phone:string;email:string;website:string} };
 const dateLabel = (value: string) => new Intl.DateTimeFormat('en-PH', { dateStyle: 'long', timeZone: 'Asia/Manila' }).format(new Date(`${value}T12:00:00+08:00`));
 const timeLabel = (value: string) => new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Manila' }).format(new Date(value));
 const registrationLabel = (state: RegistrationState) => ({ archived: 'Past Congress · Closed', closed: 'Closed', not_configured: 'Not available yet', scheduled: 'Scheduled', configured_open: 'Check registration requirements' }[state.state]);
@@ -22,7 +22,7 @@ const steps = [
     { title: 'Attend and complete evaluation', description: 'Follow the official attendance, evaluation and certificate requirements for the edition.', Icon: GraduationCap },
 ];
 
-export default function Welcome({ edition, registration, schedule, competitions, publicPolicies, individualAvailable, bannerUrl, organizers }: Props) {
+export default function Welcome({ edition, registration, schedule, competitions, publicPolicies, individualAvailable, bannerUrl, organizers, organizerContact }: Props) {
     return (
         <PublicLayout>
             <Head title="Home" />
@@ -97,7 +97,7 @@ export default function Welcome({ edition, registration, schedule, competitions,
             <section className="mrit-section mrit-section--tint">
                 <div className="mrit-container mrit-path-grid">
                     <article id="privacy" className="mrit-public-card"><h2>Privacy Notices</h2>{publicPolicies.length ? publicPolicies.map(policy => <details key={policy.audience}><summary>{policy.title}</summary><div className="mt-3"><PolicyDocument content={policy.content}/></div></details>) : <p>No public privacy notice has been published for this congress. This page does not accept registration submissions.</p>}</article>
-                    <article id="contact" className="mrit-public-card"><h2>Organizer contact</h2><p>Official contact details will be provided through the authorized congress information channels. No unverified contact details are listed here.</p></article>
+                    <article id="contact" className="mrit-public-card"><h2>Organizer contact</h2><div className="grid w-full gap-3 break-words"><p className="font-semibold">{organizerContact.organization}</p><p>Contact person: {organizerContact.person}</p><div className="flex flex-wrap gap-2"><a className="mrit-button mrit-button--outline" href={'tel:'+organizerContact.phone.replace(/[^0-9+]/g,'')}><Phone size={16} aria-hidden="true"/>{organizerContact.phone}</a><a className="mrit-button mrit-button--outline" href={'mailto:'+organizerContact.email}><Mail size={16} aria-hidden="true"/>{organizerContact.email}</a><a className="mrit-button mrit-button--outline" href={organizerContact.website} target="_blank" rel="noopener noreferrer"><ExternalLink size={16} aria-hidden="true"/>Official organizer page</a></div></div></article>
                 </div>
             </section>
         </PublicLayout>

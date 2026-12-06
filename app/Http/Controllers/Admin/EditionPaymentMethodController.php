@@ -104,6 +104,7 @@ class EditionPaymentMethodController extends Controller
     private function save(Request $request, int $edition, ?int $id)
     {
         $v = $this->validated($request);
+        if ($request->hasFile('qr') && ($v['method_type']!=='e_wallet' || strtolower(trim($v['provider_name']))!=='gcash')) throw ValidationException::withMessages(['qr'=>'Only the GCash payment method supports a payment QR image.']);
         if ($request->hasFile('qr') && $request->boolean('remove_qr')) throw ValidationException::withMessages(['qr' => 'Choose either replace or remove, not both.']);
         if ($request->boolean('is_active')) {
             if (in_array($v['method_type'], ['bank_transfer','e_wallet'], true) && (blank($v['account_name'] ?? null) || blank($v['account_number'] ?? null))) throw ValidationException::withMessages(['account_number' => 'Active bank and wallet methods require the authorized receiving account name and identifier.']);
@@ -129,7 +130,7 @@ class EditionPaymentMethodController extends Controller
             $values['edition_setting_id'] = $draft->id;
             $values['sort_order'] = (int) $v['sort_order'];
             if ($request->hasFile('qr')) $values['payment_qr_path'] = $this->storeQr($request);
-            elseif ($request->boolean('remove_qr')) $values['payment_qr_path'] = null;
+            elseif ($request->boolean('remove_qr') || $v['method_type']!=='e_wallet' || strtolower(trim($v['provider_name']))!=='gcash') $values['payment_qr_path'] = null;
             // QR files are immutable. Old files are retained for published versions and rollback.
             $method->forceFill($values)->save();
             DB::table('audit_logs')->insert([

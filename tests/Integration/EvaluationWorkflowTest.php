@@ -250,7 +250,10 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         $version=DB::table('evaluation_versions')->where('congress_edition_id',$this->edition)->sole();
         $questions=DB::table('evaluation_questions')->where('evaluation_version_id',$version->id)->orderBy('sort_order')->get();$question=$questions[0];
         if ($qa) {
-            $this->post('/manage/certificates/publish',['title'=>'TEST ONLY certificate','artwork'=>UploadedFile::fake()->image('artwork.jpg',1600,900),'expected_version'=>0,'confirmed'=>true,'name_center_x'=>360,'name_baseline_y'=>210,'name_max_width'=>500,'name_font_size'=>32,'name_color'=>'#123456'])->assertRedirect();
+            $image=UploadedFile::fake()->image('artwork.jpg',1600,900);
+            $pdf=\App\Services\CertificatePdf::render(file_get_contents($image->getRealPath()),'TEST ONLY artwork','TEST-ARTWORK',str_repeat('a',64));
+            $this->post('/manage/certificates/preview-artwork',['artwork'=>UploadedFile::fake()->createWithContent('artwork.pdf',$pdf)])->assertOk()->assertHeader('Content-Type','image/jpeg');
+            $this->post('/manage/certificates/publish',['title'=>'TEST ONLY certificate','artwork'=>UploadedFile::fake()->createWithContent('artwork.pdf',$pdf),'expected_version'=>0,'confirmed'=>true,'name_center_x'=>360,'name_baseline_y'=>210,'name_max_width'=>500,'name_font_size'=>32,'name_color'=>'#123456'])->assertRedirect();
             DB::table('edition_settings')->where('id',$this->setting)->update(['certificate_generation_enabled'=>true,'certificate_delivery_enabled'=>true]);
             $this->assertDatabaseCount('certificates',0);
         }

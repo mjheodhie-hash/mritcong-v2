@@ -93,6 +93,7 @@ final class IndividualRegistration
         return ((int)$p[0])*100+(int)str_pad($p[1]??'',2,'0');
     }
 
+    public static function hasPaymentQr(?object $method): bool {return $method && strtolower(trim((string)$method->provider_name))==='gcash' && filled($method->payment_qr_path??null);}
     private function fail(string $message, string $field = 'registration'): never
     {
         throw ValidationException::withMessages([$field=>$message]);
@@ -116,7 +117,7 @@ final class IndividualRegistration
                     return $existing;
                 }
                 $extra=RegistrationQuestions::snapshot($c['questions'],$data['additional_answers']??null);
-                $metadata=$roster?['participant_notice_id'=>$c['privacy']->id,'participant_notice_hash'=>$c['privacy']->content_hash,'representative_confirmed_notice_distribution'=>true,'roster_mapping'=>$ticket['roster_mapping']??null,'roster_format'=>strtolower($roster->getClientOriginalExtension()),'roster_worksheet'=>$ticket['roster_worksheet']??null]:[];
+                $metadata=$roster?['participant_notice_id'=>$c['privacy']->id,'participant_notice_hash'=>$c['privacy']->content_hash,'representative_confirmed_notice_distribution'=>true,'roster_schema'=>2,'roster_mapping'=>$ticket['roster_mapping']??null,'roster_format'=>strtolower($roster->getClientOriginalExtension()),'roster_worksheet'=>$ticket['roster_worksheet']??null]:[];
                 if($extra)$metadata['custom_answers']=$extra;
                 $evidenceBytes=null; $ackTime=null;
                 if ($actor) {
@@ -197,7 +198,7 @@ final class IndividualRegistration
                     'institution_id'=>$institution->id,'institution_name_snapshot'=>$institution->name,'kind'=>$kind,'source'=>$source,'status'=>'pending','encoded_by'=>$actor?->id,'internal_reason'=>$actor?($data['internal_category'].': '.trim($data['internal_reason'])):null,
                     'contact_name'=>$data['full_name'],'contact_email'=>$email,'contact_number'=>$data['contact_number'],
                     'representative_is_authorized'=>(bool)$roster,'additional_fields'=>$metadata?json_encode($metadata,JSON_THROW_ON_ERROR):null,'participant_count'=>$count,'paid_slots'=>$count-$free,'free_slots'=>$free,
-                    'faculty_count_mode'=>$roster?(isset($data['faculty_count'])?'count_only':(in_array('unknown',array_column($members,'role'),true)?'unknown':'member_roles')):'member_roles',
+                    'faculty_count_mode'=>'member_roles',
                     'declared_faculty_count'=>$roster?BulkRoster::faculty($members,$data['faculty_count']??null):($data['role']==='faculty'?1:0),
                     'unit_fee_centavos'=>$fee,'gross_centavos'=>$count*$fee,'discount_centavos'=>$free*$fee,'amount_due_centavos'=>$due,
                     'pricing_snapshot'=>json_encode(['setting_id'=>$s->id,'version'=>$s->version,'early_bird'=>$quote['early'],'fee_centavos'=>$fee,'free_slots'=>$free,'promotion_basis'=>$s->promo_basis],JSON_THROW_ON_ERROR),

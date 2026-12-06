@@ -22,6 +22,34 @@ final class CertificatePdf
         if (!is_string($v['name_color']) || !preg_match('/\A#[a-fA-F0-9]{6}\z/D',$v['name_color'])) throw new \InvalidArgumentException('Use a six-digit name color.');
         return ['renderer'=>'jpeg-overlay-v1']+$v;
     }
+
+    /** Normalize a single-page approved PDF into the same RGB JPEG used by the existing renderer. */
+    public static function pdfArtwork(string $bytes): string
+    {
+        if (!str_starts_with($bytes, '%PDF-') || strlen($bytes)>8388608) throw new \InvalidArgumentException('Upload a valid PDF of at most 8 MB.');
+        $dir=sys_get_temp_dir().DIRECTORY_SEPARATOR.'mritcert-'.bin2hex(random_bytes(16));
+        if (!mkdir($dir,0700)) throw new \InvalidArgumentException('Could not prepare the certificate preview.');
+        $input=$dir.DIRECTORY_SEPARATOR.'input.pdf'; $output=$dir.DIRECTORY_SEPARATOR.'artwork';
+        try {
+            if(file_put_contents($input,$bytes)!==strlen($bytes)) throw new \InvalidArgumentException('Could not read PDF artwork.');
+            $env=['LC_ALL'=>'C','LANG'=>'C'];
+            $info=new \Symfony\Component\Process\Process(['pdfinfo',$input],null,$env,null,10);
+            $info->run();
+            if (!$info->isSuccessful() || !preg_match('/^Pages:\s+1\s*$/m',$info->getOutput()) || !preg_match('/^Encrypted:\s+no\b/m',$info->getOutput())) throw new \InvalidArgumentException('Use a readable, unencrypted PDF with exactly one page.');
+            $render=new \Symfony\Component\Process\Process(['pdftoppm','-f','1','-l','1','-singlefile','-scale-to','2400','-jpeg','-jpegopt','quality=95',$input,$output],null,$env,null,20);
+            $render->disableOutput(); $render->run();
+            $path=$output.'.jpg';
+            if(!$render->isSuccessful() || !is_file($path) || filesize($path)>8388608) throw new \InvalidArgumentException('PDF artwork could not be converted. Use a simpler single-page PDF.');
+            $art=file_get_contents($path);
+            if(!is_string($art)) throw new \InvalidArgumentException('PDF artwork could not be read.');
+            return $art;
+        } catch (\Symfony\Component\Process\Exception\ExceptionInterface $ex) {
+            throw new \InvalidArgumentException('PDF conversion is unavailable or timed out. Ask the administrator to check Poppler, or upload PNG/JPEG artwork.');
+        } finally {
+            foreach ([$input,$output.'.jpg'] as $file) if(is_file($file)) @unlink($file);
+            @rmdir($dir);
+        }
+    }
     public static function render(string $art,string $name,string $ref,string $token,array $layout=[]): string {
         $layout=self::layout($layout);
         $size=@getimagesizefromstring($art);

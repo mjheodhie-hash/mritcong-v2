@@ -25,12 +25,30 @@ final class CertificateController extends Controller
         $e=$this->current();$this->staff($r,$e,'view');$t=$e?$this->template($e->id):null;
         $filters=\App\Services\ManagementList::filters($r,['not_issued','pending','generating','failed','issued']);
         $rows=$e?\App\Services\ManagementList::apply(DB::table('evaluation_submissions as s')->join('participants as p','p.id','=','s.participant_id')->join('registrations as r','r.id','=','s.registration_id')->join('attendance_records as a','a.id','=','s.attendance_record_id')->leftJoin('certificates as c',function($j){$j->on('c.participant_id','=','p.id')->whereNull('c.revoked_at');})->where('s.congress_edition_id',$e->id)->where('r.status','approved')->where('p.status','active')->whereColumn('s.occupant_version','p.occupant_version')->whereNull('s.voided_at')->whereNull('a.voided_at')->select('p.id','p.full_name','s.preferred_certificate_name','r.reference_code', 'c.id as certificate_id','c.status',DB::raw("(SELECT status FROM email_messages em WHERE em.certificate_id=c.id AND em.kind='certificate_issued' ORDER BY em.id DESC LIMIT 1) AS email_status"))->orderBy('p.id'),$filters,['p.full_name','s.preferred_certificate_name','r.reference_code'],'p.full_name','p.id',fn($q,$s)=>$s==='not_issued'?$q->whereNull('c.id'):$q->where('c.status',$s))->paginate(25)->withQueryString():null;
-        return Inertia::render('admin/certificates',['edition'=>$e?->title,'template'=>$t?->title,'version'=>$t?->version??0,'layout'=>CertificatePdf::layout($t?json_decode($t->layout,true,512,JSON_THROW_ON_ERROR):[]),'enabled'=>$e?$this->enabled($e->id):false,'admin'=>$r->user()->can('mritcong.admin'),'rows'=>$rows,'listFilters'=>$filters,]);
+        return Inertia::render('admin/certificates',['edition'=>$e?->title,'template'=>$t?->title,'version'=>$t?->version??0,'layout'=>CertificatePdf::layout($t?json_decode($t->layout,true,512,JSON_THROW_ON_ERROR):[]),'enabled'=>$e?$this->enabled($e->id):false,'admin'=>$r->user()->can('mritcong.admin'),'rows'=>$rows,'listFilters'=>$filters,'csrf'=>csrf_token(),]);
+    }
+    private function preparedArtwork(Request $r): string {
+        $art=file_get_contents($r->file('artwork')->getRealPath());if(!is_string($art)) abort(422,'Artwork could not be read.');
+        if(str_starts_with($art,'%PDF-')) {try{$art=CertificatePdf::pdfArtwork($art);}catch(\InvalidArgumentException $ex){throw \Illuminate\Validation\ValidationException::withMessages(['artwork'=>$ex->getMessage()]);}}
+        $size=@getimagesizefromstring($art);abort_unless($size&&in_array($size[2],[IMAGETYPE_JPEG,IMAGETYPE_PNG],true)&&$size[0]>=1440&&$size[0]<=4000&&abs($size[0]/$size[1]-16/9)<0.005,422,'Upload a single-page 16:9 PDF or a high-resolution 16:9 PNG/JPEG image.');
+        if($size[2]===IMAGETYPE_PNG){
+            $source=@imagecreatefromstring($art);abort_unless($source,422,'PNG artwork could not be decoded.');
+            $canvas=imagecreatetruecolor($size[0],$size[1]);abort_unless($canvas,422,'PNG artwork could not be prepared.');
+            imagefill($canvas,0,0,imagecolorallocate($canvas,255,255,255));imagecopy($canvas,$source,0,0,0,0,$size[0],$size[1]);
+            ob_start();try{$ok=imagejpeg($canvas,null,95);$converted=ob_get_contents();}finally{ob_end_clean();imagedestroy($source);imagedestroy($canvas);}
+            abort_unless($ok&&is_string($converted)&&strlen($converted)<=8388608,422,'Artwork conversion failed or exceeds 8 MB.');$art=$converted;
+        }else{abort_unless(($size['channels']??0)===3,422,'Use RGB JPEG or PNG artwork.');}
+        return $art;
+    }
+    public function previewArtwork(Request $r) {
+        abort_unless($r->user()->can('mritcong.admin')&&$this->current(),403);
+        $r->validate(['artwork'=>'required|file|mimes:pdf,png,jpg,jpeg|max:8192']);
+        return $this->noStore(response($this->preparedArtwork($r),200,['Content-Type'=>'image/jpeg','X-Content-Type-Options'=>'nosniff']));
     }
     public function publish(Request $r) {
-        $v=$r->validate(['title'=>'required|string|max:200','artwork'=>'required|file|mimes:jpg,jpeg|max:8192','expected_version'=>'required|integer|min:0','confirmed'=>'accepted','name_center_x'=>'sometimes|required|integer','name_baseline_y'=>'sometimes|required|integer','name_max_width'=>'sometimes|required|integer','name_font_size'=>'sometimes|required|integer','name_color'=>'sometimes|required|string']);
+        $v=$r->validate(['title'=>'required|string|max:200','artwork'=>'required|file|mimes:pdf,png,jpg,jpeg|max:8192','expected_version'=>'required|integer|min:0','confirmed'=>'accepted','name_center_x'=>'sometimes|required|integer','name_baseline_y'=>'sometimes|required|integer','name_max_width'=>'sometimes|required|integer','name_font_size'=>'sometimes|required|integer','name_color'=>'sometimes|required|string']);
         try{$layout=CertificatePdf::layout($v);}catch(\InvalidArgumentException $ex){throw \Illuminate\Validation\ValidationException::withMessages(['name_center_x'=>$ex->getMessage()]);}
-        $art=file_get_contents($r->file('artwork')->getRealPath());$size=@getimagesizefromstring($art);abort_unless($size&&$size[2]===IMAGETYPE_JPEG&&($size['channels']??0)===3&&$size[0]>=1440&&$size[0]<=4000&&abs($size[0]/$size[1]-16/9)<0.005,422,'Upload a high-resolution 16:9 RGB JPEG.');
+        $art=$this->preparedArtwork($r);
         $path='certificate-artwork/'.Str::uuid().'.jpg';$disk=Storage::disk('local');
         try{DB::transaction(function()use($r,$v,$art,$path,$disk,$layout){$this->lockActor($r);abort_unless($r->user()->can('mritcong.admin'),403);$e=$this->current(true);abort_unless($e,409);$hash=hash('sha256',$art);
             abort_if($hash==='520e7e31e59049bad72963de73c26a73bf9aa3a4fb3eb353723e6a08cfe7297b'&&((int)$e->edition_number!==8||(int)$e->year!==2026),422,'The supplied official artwork belongs to the eighth congress only.');

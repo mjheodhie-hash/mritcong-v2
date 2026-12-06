@@ -62,6 +62,7 @@ class PublicHomeController extends Controller
         return Inertia::render('welcome', [
             'bannerUrl'=>\App\Services\SystemCustomization::mediaUrl($brand,'banner'),
             'organizers'=>\App\Services\SystemCustomization::organizers($brand),
+            'organizerContact'=>\App\Services\SystemCustomization::organizerContact($brand),
             'edition' => $edition ? [
                 'number'=>(int)$edition->edition_number, 'year'=>(int)$edition->year, 'title'=>$edition->title,
                 'theme'=>$edition->theme,'is_qa'=>str_starts_with($edition->slug, 'qa-'),'description'=>$edition->description,

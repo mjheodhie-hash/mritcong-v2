@@ -99,7 +99,7 @@ class RegistrationReviewController extends Controller
         $metadata=json_decode($r->additional_fields??'{}',true,512,JSON_THROW_ON_ERROR);
         $format=pathinfo($f->storage_path,PATHINFO_EXTENSION);
         if($format!==($metadata['roster_format']??'csv'))$this->rosterError('Original roster format changed.');
-        $members=\App\Services\BulkRoster::parseBytes($bytes,['s'=>$setting],$metadata['roster_mapping']??null,$format,$metadata['roster_worksheet']??null,false);
+        $members=\App\Services\BulkRoster::parseBytes($bytes,['s'=>$setting],$metadata['roster_mapping']??null,$format,$metadata['roster_worksheet']??null,($metadata['roster_schema']??1)===2);
         $saved=DB::table('participants')->where('registration_id',$r->id)->orderBy('slot_number')->lockForUpdate()->get();
         if(count($members)!==(int)$r->participant_count||$saved->count()!==count($members))$this->rosterError('Roster count changed.');
         $history=DB::table('participant_revisions')->where('registration_id',$r->id)->orderBy('revision_number')->get()->groupBy('participant_id');

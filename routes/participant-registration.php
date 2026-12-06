@@ -47,6 +47,8 @@ Route::middleware(['auth','verified','can:mritcong.workspace'])
 
     Route::get('/',[\App\Http\Controllers\CertificateController::class,'index']);
 
+    Route::post('/preview-artwork',[\App\Http\Controllers\CertificateController::class,'previewArtwork'])->middleware(['can:mritcong.admin','throttle:12,1,certificate-preview:']);
+
     Route::post('/publish',[\App\Http\Controllers\CertificateController::class,'publish'])
         ->middleware(['can:mritcong.admin','throttle:6,1,certificate-publish:']);
 
@@ -125,6 +127,7 @@ Route::middleware(['auth','verified','can:mritcong.workspace'])->prefix('manage/
 
 Route::prefix('register/competition')->group(function(){
     Route::get('/',[\App\Http\Controllers\CompetitionController::class,'show']);
+    Route::get('/payment-qr/{method}',[\App\Http\Controllers\CompetitionController::class,'paymentQr'])->whereNumber('method')->middleware('throttle:30,1,competition-payment-qr:');
     Route::post('/acknowledge',[\App\Http\Controllers\CompetitionController::class,'acknowledge'])->middleware('throttle:15,1,competition-agreement:');
     Route::post('/',[\App\Http\Controllers\CompetitionController::class,'store'])->middleware('throttle:8,1,competition-submit:');
     Route::post('/restart',[\App\Http\Controllers\CompetitionController::class,'restart'])->middleware('throttle:15,1,competition-restart:');
@@ -135,6 +138,7 @@ Route::middleware(['auth','verified','can:mritcong.workspace'])->prefix('manage/
     Route::get('/{entry}/submission/{submission}',[\App\Http\Controllers\CompetitionController::class,'supporting'])->whereNumber(['entry','submission'])->middleware('throttle:60,1,competition-submission:');
     Route::prefix('internal')->group(function(){
         Route::get('/',[\App\Http\Controllers\CompetitionController::class,'show']);
+        Route::get('/payment-qr/{method}',[\App\Http\Controllers\CompetitionController::class,'paymentQr'])->whereNumber('method')->middleware('throttle:30,1,competition-internal-payment-qr:');
         Route::post('/acknowledge',[\App\Http\Controllers\CompetitionController::class,'acknowledge'])->middleware('throttle:15,1,competition-internal-agreement:');
         Route::post('/',[\App\Http\Controllers\CompetitionController::class,'store'])->middleware('throttle:8,1,competition-internal-submit:');
         Route::post('/restart',[\App\Http\Controllers\CompetitionController::class,'restart'])->middleware('throttle:15,1,competition-internal-restart:');

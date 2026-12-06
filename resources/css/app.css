@@ -113,3 +113,85 @@
         }
     }
 }
+
+/* Shared management rhythm and action affordances, scoped to the authenticated workspace. */
+@layer components {
+    .mrit-workspace main { min-width: 0; width: 100%; max-width: 96rem; margin-inline: auto; }
+    .mrit-workspace main > header { padding-block: .5rem 1rem; border-bottom: 1px solid var(--border); }
+    .mrit-workspace main > header h1 { line-height: 1.2; letter-spacing: -.025em; margin-bottom: .35rem; }
+    .mrit-workspace main > header p { color: var(--muted-foreground); overflow-wrap: anywhere; }
+    .mrit-workspace main > section.rounded-xl, .mrit-workspace main > form.rounded-xl { padding: clamp(1rem, 2vw, 1.5rem); box-shadow: 0 2px 10px rgb(0 0 0 / .035); }
+    .mrit-workspace main section h2, .mrit-workspace main form h2 { line-height: 1.4; overflow-wrap: anywhere; }
+    .mrit-workspace main label { min-width: 0; overflow-wrap: anywhere; }
+    .mrit-workspace main :is(input:not([type=checkbox]):not([type=radio]):not([type=color]),select,textarea) { min-width: 0; max-width: 100%; }
+    .mrit-workspace main :is(input:not([type=checkbox]):not([type=radio]):not([type=color]),select) { min-height: 2.65rem; }
+    .mrit-workspace main input[type=file] { padding: .5rem; }
+    .mrit-workspace main input[type=file]::file-selector-button { margin-inline-end: .75rem; border: 1px solid var(--border); background: var(--muted); color: var(--foreground); padding: .5rem .75rem; border-radius: .5rem; cursor: pointer; }
+    .mrit-workspace main input::placeholder,.mrit-workspace main textarea::placeholder { color: var(--muted-foreground); opacity: .8; }
+    .mrit-workspace main table { border-collapse: separate; border-spacing: 0; }
+    .mrit-workspace main th { background: var(--muted); padding: .7rem .75rem; font-weight: 700; vertical-align: top; }
+    .mrit-workspace main td { padding: .7rem .75rem; vertical-align: top; overflow-wrap: anywhere; }
+    .mrit-workspace main tbody tr:hover { background: color-mix(in srgb,var(--muted) 50%,transparent); }
+    .mrit-workspace main .mrit-workspace-action { display: inline-flex; align-items: center; justify-content: center; min-height: 2.35rem; padding: .4rem .75rem; margin-block: .125rem; border: 1px solid var(--border); border-radius: .5rem; background: var(--card); font-size: .8125rem; font-weight: 650; text-decoration: none; line-height: 1.35; cursor: pointer; }
+    .mrit-workspace main .mrit-workspace-action:hover:not(:disabled) { background: var(--accent); border-color: var(--primary); }
+    .mrit-workspace main .mrit-workspace-action:disabled { cursor: not-allowed; opacity: .5; }
+    @media(max-width:640px) { .mrit-workspace main > section.rounded-xl,.mrit-workspace main > form.rounded-xl { padding: 1rem; } .mrit-workspace main .mrit-workspace-action { min-height: 2.75rem; } .mrit-workspace main th,.mrit-workspace main td { padding: .65rem .5rem; } }
+}
+
+/* IT-ConReg (7) design patterns, using the actual published appearance tokens. */
+:root {
+    --mrit-motion: 160ms;
+    --mrit-ease: cubic-bezier(.2,.75,.25,1);
+    --mrit-card-shadow: 0 1px 3px color-mix(in srgb,var(--foreground) 7%,transparent);
+    --mrit-raised-shadow: 0 8px 24px color-mix(in srgb,var(--brand-deep) 10%,transparent);
+}
+.mrit-workspace main > header { padding: clamp(.875rem,2vw,1.5rem); border: 1px solid var(--border); border-radius: 1rem; background: var(--card); box-shadow: var(--mrit-card-shadow); }
+.mrit-workspace main > header h1 { font-size: clamp(1.45rem,2.5vw,2rem); font-weight: 800; color: var(--foreground); }
+.mrit-workspace main > header p { max-width: 76ch; line-height: 1.6; }
+.mrit-workspace main > :is(section,form).rounded-xl { border-radius: 1rem; box-shadow: var(--mrit-card-shadow); }
+.mrit-workspace main :is(section,form) > h2 { margin-bottom: .55rem; font-weight: 750; letter-spacing: -.015em; }
+.mrit-workspace main :is(section,form) > h2 + p { line-height: 1.6; max-width: 85ch; }
+.mrit-workspace main th { font-size: .75rem; letter-spacing: .025em; color: var(--muted-foreground); }
+.mrit-workspace main td { line-height: 1.5; }
+.mrit-workspace main :is(td,th) > :is(button,a) { white-space: normal; }
+:is(.mrit-workspace main,.mrit-public,.mrit-auth) :is(input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=hidden]),select,textarea) { transition: border-color var(--mrit-motion),box-shadow var(--mrit-motion),background-color var(--mrit-motion); }
+:is(.mrit-workspace main,.mrit-public) :is(input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=hidden]),select,textarea):focus { border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in srgb,var(--ring) 17%,transparent); }
+:is(.mrit-workspace main,.mrit-public) :is(input,textarea)::placeholder { font-weight: 400; }
+.mrit-workspace main input[type=file]::file-selector-button { background: var(--accent); color: var(--accent-foreground); font-weight: 650; }
+.mrit-workspace main .mrit-workspace-action { font-weight: 700; border-radius: .65rem; box-shadow: var(--mrit-card-shadow); }
+:is(.mrit-workspace main,.mrit-public,.mrit-auth,.mrit-personnel-card) :is(button:not([role=switch]):not([role=checkbox]),.mrit-button,.mrit-workspace-action,[data-slot=button]) { transition: background-color var(--mrit-motion),color var(--mrit-motion),border-color var(--mrit-motion),box-shadow var(--mrit-motion),transform var(--mrit-motion) var(--mrit-ease); }
+:is(.mrit-workspace main,.mrit-public,.mrit-auth) :is(button:disabled,[aria-disabled=true]) { cursor: not-allowed; }
+.mrit-public .mrit-button { font-weight: 750; border-radius: .75rem; }
+.mrit-public .mrit-button--outline { box-shadow: var(--mrit-card-shadow); }
+.mrit-public .mrit-button--primary { background-image: linear-gradient(135deg,var(--primary),color-mix(in srgb,var(--primary) 84%,var(--brand-deep))); }
+.mrit-public .mrit-public-card { box-shadow: var(--mrit-card-shadow); transition: transform var(--mrit-motion) var(--mrit-ease),box-shadow var(--mrit-motion),border-color var(--mrit-motion); }
+.mrit-public .mrit-public-card .mrit-icon-tile { border: 1px solid color-mix(in srgb,var(--primary) 10%,transparent); }
+.mrit-public #participant-registration .mrit-public-card { align-items: stretch; }
+.mrit-public #participant-registration .mrit-public-card .mrit-icon-tile { align-self: flex-start; }
+.mrit-public #participant-registration .mrit-button { margin-top: auto; }
+.mrit-public .mrit-public-card details { width: 100%; min-width: 0; }
+.mrit-public .mrit-public-card summary { cursor: pointer; font-weight: 650; padding-block: .6rem; }
+.mrit-public .mrit-registration-info { border-radius: .65rem; }
+.mrit-public .mrit-register-menu { box-shadow: var(--mrit-raised-shadow); }
+[data-slot=sidebar-menu-button] { transition: background-color var(--mrit-motion),color var(--mrit-motion),box-shadow var(--mrit-motion); }
+[data-slot=sidebar-menu-button][data-active=true] { box-shadow: inset 3px 0 var(--primary); }
+[data-slot=sidebar-group-label] { font-weight: 700; letter-spacing: .055em; text-transform: uppercase; }
+[data-slot=sidebar-content] { scrollbar-width: thin; }
+.mrit-workspace-notice { border-radius: .85rem; }
+@keyframes mrit-enter { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+@media (prefers-reduced-motion: no-preference) {
+    .mrit-public .mrit-hero-grid > :first-child, .mrit-auth .mrit-auth-form-wrap { animation: mrit-enter 240ms var(--mrit-ease) both; }
+    .mrit-public .mrit-register-menu:not([hidden]), .mrit-workspace-notice { animation: mrit-enter var(--mrit-motion) var(--mrit-ease) both; }
+    @media (hover: hover) and (pointer: fine) {
+        .mrit-public :is(.mrit-feature-grid,.mrit-path-grid,.mrit-steps) > .mrit-public-card:hover { transform: translateY(-3px); box-shadow: var(--mrit-raised-shadow); border-color: color-mix(in srgb,var(--primary) 35%,var(--border)); }
+        :is(.mrit-workspace main,.mrit-public,.mrit-auth) :is(.mrit-button,.mrit-workspace-action,button[data-slot=button]):not(:disabled):not([aria-disabled=true]):hover { transform: translateY(-1px); }
+        :is(.mrit-workspace main,.mrit-public,.mrit-auth) :is(.mrit-button,.mrit-workspace-action,button[data-slot=button]):not(:disabled):not([aria-disabled=true]):active { transform: translateY(0); }
+    }
+}
+@media(max-width:640px) {
+    .mrit-workspace main > header { padding: 1rem; }
+    .mrit-workspace main .mrit-workspace-action { min-height: 44px; }
+    .mrit-public .mrit-public-card { padding: 1.25rem; }
+    .mrit-public #participant-registration .mrit-button { width: 100%; }
+    .mrit-public .mrit-public-card :is(p,a,summary) { overflow-wrap: anywhere; }
+}

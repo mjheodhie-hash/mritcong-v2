@@ -41,7 +41,7 @@ final class CompetitionController extends Controller
         }
         $limit=$kind==='image'?(int)$s->image_max_bytes:(int)$s->supporting_document_max_bytes;
         [$bytes,$mime,$ext]=$this->receiptBytes($file,(object)['receipt_max_bytes'=>$limit]);
-        if(($kind==='image'&&!in_array($ext,['png','jpg'],true))||($kind!=='image'&&$ext!=='pdf'))throw ValidationException::withMessages([$kind=>'Upload the required file type.']);
+        if(($kind==='image'&&!in_array($ext,['png','jpg'],true))||($kind==='evidence'&&$ext!=='pdf'))throw ValidationException::withMessages([$kind=>$kind==='image'?'Upload a valid PNG, JPG or JPEG image.':'Upload the required document as PDF.']);
         return [$bytes,$mime,$ext];
     }
     private function privateSubmissionValid(?object $f): bool {
@@ -57,7 +57,7 @@ final class CompetitionController extends Controller
         $internal=$r->is('manage/competitions/internal','manage/competitions/internal/*');if($internal)abort_unless($e&&$r->user()?->can('mritcong.competition.manage',$e->id),403);return $internal;
     }
     private function methods(int $setting) {
-        return DB::table('edition_payment_methods')->where('edition_setting_id',$setting)->where('is_active',true)->whereIn('method_type',['bank_transfer','e_wallet'])->orderBy('sort_order')->get(['id','provider_name','account_name','account_number','instructions'])->filter(fn($m)=>filled($m->account_name)&&filled($m->account_number)&&filled($m->instructions))->values();
+        return DB::table('edition_payment_methods')->where('edition_setting_id',$setting)->where('is_active',true)->whereIn('method_type',['bank_transfer','e_wallet'])->orderBy('sort_order')->get(['id','provider_name','account_name','account_number','instructions','payment_qr_path'])->filter(fn($m)=>filled($m->account_name)&&filled($m->account_number)&&filled($m->instructions))->values();
     }
     private function due(object $v,int $n): int { return (int)$v->fee_centavos*($v->fee_basis==='per_contestant'?$n:1); }
     private function receiptValid(?object $file): bool {
@@ -135,6 +135,15 @@ final class CompetitionController extends Controller
         $proof=$selected&&!$internal?\App\Services\RegistrationEmailVerification::proof($ticket,$e,'competition'):null;
         if($selected&&!$internal&&!$proof)return redirect('/register/competition/email');
         return response()->view('public.competition-registration',['verifiedEmail'=>$proof?->email,'config'=>$c,'selected'=>$selected,'ticket'=>$ticket,'reference'=>$r->session()->get($refKey),'internal'=>$internal,'base'=>$base,'revisions'=>$c?$c['versions']->mapWithKeys(fn($v)=>[$v->id=>$this->revision($c['setting'],$v,$c['privacy'],$c['representative'])]):[]])->header('Cache-Control','private, no-store')->header('Referrer-Policy','no-referrer');
+    }
+    public function paymentQr(Request $r,int $method) {
+        $e=$this->current();$internal=$this->internal($r,$e);$ticket=$r->session()->get(self::AGREEMENT.($internal?'.internal':''));
+        abort_unless($e&&$ticket&&now()->timestamp<=(int)($ticket['expires']??0)&&($internal?(int)($ticket['actor']??0)===(int)$r->user()->id:(int)($ticket['edition']??0)===(int)$e->id),404);
+        $c=$this->config($e,(int)$ticket['version'],$internal);abort_unless($c&&hash_equals($c['revision'],$ticket['revision']??'')&&(int)$c['version']->fee_centavos>0,404);
+        if(!$internal)abort_unless(\App\Services\RegistrationEmailVerification::proof($ticket,$e,'competition'),403);
+        $selected=$c['methods']->firstWhere('id',$method);abort_unless(IndividualRegistration::hasPaymentQr($selected),404);$path=$selected->payment_qr_path;
+        abort_unless(is_string($path)&&preg_match('/\Apayment-qr\/[a-f0-9-]{36}\.png\z/D',$path)&&Storage::disk('local')->exists($path),404);
+        return Storage::disk('local')->response($path,'payment-qr.png',['Content-Type'=>'image/png','Cache-Control'=>'private, no-store','X-Content-Type-Options'=>'nosniff'],'inline');
     }
     public function acknowledge(Request $r) {
         $v=$r->validate(['version_id'=>'required|integer|min:1','revision'=>'required|string|size:64','privacy'=>'accepted','representative'=>'accepted','terms'=>'accepted','refund'=>'accepted','authority'=>'accepted']);$e=$this->current();$internal=$this->internal($r,$e);$key=self::AGREEMENT.($internal?'.internal':'');$refKey='competition.reference'.($internal?'.internal':'');$base=$internal?'/manage/competitions/internal':'/register/competition';$c=$this->config($e,(int)$v['version_id'],$internal);abort_unless($c&&hash_equals($c['revision'],$v['revision']),409);
