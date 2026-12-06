@@ -241,6 +241,9 @@ final class BulkRegistrationTest extends IntegrationTestCase
         $scan['request_id']=(string)\Illuminate\Support\Str::uuid();$this->postJson('/manage/attendance/scan',$scan)->assertOk()->assertJsonPath('result','already_scanned');
         $scan['request_id']=(string)\Illuminate\Support\Str::uuid();$scan['selected']=[['id'=>$roster[2]['id'],'version'=>99]];$this->postJson('/manage/attendance/scan',$scan)->assertOk()->assertJsonPath('result','blocked');$this->assertDatabaseCount('attendance_records',2);
         $blocked=$payload;$blocked['replacements']=[array_replace($changes[0],['version'=>$after[0]->occupant_version,'revision'=>(int)DB::table('participant_revisions')->where('participant_id',$after[0]->id)->max('revision_number'),'full_name'=>'TEST ONLY blocked replacement','email'=>null])];$this->postJson($subUrl,$blocked)->assertUnprocessable();
+        $this->get('/manage/attendee-status?kind=bulk&list_search='.urlencode($r->reference_code))->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',4)->where('summary.present',2));
+        $this->get('/manage/attendee-status?kind=bulk&list_status=evaluation_pending')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',2));
+        $this->get('/manage/attendee-status?kind=bulk&list_status=attendance_pending')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',2));
         $query='/manage/reports?view=schools&kind=bulk&status=approved';
         $this->get($query)->assertOk()->assertInertia(fn ($page) => $page
             ->where('rows.total',1)

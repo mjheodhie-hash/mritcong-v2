@@ -211,10 +211,12 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         DB::table('edition_memberships')->insert(['user_id'=>$committee,'congress_edition_id'=>$this->edition,'committee_role'=>'competition_committee','is_active'=>true,'assigned_by'=>$this->admin,'activated_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);
         $this->adminBrowser($committee);
         $this->postJson($url,$data)->assertForbidden();
+        $this->get('/manage/attendee-status')->assertForbidden();
         DB::table('edition_memberships')->where('user_id',$committee)->update(['is_active'=>false,'deactivated_at'=>now()]);
         DB::table('edition_memberships')->insert(['user_id'=>$committee,'congress_edition_id'=>$this->edition,'committee_role'=>'registration_committee','is_active'=>true,'assigned_by'=>$this->admin,'activated_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);
         $this->adminBrowser($committee);
         $this->postJson($url,$data)->assertOk()->assertJsonPath('result','blocked');
+        $this->get('/manage/attendee-status?list_status=attendance_pending')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',1)->where('summary.present',0));
         $this->travel(1)->days();
 
         $this->adminBrowser($committee);
@@ -234,6 +236,9 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         $this->get('/manage/attendance?list_search='.urlencode($r->reference_code).'&list_status=keyboard_scanner&list_sort=asc')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',1)->where('rows.data.0.reference_code',$r->reference_code));
         $this->get('/manage/evaluation?list_status=not_submitted&list_sort=desc')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',1));
         $this->get('/manage/evaluation?list_status=submitted')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',0));
+        $this->get('/manage/attendee-status?list_status=evaluation_pending&kind=individual')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',1)->where('rows.data.0.id',$p->id)->where('summary.present',1));
+        $this->get('/manage/attendee-status?kind=bulk')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',0));
+        $this->get('/manage/attendee-status?list_status=invalid')->assertUnprocessable();
         $this->postJson('/manage/evaluation/publish',['title'=>'TEST ONLY evaluation','instructions'=>'TEST ONLY instructions','questions'=>[['prompt'=>'TEST ONLY rating','type'=>'scale'],['prompt'=>'TEST ONLY single','type'=>'single_choice','options'=>['Yes','No']],['prompt'=>'TEST ONLY multiple','type'=>'multiple_choice','options'=>['Learning','Networking']],['prompt'=>'TEST ONLY short','type'=>'short_text'],['prompt'=>'TEST ONLY feedback','type'=>'long_text']],'expected_version'=>0,'confirmed'=>true])->assertRedirect();
         $version=DB::table('evaluation_versions')->where('congress_edition_id',$this->edition)->sole();
         $questions=DB::table('evaluation_questions')->where('evaluation_version_id',$version->id)->orderBy('sort_order')->get();$question=$questions[0];
@@ -344,6 +349,15 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         $verification=\Illuminate\Support\Facades\Crypt::decryptString($cert->verification_token_ciphertext);
         $this->post('/certificate/verify',['code'=>$verification])->assertOk()->assertSee('Valid certificate')->assertDontSee($cert->recipient_name);
         $this->get('/certificate/download')->assertForbidden();
+        $this->get('/manage/attendee-status?list_status=certificate_issued')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',1)->where('rows.data.0.email_status','accepted')->where('rows.data.0.pdf_requested_at',null));
+        $this->postJson('/evaluation/access',['code'=>$newCode])->assertRedirect('/evaluation');
+        $session=$this->app['session']->driver();
+        $this->withCookie($session->getName(),$session->getId());
+        $this->get('/certificate/download')->assertOk();
+        $this->get('/certificate/download')->assertOk();
+        self::assertSame(1,DB::table('audit_logs')->where('action','certificate.personal_pdf_requested')->where('subject_id',(string)$cert->id)->count());
+        $this->adminBrowser();
+        $this->get('/manage/attendee-status?list_status=pdf_requested')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',1)->where('summary.pdf_requested',1));
         $this->postJson('/manage/certificates/'.$cert->id.'/revoke',['password'=>'Integration-only!42','confirmed'=>true,'reason'=>'TEST ONLY revocation'])->assertRedirect();
         $this->post('/certificate/verify',['code'=>$verification])->assertOk()->assertSee('Not verified');
         $this->get('/manage/certificates/'.$cert->id.'/download')->assertNotFound();

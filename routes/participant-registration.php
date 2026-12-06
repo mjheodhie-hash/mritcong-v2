@@ -66,6 +66,7 @@ Route::post('/evaluation/access',[\App\Http\Controllers\EvaluationController::cl
 Route::post('/evaluation/submit',[\App\Http\Controllers\EvaluationController::class,'submit'])->middleware('throttle:10,1');
 Route::middleware(['auth','verified','can:mritcong.workspace'])->group(function(){
     Route::get('/manage/evaluation',[\App\Http\Controllers\EvaluationController::class,'index'])->name('evaluation.index');
+    Route::get('/manage/attendee-status',[\App\Http\Controllers\EvaluationController::class,'attendeeStatus'])->name('attendee-status.index');
     Route::post('/manage/evaluation/publish',[\App\Http\Controllers\EvaluationController::class,'publish'])->middleware(['can:mritcong.admin','throttle:6,1']);
     Route::post('/manage/evaluation/{participant}/access',[\App\Http\Controllers\EvaluationController::class,'issue'])->whereNumber('participant')->middleware('throttle:30,1');
     Route::get('/manage/reports',[\App\Http\Controllers\CongressReportController::class,'index'])->name('reports.index');
