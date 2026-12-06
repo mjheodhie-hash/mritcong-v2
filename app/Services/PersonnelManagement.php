@@ -95,6 +95,35 @@ final class PersonnelManagement
         });
     }
 
+    /** Emergency password recovery is a trusted console operation, never a public route. */
+    public function recoverAdministratorPassword(int $id, int $generation, string $email, string $password, string $reason): void
+    {
+        if (!app()->runningInConsole()) $this->reject('Console access is required.');
+        if (config('hashing.driver') !== 'argon2id' || !in_array('argon2id', password_algos(), true)) $this->reject('Argon2id hashing is required.');
+        \Illuminate\Support\Facades\Validator::make(['password'=>$password,'reason'=>$reason], [
+            'password'=>['required','string','max:128',\Illuminate\Validation\Rules\Password::min(12)->mixedCase()->numbers()->symbols()],
+            'reason'=>['required','string','min:10','max:500'],
+        ])->validate();
+        $hash = Hash::make($password);
+        if (password_get_info($hash)['algoName'] !== 'argon2id') $this->reject('Unexpected password hashing algorithm.');
+        DB::transaction(function () use ($id,$generation,$email,$hash,$reason) {
+            $admin = DB::table('users')->where('account_type','super_admin')->where('is_active',true)->lockForUpdate()->sole();
+            if ((int)$admin->id !== $id || (int)$admin->session_generation !== $generation || $admin->email !== $email || !$admin->email_verified_at) $this->reject('Active verified administrator changed or does not match.');
+            $now = now();
+            DB::table('users')->where('id',$id)->update(['password'=>$hash,'session_generation'=>$generation+1,'remember_token'=>Str::random(60),'updated_at'=>$now]);
+            if (config('session.driver') === 'database' && (config('session.connection') ?: config('database.default')) === config('database.default')) {
+                DB::table(config('session.table','sessions'))->where('user_id',$id)->delete();
+            }
+            DB::table(config('auth.passwords.users.table','password_reset_tokens'))->whereRaw('lower(email) = ?',[Str::lower($email)])->delete();
+            DB::table('email_messages')->where('recipient_user_id',$id)->where('kind','password_reset')->where('status','pending')->update([
+                'status'=>'cancelled','cancelled_at'=>$now,'last_error_code'=>'administrator_emergency_recovery','payload_ciphertext'=>null,'payload_purged_at'=>$now,'updated_at'=>$now,
+            ]);
+            DB::table('audit_logs')->insert(['public_id'=>(string)Str::uuid(),'actor_type'=>'system','module'=>'authentication','action'=>'personnel.administrator_emergency_recovery',
+                'subject_type'=>'user','subject_id'=>(string)$id,'result'=>'success','reason'=>$reason,'before_values'=>json_encode(['session_generation'=>$generation]),
+                'after_values'=>json_encode(['session_generation'=>$generation+1]),'metadata'=>json_encode(['source'=>'authorized_artisan_console']),'occurred_at'=>$now]);
+        });
+    }
+
     public function change(int $adminId, int $userId, string $action, array $data): void
     {
         abort_unless(in_array($action, self::ACTIONS, true), 404);

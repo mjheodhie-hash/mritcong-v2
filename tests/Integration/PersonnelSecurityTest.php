@@ -437,6 +437,37 @@ final class PersonnelSecurityTest extends IntegrationTestCase
         $this->assertGuest('web');
     }
 
+    public function test_console_administrator_recovery_preserves_identity_and_revokes_sessions(): void
+    {
+        $id=$this->admin->id; $service=app(PersonnelManagement::class);
+        $before=DB::table('users')->where('id',$id)->sole();
+        DB::table('sessions')->insert(['id'=>'test-recovery-session','user_id'=>$id,'payload'=>'TEST ONLY','last_activity'=>now()->timestamp]);
+        DB::table('password_reset_tokens')->insert(['email'=>$before->email,'token'=>Hash::make('TEST ONLY'),'created_at'=>now()]);
+        $new='Emergency-only!42';
+        try {
+            $service->recoverAdministratorPassword($this->committee->id,0,$this->committee->email,$new,'TEST ONLY incident recovery');
+            self::fail('Committee account must not be recovered as administrator.');
+        } catch (\Illuminate\Validation\ValidationException) {}
+        $service->recoverAdministratorPassword($id,(int)$before->session_generation,$before->email,$new,'TEST ONLY incident recovery');
+        $after=DB::table('users')->where('id',$id)->sole();
+        self::assertTrue(Hash::check($new,$after->password));
+        self::assertSame((int)$before->session_generation+1,(int)$after->session_generation);
+        self::assertSame($before->email,$after->email);
+        self::assertSame($before->email_verified_at,$after->email_verified_at);
+        self::assertSame($before->two_factor_secret,$after->two_factor_secret);
+        self::assertSame($before->two_factor_recovery_codes,$after->two_factor_recovery_codes);
+        self::assertSame('super_admin',$after->account_type);
+        self::assertSame(1,DB::table('users')->where('account_type','super_admin')->where('is_active',true)->count());
+        $this->assertDatabaseMissing('sessions',['id'=>'test-recovery-session']);
+        $this->assertDatabaseMissing('password_reset_tokens',['email'=>$before->email]);
+        $this->assertDatabaseHas('audit_logs',['action'=>'personnel.administrator_emergency_recovery','actor_type'=>'system','subject_id'=>(string)$id]);
+        try {
+            $service->recoverAdministratorPassword($id,(int)$before->session_generation,$before->email,'Another-only!42','TEST ONLY stale recovery');
+            self::fail('Stale generation must be rejected.');
+        } catch (\Illuminate\Validation\ValidationException) {}
+        self::assertTrue(Hash::check($new,DB::table('users')->where('id',$id)->value('password')));
+    }
+
     public function test_pending_two_factor_challenge_cannot_survive_generation_change(): void
     {
         $this->membership($this->edition, self::REG);
