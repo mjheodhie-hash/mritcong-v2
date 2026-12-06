@@ -20,7 +20,7 @@ final class PersonnelManagement
 
     private function snapshot(object $row): array
     {
-        return array_intersect_key((array) $row, array_flip(['id', 'user_id', 'congress_edition_id', 'committee_role', 'is_active', 'assigned_by', 'activated_at', 'deactivated_at', 'session_generation']));
+        return array_intersect_key((array) $row, array_flip(['id', 'user_id', 'congress_edition_id', 'committee_role', 'is_active', 'assigned_by', 'activated_at', 'deactivated_at', 'session_generation', 'account_type']));
     }
 
     private function audit(int $admin, string $action, string $type, int $id, ?int $edition, ?object $before, object $after, string $reason, string $batch, array $metadata = []): void
@@ -44,6 +44,55 @@ final class PersonnelManagement
         ]);
         $this->audit($admin, 'personnel.membership_revoked', 'edition_membership', (int) $membership->id,
             (int) $membership->congress_edition_id, $membership, $after, $reason, $batch);
+    }
+
+    /** Atomically transfer the single active administrator role to an existing verified account. */
+    public function transferAdministrator(int $adminId, int $targetId, array $data): void
+    {
+        DB::transaction(function () use ($adminId, $targetId, $data) {
+            $admin = DB::table('users')->where('id', $adminId)->where('account_type', 'super_admin')
+                ->where('is_active', true)->whereNotNull('email_verified_at')->lockForUpdate()->first();
+            abort_unless($admin, 403);
+            if (!Hash::check($data['current_password'], $admin->password)) {
+                throw ValidationException::withMessages(['current_password' => 'The current password is incorrect.']);
+            }
+            if ($adminId === $targetId) $this->reject('Select a different account.');
+            if ((int) $admin->session_generation !== (int) $data['admin_generation']) $this->reject('Your account changed. Sign in again.');
+            $target = DB::table('users')->where('id', $targetId)->lockForUpdate()->first();
+            if (!$target || !$target->email_verified_at || !in_array($target->account_type, ['super_admin', 'committee'], true)
+                || ($target->account_type === 'committee' && !$target->is_active)
+                || ($target->account_type === 'super_admin' && $target->is_active)) {
+                $this->reject('Select an active, verified committee account or a verified archived administrator.');
+            }
+            if ((int) $target->session_generation !== (int) $data['generation']) $this->reject('The selected account changed. Reload before trying again.');
+            if (!app(PersonnelPrivacy::class)->current()) $this->reject('Publish a valid personnel privacy notice before transferring access.');
+            $reason = $data['reason']; $batch = (string) Str::uuid(); $now = now();
+            // Remove operational committee assignments without changing archived edition history.
+            foreach ([$adminId, $targetId] as $id) {
+                $memberships = DB::table('edition_memberships')->where('user_id', $id)->where('is_active', true)
+                    ->whereIn('congress_edition_id', DB::table('congress_editions')->where('status', '!=', 'archived')->select('id'))->lockForUpdate()->get();
+                foreach ($memberships as $membership) $this->revokeMembership($membership, $adminId, $reason, $batch);
+            }
+            // The partial unique index enforces at most one active administrator; the transaction
+            // makes retirement and activation visible together, or rolls back both on failure.
+            foreach ([$admin, $target] as $account) {
+                $id = (int) $account->id; $active = $id === $targetId;
+                DB::table('users')->where('id', $id)->update([
+                    'account_type' => 'super_admin', 'is_active' => $active, 'deactivated_at' => $active ? null : $now,
+                    'session_generation' => (int) $account->session_generation + 1, 'remember_token' => Str::random(60), 'updated_at' => $now,
+                ]);
+                if (config('session.driver') === 'database' && (config('session.connection') ?: config('database.default')) === config('database.default')) {
+                    DB::table(config('session.table', 'sessions'))->where('user_id', $id)->delete();
+                }
+                DB::table(config('auth.passwords.users.table', 'password_reset_tokens'))->whereRaw('lower(email) = ?', [Str::lower($account->email)])->delete();
+                DB::table('email_messages')->where('recipient_user_id', $id)->where('kind', 'password_reset')->where('status', 'pending')->update([
+                    'status' => 'cancelled', 'cancelled_at' => $now, 'last_error_code' => 'administrator_transfer', 'payload_ciphertext' => null, 'payload_purged_at' => $now, 'updated_at' => $now,
+                ]);
+                $after = DB::table('users')->where('id', $id)->first();
+                $this->audit($adminId, $active ? 'personnel.administrator_activated' : 'personnel.administrator_archived', 'user', $id, null,
+                    $account, $after, $reason, $batch, ['previous_administrator_id' => $adminId, 'next_administrator_id' => $targetId]);
+            }
+        });
     }
 
     public function change(int $adminId, int $userId, string $action, array $data): void

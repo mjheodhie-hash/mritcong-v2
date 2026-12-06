@@ -21,9 +21,22 @@ final class PersonnelManagementController extends Controller
         return Inertia::render('admin/personnel-management', [
             'personnel' => $people,
             'currentEdition' => DB::table('congress_editions')->where('status', 'published')->where('is_current', true)->first(['id', 'title']),
-            'admin' => DB::table('users')->where('id', $request->user()->id)->first(['id', 'name', 'email', 'is_active', 'email_verified_at']),
+            'admin' => DB::table('users')->where('id', $request->user()->id)->first(['id', 'name', 'email', 'is_active', 'email_verified_at', 'session_generation']),
+            'archivedAdministrators' => DB::table('users')->where('account_type', 'super_admin')->where('is_active', false)->orderByDesc('deactivated_at')->get(['id', 'name', 'email', 'email_verified_at', 'deactivated_at', 'session_generation']),
             'status' => $request->session()->get('status'),
         ]);
+    }
+
+    public function transfer(Request $request, int $personnel, PersonnelManagement $service)
+    {
+        $data = $request->validate(['reason' => ['required', 'string', 'max:1000'], 'confirm' => ['accepted'],
+            'current_password' => ['required', 'string', 'max:128', 'current_password'], 'generation' => ['required', 'integer', 'min:0'],
+            'admin_generation' => ['required', 'integer', 'min:0']]);
+        $service->transferAdministrator((int) $request->user()->id, $personnel, $data);
+        \Illuminate\Support\Facades\Auth::guard('web')->logout();
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+        return to_route('login')->with('status', 'Administrator access transferred. The new administrator must sign in.');
     }
 
     public function change(Request $request, int $personnel, string $action, PersonnelManagement $service)

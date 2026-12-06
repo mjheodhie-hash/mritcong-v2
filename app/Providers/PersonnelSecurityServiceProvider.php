@@ -144,7 +144,7 @@ class PersonnelSecurityServiceProvider extends ServiceProvider
                             'occurred_at' => $timestamp,
                         ]);
 
-                        if ($user->account_type === 'committee' && request()->hasSession()) {
+                        if (request()->hasSession()) {
                             request()->session()->put(PersonnelManagement::SESSION_GENERATION, (int) $user->session_generation);
                             request()->session()->forget(PersonnelManagement::CHALLENGE_GENERATION);
                         }

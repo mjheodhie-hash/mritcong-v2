@@ -117,9 +117,7 @@ final class PersonnelSecurityTest extends IntegrationTestCase
         if ($user) {
             $this->actingAs($user->fresh(), 'web');
             $session->put($guard->getName(), $user->id);
-            if ($user->account_type === \App\Enums\AccountType::Committee) {
-                $session->put(PersonnelManagement::SESSION_GENERATION, (int) $user->fresh()->session_generation);
-            }
+            $session->put(PersonnelManagement::SESSION_GENERATION, (int) $user->fresh()->session_generation);
         }
         if ($privacyTicket) {
             $privacy = app(PersonnelPrivacy::class);
@@ -201,6 +199,53 @@ final class PersonnelSecurityTest extends IntegrationTestCase
         $this->action('deactivate', ['generation' => 0], $this->admin->id)->assertNotFound();
         $this->assertDatabaseHas('users', ['id' => $this->admin->id, 'is_active' => true, 'session_generation' => 0]);
         $this->assertDatabaseCount('edition_memberships', 0);
+    }
+
+    public function test_administrator_transfer_preserves_history_and_invalidates_both_accounts(): void
+    {
+        $current = $this->membership($this->edition, self::REG);
+        $historical = $this->membership($this->archived, self::COMP);
+        $url = self::URL.'/'.$this->committee->id.'/transfer-administrator';
+        $data = ['generation' => 0, 'admin_generation' => 0, 'current_password' => self::PASSWORD, 'reason' => 'TEST ONLY turnover', 'confirm' => true];
+        $this->browser($this->committee);
+        $this->getJson(self::URL)->assertForbidden();
+        $oldCommittee = $this->savedSession();
+        $this->postJson($url, $data)->assertForbidden();
+        $this->browser($this->admin);
+        $this->get(self::URL)->assertOk();
+        $oldAdmin = $this->savedSession();
+        $this->postJson($url, array_replace($data, ['generation' => 99]))->assertUnprocessable();
+        $this->postJson($url, array_replace($data, ['current_password' => 'wrong']))->assertUnprocessable();
+        $this->assertDatabaseHas('users', ['id' => $this->admin->id, 'account_type' => 'super_admin', 'is_active' => true]);
+        $this->travel(61)->seconds();
+        $this->postJson($url, $data)->assertRedirect(route('login'));
+        $this->assertGuest('web');
+        $this->assertDatabaseHas('users', ['id' => $this->admin->id, 'account_type' => 'super_admin', 'is_active' => false, 'session_generation' => 1]);
+        $this->assertDatabaseHas('users', ['id' => $this->committee->id, 'account_type' => 'super_admin', 'is_active' => true, 'session_generation' => 1]);
+        self::assertSame(1, DB::table('users')->where('account_type', 'super_admin')->where('is_active', true)->count());
+        $this->assertDatabaseHas('edition_memberships', ['id' => $current, 'is_active' => false]);
+        $this->assertDatabaseHas('edition_memberships', ['id' => $historical, 'is_active' => true]);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'personnel.administrator_archived', 'subject_id' => (string) $this->admin->id]);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'personnel.administrator_activated', 'subject_id' => (string) $this->committee->id]);
+        self::assertFalse(Gate::forUser($this->committee)->allows('mritcong.admin')); // old loaded committee model
+        $this->replay($oldCommittee);
+        $this->getJson(self::URL)->assertUnauthorized();
+        $this->replay($oldAdmin);
+        $this->getJson(self::URL)->assertUnauthorized();
+        // Sign in using the recipient's original credentials, not an impersonated elevated session.
+        $this->browser();
+        $this->postJson('/login', ['email' => $this->committee->email, 'password' => self::PASSWORD, 'acknowledge' => true, 'policy_id' => $this->policy, 'policy_hash' => $this->policyHash])->assertOk();
+        $session = $this->app['session']->driver();
+        $this->withCookie($session->getName(), $session->getId())->withCredentials();
+        $this->get(self::URL)->assertOk()->assertInertia(fn ($page) => $page->where('admin.id', $this->committee->id)->where('archivedAdministrators.0.id', $this->admin->id));
+        $this->travel(61)->seconds();
+        $this->postJson(self::URL.'/'.$this->admin->id.'/transfer-administrator', array_replace($data, ['generation' => 1, 'admin_generation' => 1]))->assertRedirect(route('login'));
+        $this->assertDatabaseHas('users', ['id' => $this->admin->id, 'account_type' => 'super_admin', 'is_active' => true, 'session_generation' => 2]);
+        $this->assertDatabaseHas('users', ['id' => $this->committee->id, 'account_type' => 'super_admin', 'is_active' => false, 'session_generation' => 2]);
+        self::assertSame(1, DB::table('users')->where('account_type', 'super_admin')->where('is_active', true)->count());
+        $this->replay($oldAdmin);
+        $this->getJson(self::URL)->assertUnauthorized();
+        $this->assertDatabaseCount('users', 2);
     }
 
     public function test_sensitive_actions_require_confirmation_password_and_current_generation(): void

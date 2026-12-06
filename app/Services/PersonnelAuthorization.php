@@ -17,7 +17,7 @@ final class PersonnelAuthorization
         $type = DB::table('users')->where('id', $user->getKey())
             ->where('is_active', true)->value('account_type');
 
-        return in_array($type, ['super_admin', 'committee'], true) ? $type : null;
+        return in_array($type, ['super_admin', 'committee'], true) && $user->account_type?->value === $type ? $type : null;
     }
 
     public function allows(User $user, string $ability, mixed $edition = null): bool

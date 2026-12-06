@@ -95,7 +95,7 @@ class EnsureActivePersonnelSession
             return $this->terminateSession($request);
         }
 
-        if ($user && $user->account_type === \App\Enums\AccountType::Committee
+        if ($user && ($user->account_type === \App\Enums\AccountType::Committee || (int) $user->session_generation > 0 || $session->has(PersonnelManagement::SESSION_GENERATION))
             && $session->get(PersonnelManagement::SESSION_GENERATION) !== (int) $user->session_generation) {
             return $this->terminateSession($request);
         }
