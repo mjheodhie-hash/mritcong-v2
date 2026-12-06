@@ -75,9 +75,9 @@ class IndividualRegistrationController extends Controller
         $v=$request->validate(['ticket_key'=>'required|uuid','full_name'=>'required|string|max:255','email'=>'required|email:rfc|max:255',
             'contact_number'=>['required','string','max:40','regex:/^[+0-9().\s-]{7,40}$/D'],
             'institution_id'=>'required|integer','role'=>'required|in:student,faculty,professional,other','role_detail'=>'required|string|max:255',
-            'payment_method_id'=>'required|integer','payment_reference'=>'required|string|max:255',
-            'payment_amount'=>['required','regex:/^\d{1,7}(?:\.\d{1,2})?$/D'],
-            'receipt'=>'required|file|mimes:pdf,png,jpg,jpeg|max:5120']);
+            'payment_method_id'=>($c['fee']>0?'required':'prohibited').'|nullable|integer','payment_reference'=>($c['fee']>0?'required':'prohibited').'|nullable|string|max:255',
+            'payment_amount'=>[$c['fee']>0?'required':'prohibited','nullable','regex:/^\d{1,7}(?:\.\d{1,2})?$/D'],
+            'receipt'=>($c['fee']>0?'required':'prohibited').'|nullable|file|mimes:pdf,png,jpg,jpeg|max:5120']);
         if (strlen(preg_replace('/\D/','',$v['contact_number'])) < 7) throw ValidationException::withMessages(['contact_number'=>'Enter a valid contact number.']);
         if ($actor) $v += $request->validate(['internal_category'=>['required',\Illuminate\Validation\Rule::in($service->internalCategories($c))],'internal_reason'=>'required|string|min:10|max:1000','evidence_confirmed'=>'required|accepted','acknowledged_at'=>'required|date_format:Y-m-d\TH:i','evidence'=>'required|file|mimes:pdf|max:5120']);
         $record=$service->submit($v,$ticket,$request->file('receipt'),null,$actor,$actor?$request->file('evidence'):null);

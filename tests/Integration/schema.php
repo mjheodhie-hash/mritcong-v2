@@ -27,13 +27,16 @@ try {
             }
             $db->statement('LOCK TABLE '.implode(', ',array_map(fn ($name) => '"public"."'.$name.'"',$tables)).' IN ACCESS EXCLUSIVE MODE');
             SchemaState::check($app,$upgrade);
-            $migration = require database_path('migrations/'.SchemaState::SINGLE_DAY.'.php');
-            if ($upgrade) {
-                $migration->up();
-                $db->table('migrations')->insert(['migration'=>SchemaState::SINGLE_DAY,'batch'=>1+(int)$db->table('migrations')->max('batch')]);
-            } else {
-                $migration->down();
-                $db->table('migrations')->where('migration',SchemaState::SINGLE_DAY)->delete();
+            $names=[SchemaState::SINGLE_DAY,SchemaState::FREE_REGISTRATION];
+            foreach ($upgrade?$names:array_reverse($names) as $name) {
+                $migration = require database_path('migrations/'.$name.'.php');
+                if ($upgrade) {
+                    $migration->up();
+                    $db->table('migrations')->insert(['migration'=>$name,'batch'=>1+(int)$db->table('migrations')->max('batch')]);
+                } else {
+                    $migration->down();
+                    $db->table('migrations')->where('migration',$name)->delete();
+                }
             }
             return SchemaState::check($app,!$upgrade);
         });

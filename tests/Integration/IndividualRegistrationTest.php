@@ -252,6 +252,29 @@ final class IndividualRegistrationTest extends IntegrationTestCase
         $this->assertDatabaseHas('qr_credentials',['registration_id'=>$r->id,'kind'=>'individual']);
         $this->get('/manage/registrations/'.$r->id.'/ticket')->assertOk()->assertSee('<svg',false);
     }
+    public function test_free_individual_registration_has_no_payment_and_requires_committee_approval(): void
+    {
+        DB::table('edition_settings')->where('id',$this->setting)->update(['regular_fee_centavos'=>0]);
+        DB::table('edition_payment_methods')->where('id',$this->method)->update(['is_active'=>false]);
+        $service=app(IndividualRegistration::class);$c=$service->configuration();self::assertNotNull($c);
+        $this->postJson('/register/individual/acknowledge',['revision'=>$c['revision'],'privacy'=>true,'terms'=>true,'refund'=>true])->assertRedirect();
+        $session=$this->app['session']->driver();$ticket=$session->get(IndividualRegistration::TICKET);$this->withCookie($session->getName(),$session->getId())->withCredentials();
+        $data=$this->details(['ticket_key'=>$ticket['key']]);unset($data['payment_method_id'],$data['payment_reference'],$data['payment_amount']);
+        $this->postJson('/register/individual',$data+['payment_reference'=>'TEST ONLY unexpected'])->assertUnprocessable()->assertJsonValidationErrors('payment_reference');
+        $this->postJson('/register/individual',$data)->assertRedirect();
+        $r=DB::table('registrations')->sole();$this->assertDatabaseHas('registrations',['id'=>$r->id,'status'=>'pending','paid_slots'=>0,'free_slots'=>1,'amount_due_centavos'=>0]);
+        $this->assertDatabaseHas('participants',['registration_id'=>$r->id,'fee_class'=>'free','slot_fee_centavos'=>0]);
+        $this->assertDatabaseCount('registration_files',0);$this->assertDatabaseCount('payment_claims',0);$this->assertDatabaseCount('payment_transactions',0);
+        $this->adminBrowser();$url='/manage/registrations/'.$r->id.'/review';$decision=['decision'=>'approved','confirmed'=>true,'reason'=>'TEST ONLY reviewed free registration'];
+        $this->postJson($url,$decision)->assertForbidden();
+        $committee=DB::table('users')->insertGetId(['name'=>'TEST ONLY reviewer','email'=>'free-reviewer@example.invalid','password'=>Hash::make('Integration-only!42'),'email_verified_at'=>now(),'account_type'=>'committee','is_active'=>true,'created_at'=>now(),'updated_at'=>now()]);
+        DB::table('edition_memberships')->insert(['user_id'=>$committee,'congress_edition_id'=>$this->edition,'committee_role'=>'registration_committee','is_active'=>true,'assigned_by'=>$this->admin,'activated_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);
+        $this->adminBrowser($committee);$this->get('/manage/registrations')->assertOk()->assertInertia(fn($page)=>$page->where('rows.data.0.claim_id',null));
+        $this->postJson($url,$decision)->assertRedirect();$this->postJson($url,$decision)->assertUnprocessable();
+        $this->assertDatabaseHas('registrations',['id'=>$r->id,'status'=>'approved']);$this->assertDatabaseHas('qr_credentials',['registration_id'=>$r->id,'kind'=>'individual']);
+        $this->assertDatabaseCount('payment_claims',0);$this->assertDatabaseCount('payment_transactions',0);$this->assertDatabaseCount('payment_allocations',0);
+    }
+
     public function test_attendance_is_restricted_to_one_philippine_congress_date(): void
     {
         $attendance = app(\App\Services\IndividualAttendance::class);

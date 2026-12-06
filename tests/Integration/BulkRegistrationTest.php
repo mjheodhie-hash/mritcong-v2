@@ -274,6 +274,26 @@ final class BulkRegistrationTest extends IntegrationTestCase
         $this->get('/manage/reports?edition='.$this->edition.'&view=schools')->assertOk()->assertInertia(fn($page)=>$page->where('rows.data.0.approved',4)->where('rows.data.0.present',2));
     }
 
+    public function test_free_bulk_roster_has_no_payment_records(): void
+    {
+        DB::table('congress_editions')->where('id',$this->edition)->update(['capacity'=>3]);
+        DB::table('edition_settings')->where('id',$this->setting)->update(['public_bulk_enabled'=>true,'bulk_opens_at'=>now()->subHour(),'bulk_closes_at'=>now()->addHours(3),'regular_fee_centavos'=>0,'bulk_promo_enabled'=>true]);
+        DB::table('edition_payment_methods')->where('id',$this->method)->update(['is_active'=>false]);
+        $this->unifiedPolicyFixture();$service=app(IndividualRegistration::class);$c=$service->configuration(false,'bulk');self::assertNotNull($c);
+        $this->postJson('/register/bulk/acknowledge',['revision'=>$c['revision'],'privacy'=>true,'participant_notice'=>true,'terms'=>true,'refund'=>true,'authority'=>true])->assertRedirect('/register/bulk');
+        $session=$this->app['session']->driver();$ticket=$session->get('mritcong.bulk.agreement');$this->withCookie($session->getName(),$session->getId())->withCredentials();
+        $file=fn()=>UploadedFile::fake()->createWithContent('roster.csv',"full_name\nTEST ONLY Free One\nTEST ONLY Free Two\n");
+        $preview=$this->post('/register/bulk/preview',['ticket_key'=>$ticket['key'],'roster'=>$file()],['Accept'=>'application/json'])->assertOk()->assertJsonPath('quote.due',0)->assertJsonPath('quote.free',2)->json();
+        $data=$this->details(['ticket_key'=>$ticket['key'],'roster_hash'=>$preview['hash'],'roster_preview_key'=>$preview['preview_key'],'roster'=>$file(),'authority'=>true]);unset($data['payment_method_id'],$data['payment_reference'],$data['payment_amount']);
+        $this->post('/register/bulk',$data)->assertRedirect('/register/bulk');$r=DB::table('registrations')->sole();
+        $this->assertDatabaseHas('registrations',['id'=>$r->id,'status'=>'pending','paid_slots'=>0,'free_slots'=>2,'amount_due_centavos'=>0]);
+        self::assertSame(2,DB::table('participants')->where('fee_class','free')->count());$this->assertDatabaseCount('payment_claims',0);
+        $committee=DB::table('users')->insertGetId(['name'=>'TEST ONLY reviewer','email'=>'free-bulk-reviewer@example.invalid','password'=>Hash::make('Integration-only!42'),'email_verified_at'=>now(),'account_type'=>'committee','is_active'=>true,'created_at'=>now(),'updated_at'=>now()]);
+        DB::table('edition_memberships')->insert(['user_id'=>$committee,'congress_edition_id'=>$this->edition,'committee_role'=>'registration_committee','is_active'=>true,'assigned_by'=>$this->admin,'activated_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);
+        $this->adminBrowser($committee);$this->postJson('/manage/registrations/'.$r->id.'/review',['decision'=>'approved','confirmed'=>true,'reason'=>'TEST ONLY reviewed free bulk'])->assertRedirect();
+        $this->assertDatabaseHas('qr_credentials',['registration_id'=>$r->id,'kind'=>'bulk']);$this->assertDatabaseCount('payment_transactions',0);$this->assertDatabaseCount('payment_allocations',0);
+    }
+
     #[\PHPUnit\Framework\Attributes\DataProvider('rosterFormats')]
     public function test_internal_bulk_encoding_and_walk_in_require_policy_and_evidence(bool $excel): void
     {

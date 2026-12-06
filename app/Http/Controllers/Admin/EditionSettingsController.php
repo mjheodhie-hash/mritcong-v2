@@ -198,20 +198,20 @@ class EditionSettingsController extends Controller
                 if ($draft->$key) throw ValidationException::withMessages(['confirmed' => 'Turn off features that are not yet available before publishing.']);
             }
             if ($draft->walk_in_enabled && !$draft->internal_participant_enabled) throw ValidationException::withMessages(['confirmed'=>'Walk-ins require internal participant registration.']);
-            if ($draft->internal_participant_enabled && ($draft->minimum_bulk_size>500 || $draft->regular_fee_centavos <= 0 || blank($draft->registration_terms) || blank($draft->no_refund_policy))) {
-                throw ValidationException::withMessages(['confirmed'=>'Internal registration requires a positive fee, registration terms and refund policy.']);
+            if ($draft->internal_participant_enabled && ($draft->minimum_bulk_size>500 || $draft->regular_fee_centavos === null || blank($draft->registration_terms) || blank($draft->no_refund_policy))) {
+                throw ValidationException::withMessages(['confirmed'=>'Internal registration requires a configured fee (0 for free), registration terms and refund policy.']);
             }
-            if ($draft->public_individual_enabled && (!$draft->individual_opens_at || !$draft->individual_closes_at || $draft->individual_opens_at >= $draft->individual_closes_at || $draft->regular_fee_centavos <= 0 || blank($draft->registration_terms) || blank($draft->no_refund_policy))) {
-                throw ValidationException::withMessages(['confirmed'=>'Individual Registration needs an opening and closing time, a positive fee, registration terms and a refund policy.']);
+            if ($draft->public_individual_enabled && (!$draft->individual_opens_at || !$draft->individual_closes_at || $draft->individual_opens_at >= $draft->individual_closes_at || $draft->regular_fee_centavos === null || blank($draft->registration_terms) || blank($draft->no_refund_policy))) {
+                throw ValidationException::withMessages(['confirmed'=>'Individual Registration needs an opening and closing time, a configured fee (0 for free), registration terms and a refund policy.']);
             }
-            if ($draft->public_bulk_enabled && (!$draft->bulk_opens_at || !$draft->bulk_closes_at || $draft->bulk_opens_at >= $draft->bulk_closes_at || $draft->regular_fee_centavos <= 0 || blank($draft->registration_terms) || blank($draft->no_refund_policy) || $draft->minimum_bulk_size>500)) {
-                throw ValidationException::withMessages(['confirmed'=>'Bulk Registration needs valid opening and closing times, a positive fee, terms, a refund policy and a supported group size (maximum 500 rows).']);
+            if ($draft->public_bulk_enabled && (!$draft->bulk_opens_at || !$draft->bulk_closes_at || $draft->bulk_opens_at >= $draft->bulk_closes_at || $draft->regular_fee_centavos === null || blank($draft->registration_terms) || blank($draft->no_refund_policy) || $draft->minimum_bulk_size>500)) {
+                throw ValidationException::withMessages(['confirmed'=>'Bulk Registration needs valid opening and closing times, a configured fee (0 for free), terms, a refund policy and a supported group size (maximum 500 rows).']);
             }
             if ($draft->internal_competition_enabled && !DB::table('competition_versions')->where('congress_edition_id',$edition)->where('status','published')->whereNotNull('fee_centavos')->exists()) throw ValidationException::withMessages(['confirmed'=>'Internal competition registration needs published mechanics.']);
             if ($draft->public_competition_enabled && (!$draft->competition_opens_at || !$draft->competition_closes_at || $draft->competition_opens_at >= $draft->competition_closes_at || !DB::table('competition_versions')->where('congress_edition_id',$edition)->where('status','published')->whereNotNull('fee_centavos')->exists())) {
                 throw ValidationException::withMessages(['confirmed'=>'Competition Registration requires published competition mechanics with configured fees and valid opening and closing times.']);
             }
-            if (($draft->public_competition_enabled || $draft->internal_competition_enabled) && !DB::table('competition_versions')->where('congress_edition_id',$edition)->where('status','published')->where('fee_centavos',0)->exists() && !DB::table('edition_payment_methods')->where('edition_setting_id',$draft->id)->where('is_active',true)->whereIn('method_type',['bank_transfer','e_wallet'])->get()->contains(fn($m)=>filled($m->account_name)&&filled($m->account_number)&&filled($m->instructions))) {
+            if (($draft->public_competition_enabled || $draft->internal_competition_enabled) && DB::table('competition_versions')->where('congress_edition_id',$edition)->where('status','published')->where('fee_centavos','>',0)->exists() && !DB::table('edition_payment_methods')->where('edition_setting_id',$draft->id)->where('is_active',true)->whereIn('method_type',['bank_transfer','e_wallet'])->get()->contains(fn($m)=>filled($m->account_name)&&filled($m->account_number)&&filled($m->instructions))) {
                 throw ValidationException::withMessages(['confirmed'=>'Paid competition registration requires a configured bank or e-wallet payment method.']);
             }
             if ($draft->bulk_substitution_enabled && (!$draft->substitution_closes_at || blank($draft->substitution_policy) || blank($draft->no_refund_policy))) {
@@ -224,7 +224,7 @@ class EditionSettingsController extends Controller
                 throw ValidationException::withMessages(['confirmed'=>'Certificate generation requires published artwork.']);
             }
             if (($draft->approval_email_enabled || $draft->certificate_delivery_enabled) && !app(\App\Services\CongressDelivery::class)->ready()) {
-                throw ValidationException::withMessages(['confirmed'=>'Email delivery requires an enabled, secure HTTPS deployment with configured SMTP and database queue.']);
+                throw ValidationException::withMessages(['confirmed'=>'Email delivery requires an enabled, secure HTTPS deployment with configured email provider and database queue.']);
             }
             $previous = $rows->first(fn ($r) => $r->status->value === 'published');
             if ($previous) {

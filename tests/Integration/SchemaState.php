@@ -8,6 +8,7 @@ use RuntimeException;
 final class SchemaState
 {
     public const SINGLE_DAY = '2026_12_06_060000_use_single_congress_date';
+    public const FREE_REGISTRATION = '2026_12_06_070000_allow_free_participant_registration';
 
     public static function tables(Application $app): array
     {
@@ -21,10 +22,10 @@ final class SchemaState
         $files = glob(dirname(__DIR__, 2).'/database/migrations/*.php');
         $names = array_map(fn ($file) => basename($file, '.php'), $files ?: []);
         sort($names);
-        if (count($names) !== 14 || end($names) !== self::SINGLE_DAY) {
+        if (count($names) !== 15 || end($names) !== self::FREE_REGISTRATION || !in_array(self::SINGLE_DAY,$names,true)) {
             throw new RuntimeException('Unexpected migration inventory for single-date A7.3.');
         }
-        return $legacy ? array_values(array_diff($names,[self::SINGLE_DAY])) : $names;
+        return $legacy ? array_values(array_diff($names,[self::SINGLE_DAY,self::FREE_REGISTRATION])) : $names;
     }
 
     public static function check(Application $app, bool $legacy = false): array

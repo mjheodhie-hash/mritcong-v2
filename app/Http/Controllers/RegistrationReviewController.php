@@ -28,10 +28,10 @@ class RegistrationReviewController extends Controller
         $search=trim((string)$request->query('search',''));
         $status=(string)$request->query('status','all');
         abort_unless(mb_strlen($search)<=100 && in_array($status,['all','pending','on_hold','approved','rejected','cancelled'],true),422);
-        $rows=$e ? DB::table('registrations as r')->join('payment_claims as c','c.registration_id','=','r.id')
+        $rows=$e ? DB::table('registrations as r')->leftJoin('payment_claims as c','c.registration_id','=','r.id')
             ->leftJoin('edition_payment_methods as m','m.id','=','c.edition_payment_method_id')
             ->where('r.congress_edition_id',$e->id)
-            ->whereNotIn('c.status',['superseded'])
+            ->where(fn($q)=>$q->whereNotIn('c.status',['superseded'])->orWhere(fn($q)=>$q->whereNull('c.id')->where('r.amount_due_centavos',0)))
             ->when($status!=='all',fn($q)=>$q->where('r.status',$status))
             ->when($search!=='',fn($q)=>$q->where(function($q)use($search){
                 $q->where('r.reference_code','ilike','%'.$search.'%')->orWhere('r.contact_name','ilike','%'.$search.'%')
@@ -233,10 +233,10 @@ class RegistrationReviewController extends Controller
 
     public function review(Request $request, int $registration)
     {
-        $v=$request->validate(['decision'=>'required|in:approved,rejected,on_hold','claim_id'=>'required|integer','reason'=>'required|string|max:1000',
-            'verified_reference'=>'required_if:decision,approved|nullable|string|max:255',
-            'verified_amount'=>['required_if:decision,approved','nullable','regex:/^\d{1,7}(?:\.\d{1,2})?$/D'],
-            'verified_paid_at'=>'required_if:decision,approved|nullable|date_format:Y-m-d\TH:i',
+        $v=$request->validate(['decision'=>'required|in:approved,rejected,on_hold','claim_id'=>'nullable|integer','reason'=>'required|string|max:1000',
+            'verified_reference'=>'nullable|string|max:255',
+            'verified_amount'=>['nullable','regex:/^\d{1,7}(?:\.\d{1,2})?$/D'],
+            'verified_paid_at'=>'nullable|date_format:Y-m-d\TH:i',
             'confirmed'=>'exclude_unless:decision,approved|required|accepted','distinct_people_confirmed'=>'nullable|boolean','duplicate_evidence'=>'nullable|string|max:1000','roster_review_version'=>'nullable|string|size:64','internal_evidence_confirmed'=>'nullable|boolean']);
         DB::transaction(function()use($request,$registration,$v){
             $actor=DB::table('users')->where('id',$request->user()->id)->where('is_active',true)->whereNotNull('email_verified_at')->lockForUpdate()->first();
@@ -245,8 +245,10 @@ class RegistrationReviewController extends Controller
             abort_unless($request->user()->can('mritcong.registration.manage',$e->id)||$request->user()->can('mritcong.finance.reconcile',$e->id),403);
             $r=DB::table('registrations')->where('id',$registration)->where('congress_edition_id',$e->id)->lockForUpdate()->first();
             abort_unless($r,404);
-            $c=DB::table('payment_claims')->where('id',$v['claim_id'])->where('registration_id',$r->id)->lockForUpdate()->first();
-            if (!$c || !in_array($c->status,['pending','on_hold'],true)||!in_array($r->status,['pending','on_hold'],true))
+            $free=(int)$r->amount_due_centavos===0 && (int)$r->unit_fee_centavos===0;
+            $c=DB::table('payment_claims')->where('id',$v['claim_id']??null)->where('registration_id',$r->id)->lockForUpdate()->first();
+            if ($free) abort_unless($request->user()->can('mritcong.registration.manage',$e->id),403);
+            if (($free ? (filled($v['claim_id']??null) || DB::table('payment_claims')->where('registration_id',$r->id)->exists()) : (!$c || !in_array($c->status,['pending','on_hold'],true))) || !in_array($r->status,['pending','on_hold'],true))
                 throw ValidationException::withMessages(['decision'=>'This registration has already been reviewed. Reload the list.']);
             $setting=DB::table('edition_settings')->where('id',$r->edition_setting_id)->first();
             $now=now(); $decision=$v['decision']; $duplicateNames=[];
@@ -268,6 +270,8 @@ class RegistrationReviewController extends Controller
                 $current=DB::table('edition_settings')->where('congress_edition_id',$e->id)->where('status','published')->first();
                 if (!$current || ($current->approval_email_enabled && !app(\App\Services\CongressDelivery::class)->ready()))
                     throw ValidationException::withMessages(['decision'=>'Automatic approval email is enabled but delivery is not ready. Restore delivery readiness or publish a version with email disabled.']);
+                if (!$free) {
+                $request->validate(['verified_reference'=>'required|string|max:255','verified_amount'=>['required','regex:/^\d{1,7}(?:\.\d{1,2})?$/D'],'verified_paid_at'=>'required|date_format:Y-m-d\TH:i']);
                 $method=DB::table('edition_payment_methods')->where('id',$c->edition_payment_method_id)->where('edition_setting_id',$r->edition_setting_id)->first();
                 $file=DB::table('registration_files')->where('id',$c->receipt_file_id)->where('registration_id',$r->id)->first();
                 if (!$method || !$file || $file->disk!=='local' || !Storage::disk('local')->exists($file->storage_path)
@@ -288,8 +292,9 @@ class RegistrationReviewController extends Controller
                     'verified_by'=>$actor->id,'verified_at'=>$now,'verification_notes'=>$v['reason'],'status'=>'verified','created_at'=>$now,'updated_at'=>$now]);
                 DB::table('payment_allocations')->insert(['payment_transaction_id'=>$transaction,'registration_id'=>$r->id,'congress_edition_id'=>$e->id,
                     'payment_claim_id'=>$c->id,'amount_centavos'=>$r->amount_due_centavos,'allocated_by'=>$actor->id,'allocated_at'=>$now,'created_at'=>$now,'updated_at'=>$now]);
+                }
             }
-            DB::table('payment_claims')->where('id',$c->id)->update(['status'=>$decision==='approved'?'verified':$decision,
+            if ($c) DB::table('payment_claims')->where('id',$c->id)->update(['status'=>$decision==='approved'?'verified':$decision,
                 'reviewed_by'=>$actor->id,'reviewed_at'=>$now,'review_reason'=>$v['reason'],'updated_at'=>$now]);
             DB::table('registrations')->where('id',$r->id)->update(['status'=>$decision,'reviewed_by'=>$actor->id,'reviewed_at'=>$now,
                 'review_reason'=>$v['reason'],'approved_at'=>$decision==='approved'?$now:null,'updated_at'=>$now]);
@@ -297,7 +302,7 @@ class RegistrationReviewController extends Controller
             DB::table('audit_logs')->insert(['public_id'=>(string)Str::uuid(),'congress_edition_id'=>$e->id,'actor_user_id'=>$actor->id,
                 'actor_type'=>'personnel','actor_role'=>$actor->account_type,'module'=>'registration','action'=>'registration.'.$decision,
                 'subject_type'=>'registration','subject_id'=>(string)$r->id,'result'=>'success','reason'=>$v['reason'],
-                'metadata'=>json_encode(['claim_id'=>$c->id,'previous_status'=>$r->status,'distinct_name_groups_verified'=>count($duplicateNames),'duplicate_evidence'=>$duplicateNames?trim($v['duplicate_evidence']):null],JSON_THROW_ON_ERROR),'occurred_at'=>$now]);
+                'metadata'=>json_encode(['claim_id'=>$c?->id,'previous_status'=>$r->status,'distinct_name_groups_verified'=>count($duplicateNames),'duplicate_evidence'=>$duplicateNames?trim($v['duplicate_evidence']):null],JSON_THROW_ON_ERROR),'occurred_at'=>$now]);
         });
         return back(303);
     }

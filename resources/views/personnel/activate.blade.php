@@ -4,10 +4,10 @@
 </head>
 <body class="mrit-personnel-document"><main class="mrit-personnel-card">
 @include('personnel.auth-brand')
-<h1>Activate personnel account</h1>
+<h1 id="activation-title">{{ $error ? 'Unable to activate account' : 'Checking invitation' }}</h1>
 @if($error)<p role="alert" class="error">{{ $error }}</p>@endif
 @if(!$error)
-<p>Set your password to activate your personnel account. You will review and acknowledge the Personnel Privacy Notice when signing in.</p>
+<p id="activation-instructions" hidden style="display:none">Set your password to activate your personnel account. You will review and acknowledge the Personnel Privacy Notice when signing in.</p>
 <form method="POST" action="{{ route('personnel.invitations.activate',['invitation'=>$invitation]) }}" id="activate-form" autocomplete="off">
 @csrf
 <input type="hidden" name="token" id="token" value="">
@@ -19,21 +19,27 @@
 <button id="submit" type="submit" disabled>Activate account</button>
 </fieldset>
 <p role="status" id="link-status">Checking invitation link…</p>
-</form><noscript><p>JavaScript is required to securely read the invitation token from your link.</p></noscript>
+</form><p id="used-link-action" hidden style="display:none"><a href="{{ route('login') }}">Sign in</a></p><noscript><p>JavaScript is required to securely read the invitation token from your link.</p></noscript>
 <script>
 (() => {
  const secret = location.hash.slice(1); history.replaceState(null,'',location.pathname);
  const token = document.getElementById('token'), button = document.getElementById('submit'), status = document.getElementById('link-status');
  const form = document.getElementById('activate-form'), fields = document.getElementById('password-fields');
+ const title = document.getElementById('activation-title'), instructions = document.getElementById('activation-instructions'), login = document.getElementById('used-link-action');
+ function failure(message) {
+   status.textContent = message;
+   title.textContent = message.includes('already been used') ? 'Account already activated' : message.includes('has expired') ? 'Invitation expired' : message.includes('no longer valid') ? 'Invitation cancelled' : message.toLowerCase().includes('invalid') ? 'Invalid invitation link' : 'Unable to check invitation';
+   login.hidden = !message.includes('already been used'); login.style.display = login.hidden ? 'none' : '';
+ }
  async function checkLink() {
-   if (!/^[a-f0-9]{64}$/.test(secret)) { status.textContent = 'Invalid invitation link. Reopen the full link from your email.'; return; }
+   if (!/^[a-f0-9]{64}$/.test(secret)) { failure('Invalid invitation link. Reopen the full link from your email.'); return; }
    try {
      const response = await fetch(form.action, {method:'POST', credentials:'same-origin', cache:'no-store', headers:{'Accept':'application/json','Content-Type':'application/json','X-CSRF-TOKEN':form.querySelector('[name="_token"]').value}, body:JSON.stringify({operation:'check_link',token:secret})});
-     if (response.status === 429) { status.textContent = 'Too many attempts. Reopen the invitation link in a minute.'; return; }
+     if (response.status === 429) { failure('Too many attempts. Reopen the invitation link in a minute.'); return; }
      const result = await response.json();
-     if (!response.ok || result.valid !== true) { status.textContent = response.status === 422 && typeof result.message === 'string' ? result.message : 'Cannot check your invitation right now. Reopen your email link to try again.'; return; }
-     token.value = secret; fields.hidden = false; fields.style.display = ''; fields.disabled = false; button.disabled = false; status.textContent = 'Invitation verified. Set your password.';
-   } catch { status.textContent = 'Cannot check your invitation right now. Reopen your email link to try again.'; }
+     if (!response.ok || result.valid !== true) { failure(response.status === 422 && typeof result.message === 'string' ? result.message : 'Cannot check your invitation right now. Reopen your email link to try again.'); return; }
+     title.textContent = 'Activate personnel account'; instructions.hidden = false; instructions.style.display = ''; token.value = secret; fields.hidden = false; fields.style.display = ''; fields.disabled = false; button.disabled = false; status.textContent = 'Invitation verified. Set your password.';
+   } catch { failure('Cannot check your invitation right now. Reopen your email link to try again.'); }
  }
  void checkLink();
  const p = document.getElementById('password'), c = document.getElementById('password_confirmation');

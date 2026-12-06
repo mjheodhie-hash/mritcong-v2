@@ -65,7 +65,7 @@ function RegistrationForm({c,keyValue,internal,path,walkIn}:{c:Config;keyValue:s
                 <Field label={`Signed privacy, terms, refund and authorization evidence (PDF, max ${(c.evidenceLimit/1048576).toFixed(1)} MB)`} error={form.errors.evidence}><input required type="file" accept=".pdf" className={input} onChange={e=>form.setData('evidence',e.target.files?.[0]??null)}/></Field>
                 <label className="flex items-start gap-2 text-sm"><input required type="checkbox" checked={form.data.evidence_confirmed} onChange={e=>form.setData('evidence_confirmed',e.target.checked)}/>I verified the actual attendee's identity, authorization (or permitted onsite walk-in) and signed current agreements. {form.data.internal_category==='walk_in'&&'I also verified the onsite attendee and published walk-in permission.'}</label>
             </section>}
-            <section className="space-y-4 rounded-xl border bg-accent/30 p-4">
+            {c.fee===0?<p className="rounded-lg border p-4 font-semibold">Free registration. No payment or receipt is needed.</p>:<section className="space-y-4 rounded-xl border bg-accent/30 p-4">
                 <h3 className="font-heading text-lg font-bold">Payment details</h3><p className="text-2xl font-bold text-primary">{money(c.fee)}</p>
                 <Field label="Payment method" error={form.errors.payment_method_id}><select className={input} required value={form.data.payment_method_id} onChange={e=>form.setData('payment_method_id',e.target.value)}><option value="">Select payment method</option>{c.methods.map(m=><option key={m.id} value={m.id}>{m.provider_name}</option>)}</select></Field>
                 {method&&<div className="rounded-lg border bg-white p-3"><p><strong>{method.provider_name}</strong></p><p>Account name: {method.account_name}</p><p>Account number: {method.account_number}</p><p className="whitespace-pre-wrap">{method.instructions}</p>{method.qr&&<img className="mt-3 max-h-64 max-w-full" src={method.qr} alt="Official payment QR code"/>}</div>}
@@ -75,12 +75,12 @@ function RegistrationForm({c,keyValue,internal,path,walkIn}:{c:Config;keyValue:s
                 </div>
                 <Field label={`Receipt (PDF, PNG or JPG, max ${(c.receiptLimit/1048576).toFixed(1)} MB)`} error={form.errors.receipt}><input className={input} required type="file" accept=".pdf,.png,.jpg,.jpeg" onChange={e=>form.setData('receipt',e.target.files?.[0]??null)}/></Field>
                 <p className="text-sm">Your payment will be checked manually. Uploading a receipt does not confirm payment.</p>
-            </section>
+            </section>}
         </div>
         {review&&<div className="space-y-2 rounded-xl border p-4 text-sm break-words">{internal&&<><p><strong>Internal reason:</strong> {form.data.internal_category} — {form.data.internal_reason}</p><p><strong>Acknowledged:</strong> {form.data.acknowledged_at} (PHT)</p><p><strong>Signed evidence:</strong> {form.data.evidence?.name}</p></>}
             <p><strong>Name:</strong> {form.data.full_name}</p><p><strong>Email:</strong> {form.data.email}</p><p><strong>Contact:</strong> {form.data.contact_number}</p>
             <p><strong>Institution:</strong> {school?.name}</p><p><strong>Participant type:</strong> {roles[form.data.role as keyof typeof roles]} — {form.data.role_detail}</p>
-            <p><strong>Fee:</strong> {money(c.fee)}</p><p><strong>Payment method:</strong> {method?.provider_name}</p><p><strong>Reference:</strong> {form.data.payment_reference}</p><p><strong>Reported amount:</strong> PHP {form.data.payment_amount}</p><p><strong>Receipt:</strong> {form.data.receipt?.name}</p>
+            <p><strong>Fee:</strong> {money(c.fee)}</p>{c.fee>0&&<><p><strong>Payment method:</strong> {method?.provider_name}</p><p><strong>Reference:</strong> {form.data.payment_reference}</p><p><strong>Reported amount:</strong> PHP {form.data.payment_amount}</p><p><strong>Receipt:</strong> {form.data.receipt?.name}</p></>}
         </div>}
         <div className="flex flex-wrap gap-3">{review&&<button type="button" className="mrit-button mrit-button--outline" onClick={()=>setReview(false)}>Edit details</button>}<button className={primary} disabled={form.processing}>{form.processing?'Submitting…':review?'Submit registration':'Review registration'}</button></div>
     </form>;

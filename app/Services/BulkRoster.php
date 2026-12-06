@@ -81,6 +81,7 @@ final class BulkRoster
     }
     public static function quote(array $c,int $count): array {
         $s=$c['s'];$fee=(int)$c['fee'];$early=$c['early'];$free=0;
+        if ($fee===0) return ['fee'=>0,'free'=>$count,'due'=>0,'early'=>$early];
         if($c['kind']==='bulk'&&$s->bulk_promo_enabled){$threshold=(int)$s->promo_paid_slots+($s->promo_basis==='paying_slots'?(int)$s->promo_free_slots:0);$discount=intdiv($count,$threshold)*(int)$s->promo_free_slots;
             if(!$early||$s->early_bird_bulk_promo_stackable)$free=$discount;
             elseif(($count-$discount)*(int)$s->regular_fee_centavos<$count*$fee){$free=$discount;$fee=(int)$s->regular_fee_centavos;$early=false;}}

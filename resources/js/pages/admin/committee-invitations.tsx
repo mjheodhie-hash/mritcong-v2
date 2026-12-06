@@ -1,5 +1,5 @@
-import { Head, Link, useForm } from '@inertiajs/react';
-import { useState } from 'react';
+import { Head, Link, router, useForm } from '@inertiajs/react';
+import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 
 type Invitation = { id:number; full_name:string; email:string; committee_role:string; issued_at:string; expires_at:string; accepted_at:string|null; revoked_at:string|null; edition_title:string; edition_status:string; is_current:boolean; mail_status:string|null };
@@ -14,6 +14,8 @@ export default function CommitteeInvitations({readiness,hours,editions,invitatio
     const issue=useForm({full_name:'',email:'',congress_edition_id:editions[0]?.id.toString()??'',committee_role:'registration_committee',reason:'',current_password:'',confirm:false});
     const action=useForm({reason:'',current_password:'',confirm:false});
     const [selected,setSelected]=useState<{id:number;type:'resend'|'revoke'}|null>(null);
+    const mailPending = invitations.data.some(i=>i.mail_status==='pending'||i.mail_status==='sending');
+    useEffect(()=>{if(!mailPending||selected||issue.processing||action.processing)return;const timer=window.setInterval(()=>{if(document.visibilityState==='visible')router.reload({only:['invitations']});},10000);return ()=>window.clearInterval(timer);},[mailPending,selected,issue.processing,action.processing]);
     function submit(e:FormEvent){e.preventDefault();issue.post(base,{preserveScroll:true,onSuccess:()=>issue.reset(),onFinish:()=>issue.reset('current_password','confirm')});}
     function submitAction(e:FormEvent){e.preventDefault();if(!selected)return;action.post(`${base}/${selected.id}/${selected.type}`,{preserveScroll:true,onSuccess:()=>{action.reset();setSelected(null);},onFinish:()=>action.reset('current_password','confirm')});}
     return <><Head title="Committee Invitations"/><div className="min-h-full space-y-5 bg-[#f5f7f2] p-6 text-[#032902]">

@@ -40,16 +40,17 @@ final class IndividualRegistration
         $early = $s->early_bird_enabled && $s->early_bird_ends_at && $now->lt($s->early_bird_ends_at)
             && (!$s->early_bird_starts_at || $now->gte($s->early_bird_starts_at));
         $fee = $early ? $s->early_bird_fee_centavos : $s->regular_fee_centavos;
-        // This first workflow accepts paid online registrations only.
-        if ($fee === null || $fee <= 0 || !$edition->capacity) return null;
+        // A configured zero fee is free; a missing fee is not.
+        if ($fee === null || $fee < 0 || !$edition->capacity) return null;
         $methods = DB::table('edition_payment_methods')->where('edition_setting_id',$s->id)->where('is_active',true)
             ->whereIn('method_type',['bank_transfer','e_wallet'])->whereNotNull('account_number')->whereNotNull('account_name')
             ->orderBy('sort_order')->get(['id','provider_name','account_name','account_number','instructions','payment_qr_path'])
             ->filter(fn ($method) => filled($method->account_number) && filled($method->account_name) && filled($method->instructions))->values();
+        if ($fee === 0) $methods = collect();
         $institutions = DB::table('institutions')->where('is_active',true)
             ->whereIn('id',DB::table('edition_institutions')->where('edition_setting_id',$s->id)->where('is_eligible',true)->select('institution_id'))
             ->orderBy('name')->get(['id','name','abbreviation']);
-        if ($methods->isEmpty() || $institutions->isEmpty()) return null;
+        if (($fee > 0 && $methods->isEmpty()) || $institutions->isEmpty()) return null;
         $revision = hash('sha256',json_encode([$edition->id,$s->id,$privacy->id,$privacy->content_hash,
             hash('sha256',$s->registration_terms),hash('sha256',$s->no_refund_policy),$fee,$early,$kind,$representative?->id,$representative?->content_hash],JSON_THROW_ON_ERROR));
         $walkIn=(bool)($actor && $s->walk_in_enabled && $edition->congress_date === $now->toDateString());
@@ -96,7 +97,7 @@ final class IndividualRegistration
         throw ValidationException::withMessages([$field=>$message]);
     }
 
-    public function submit(array $data, array $ticket, UploadedFile $receipt, ?UploadedFile $roster = null, ?\App\Models\User $actor = null, ?UploadedFile $evidence = null): object
+    public function submit(array $data, array $ticket, ?UploadedFile $receipt, ?UploadedFile $roster = null, ?\App\Models\User $actor = null, ?UploadedFile $evidence = null): object
     {
         $path = null; $rosterPath = null; $evidencePath = null;
         try {
@@ -123,8 +124,8 @@ final class IndividualRegistration
                     if ($evidenceBytes===false || !$evidence->getSize() || $evidence->getSize()>min((int)$s->supporting_document_max_bytes,5*1024*1024) || $evidence->getMimeType()!=='application/pdf' || !str_starts_with($evidenceBytes,'%PDF-') || !str_contains(substr($evidenceBytes,-2048),'%%EOF')) $this->fail('Upload a valid signed PDF evidence document within the configured limit.','evidence');
                 }
                 $institution = $c['institutions']->firstWhere('id',(int)$data['institution_id']);
-                $method = $c['methods']->firstWhere('id',(int)$data['payment_method_id']);
-                if (!$institution || !$method) $this->fail('Select an available school and payment method.');
+                $method = $fee > 0 ? $c['methods']->firstWhere('id',(int)($data['payment_method_id']??0)) : null;
+                if (!$institution || ($fee > 0 && !$method)) $this->fail('Select an available school and, for paid registration, a payment method.');
                 $reserved = (int)DB::table('registrations')->where('congress_edition_id',$e->id)
                     ->whereIn('status',['pending','on_hold','approved'])->sum('participant_count');
                 $format=$roster?strtolower($roster->getClientOriginalExtension()):null;
@@ -146,7 +147,9 @@ final class IndividualRegistration
                     else $duplicate->where('r.institution_id',$institution->id);
                     if ($duplicate->exists()) $this->fail('Possible duplicate attendee: '.$member['full_name'].'. Contact the organizer.','roster');
                 }
-                $ref = self::reference($data['payment_reference']);
+                if ($due > 0) {
+                if (!$receipt || !$method) $this->fail('Upload your payment receipt.','receipt');
+                $ref = self::reference((string)($data['payment_reference']??''));
                 if ($ref === '') $this->fail('Enter a payment reference.','payment_reference');
                 // Retain original evidence; allow only a validated image or PDF, never executable files.
                 $size = $receipt->getSize();
@@ -169,8 +172,11 @@ final class IndividualRegistration
                     imagedestroy($image);
                     $ext=$info[2]===IMAGETYPE_PNG?'png':'jpg';
                 }
-                $amount=self::centavos($data['payment_amount']);
+                $amount=self::centavos((string)($data['payment_amount']??'0'));
                 if ($amount < $due) $this->fail('The reported amount is less than the registration fee.','payment_amount');
+                } elseif ($fee !== 0 || $receipt || filled($data['payment_reference']??null) || filled($data['payment_method_id']??null) || filled($data['payment_amount']??null)) {
+                    $this->fail('Free registration does not require payment details or a receipt.','receipt');
+                }
                 $now=now();
                 DB::table('registration_counters')->insertOrIgnore(['kind'=>$kind,'last_number'=>0,'created_at'=>$now,'updated_at'=>$now]);
                 $counter=DB::table('registration_counters')->where('kind',$kind)->lockForUpdate()->first();
@@ -199,6 +205,7 @@ final class IndividualRegistration
                     if (!Storage::disk('local')->put($rosterPath,$rosterBytes)) $this->fail('Roster storage failed.','roster');
                     DB::table('registration_files')->insert(['public_id'=>(string)Str::uuid(),'registration_id'=>$id,'kind'=>'roster','disk'=>'local','storage_path'=>$rosterPath,'original_name'=>Str::limit(basename($roster->getClientOriginalName()),200,''),'mime_type'=>$format==='xlsx'?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'text/csv','size_bytes'=>strlen($rosterBytes),'sha256'=>hash('sha256',$rosterBytes),'uploaded_by'=>$actor?->id,'uploaded_at'=>$now]);
                 }
+                if ($due > 0) {
                 $path='registration-receipts/'.Str::uuid().'.'.$ext;
                 if (!Storage::disk('local')->put($path,$bytes)) $this->fail('Receipt storage failed. Please try again.','receipt');
                 $file=DB::table('registration_files')->insertGetId(['public_id'=>(string)Str::uuid(),'registration_id'=>$id,'kind'=>'receipt',
@@ -207,7 +214,8 @@ final class IndividualRegistration
                 DB::table('payment_claims')->insert(['public_id'=>(string)Str::uuid(),'registration_id'=>$id,'edition_payment_method_id'=>$method->id,
                     'receipt_file_id'=>$file,'submitted_reference'=>$data['payment_reference'],'normalized_reference'=>$ref,
                     'submitted_amount_centavos'=>$amount,'status'=>'pending','submitted_at'=>$now,'created_at'=>$now,'updated_at'=>$now]);
-                 $evidenceId=null;
+                }
+                $evidenceId=null;
                 if ($actor) {
                     $evidencePath='registration-internal-evidence/'.Str::uuid().'.pdf';
                     if (!Storage::disk('local')->put($evidencePath,$evidenceBytes)) $this->fail('Evidence storage failed.','evidence');
