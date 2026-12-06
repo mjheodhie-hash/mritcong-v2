@@ -66,6 +66,7 @@ Route::post('/evaluation/group/exit',[\App\Http\Controllers\EvaluationController
 Route::get('/evaluation',[\App\Http\Controllers\EvaluationController::class,'show'])->name('evaluation.show');
 Route::post('/evaluation/access',[\App\Http\Controllers\EvaluationController::class,'access'])->middleware('throttle:10,1');
 Route::post('/evaluation/delivery/request',[\App\Http\Controllers\EvaluationController::class,'requestDeliveryVerification'])->middleware('throttle:5,1,certificate-email-request:');
+Route::post('/evaluation/delivery/correct',[\App\Http\Controllers\EvaluationController::class,'correctDeliveryEmail'])->middleware('throttle:5,1,certificate-email-correct:');
 Route::post('/evaluation/delivery/verify',[\App\Http\Controllers\EvaluationController::class,'verifyDeliveryEmail'])->middleware('throttle:10,1,certificate-email-verify:');
 Route::post('/evaluation/submit',[\App\Http\Controllers\EvaluationController::class,'submit'])->middleware('throttle:10,1');
 Route::middleware(['auth','verified','can:mritcong.workspace'])->group(function(){

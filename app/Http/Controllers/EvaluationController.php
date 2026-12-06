@@ -210,6 +210,19 @@ final class EvaluationController extends Controller
         });
         return $this->noStore(redirect('/evaluation',303)->with('delivery_notice',$queued?'Verification email queued. Check your inbox and spam folder.':'Cannot send a new code right now. Wait at least one minute between requests; up to three per day. Contact the Registration Committee for help.'));
     }
+    public function correctDeliveryEmail(Request $r) {
+        $data=$r->validate(['certificate_delivery_email'=>'required|string|email:rfc|max:254|confirmed']);
+        $email=trim($data['certificate_delivery_email']);
+        abort_unless(filter_var($email,FILTER_VALIDATE_EMAIL),422,'Enter a valid email address.');
+        DB::transaction(function()use($r,$email){
+            $e=$this->current(true);$eligible=$e?$this->eligibility($r,$e):null;abort_unless($eligible,403);$p=$eligible[1];
+            $s=\App\Services\CertificateDeliveryAddress::submission($p);abort_unless($s&&$s->certificate_delivery_email&&!$s->certificate_delivery_verified_at,409,'Only an unverified preferred email can be corrected.');
+            abort_if(strcasecmp($s->certificate_delivery_email,$email)===0,422,'Enter a different email address.');
+            DB::table('evaluation_submissions')->where('id',$s->id)->update(['certificate_delivery_email'=>$email,'certificate_delivery_token_hash'=>null,'certificate_delivery_expires_at'=>null]);
+            DB::table('audit_logs')->insert(['public_id'=>(string)Str::uuid(),'congress_edition_id'=>$e->id,'actor_type'=>'public','module'=>'evaluation','action'=>'evaluation.delivery_email_corrected','subject_type'=>'evaluation_submission','subject_id'=>(string)$s->id,'result'=>'success','occurred_at'=>now()]);
+        });
+        return $this->noStore(redirect('/evaluation',303)->with('delivery_notice','Email corrected. Previous verification codes are no longer valid. Request a new code when available.'));
+    }
     public function verifyDeliveryEmail(Request $r) {
         $code=$r->input('verification_code');abort_unless(is_string($code)&&preg_match('/\A[a-f0-9]{32}\z/D',$code),422,'Enter the verification code from your email.');
         $verified=DB::transaction(function()use($r,$code){

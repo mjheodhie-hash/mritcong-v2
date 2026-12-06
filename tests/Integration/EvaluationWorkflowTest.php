@@ -294,6 +294,17 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
                 $this->assertDatabaseMissing('email_messages',['kind'=>'email_verification']);
                 $this->post('/evaluation/delivery/request')->assertRedirect('/evaluation');
                 $this->assertDatabaseCount('email_messages',1);
+                $wrongCode=str_repeat('a',32);
+                $sub=DB::table('evaluation_submissions')->where('participant_id',$p->id)->sole();
+                DB::table('evaluation_submissions')->where('id',$sub->id)->update(['certificate_delivery_token_hash'=>hash('sha256',$wrongCode),'certificate_delivery_expires_at'=>now()->addMinutes(30)]);
+                $destination='corrected-certificate@example.invalid';
+                $this->postJson('/evaluation/delivery/correct',['certificate_delivery_email'=>$destination,'certificate_delivery_email_confirmation'=>'different@example.invalid'])->assertUnprocessable();
+                $this->post('/evaluation/delivery/correct',['certificate_delivery_email'=>$destination,'certificate_delivery_email_confirmation'=>$destination])->assertRedirect('/evaluation');
+                $this->assertDatabaseHas('evaluation_submissions',['id'=>$sub->id,'certificate_delivery_email'=>$destination,'certificate_delivery_token_hash'=>null,'certificate_delivery_expires_at'=>null,'preferred_certificate_name'=>'TEST ONLY José D. Cruz']);
+                $this->assertDatabaseHas('audit_logs',['action'=>'evaluation.delivery_email_corrected','actor_type'=>'public','subject_id'=>(string)$sub->id]);
+                $this->assertDatabaseCount('evaluation_answers',5);
+                $this->post('/evaluation/delivery/verify',['verification_code'=>$wrongCode])->assertRedirect('/evaluation');
+                $this->assertDatabaseMissing('email_messages',['kind'=>'certificate_issued']);
                 config(['mail.qa.recipients'=>$r->contact_email.','.$destination]);
                 $this->post('/evaluation/delivery/request')->assertRedirect('/evaluation');
                 $verify=DB::table('email_messages')->where('kind','email_verification')->sole();
@@ -313,6 +324,7 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
                 $this->post('/evaluation/delivery/verify',['verification_code'=>$secret])->assertRedirect('/evaluation');
                 $this->assertDatabaseHas('evaluation_submissions',['participant_id'=>$p->id,'certificate_delivery_email'=>$destination,'certificate_delivery_token_hash'=>null,'certificate_delivery_expires_at'=>null]);
                 self::assertNotNull(DB::table('evaluation_submissions')->where('participant_id',$p->id)->value('certificate_delivery_verified_at'));
+                $this->postJson('/evaluation/delivery/correct',['certificate_delivery_email'=>'another@example.invalid','certificate_delivery_email_confirmation'=>'another@example.invalid'])->assertStatus(409);
                 $this->assertDatabaseCount('email_messages',3);
                 $this->assertDatabaseHas('email_messages',['kind'=>'certificate_issued','recipient_email'=>$destination,'status'=>'pending']);
             }

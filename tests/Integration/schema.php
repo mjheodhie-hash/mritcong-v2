@@ -27,7 +27,7 @@ try {
             }
             $db->statement('LOCK TABLE '.implode(', ',array_map(fn ($name) => '"public"."'.$name.'"',$tables)).' IN ACCESS EXCLUSIVE MODE');
             SchemaState::check($app,$upgrade);
-            $names=[SchemaState::SINGLE_DAY,SchemaState::FREE_REGISTRATION,SchemaState::PREFERRED_NAME,SchemaState::DELIVERY_VERIFICATION];
+            $names=[SchemaState::SINGLE_DAY,SchemaState::FREE_REGISTRATION,SchemaState::PREFERRED_NAME,SchemaState::DELIVERY_VERIFICATION,SchemaState::DELIVERY_CORRECTION];
             foreach ($upgrade?$names:array_reverse($names) as $name) {
                 $migration = require database_path('migrations/'.$name.'.php');
                 if ($upgrade) {

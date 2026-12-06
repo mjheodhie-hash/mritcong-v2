@@ -8,6 +8,7 @@ use RuntimeException;
 final class SchemaState
 {
     public const SINGLE_DAY = '2026_12_06_060000_use_single_congress_date';
+    public const DELIVERY_CORRECTION = '2026_12_06_100000_allow_unverified_certificate_email_correction';
     public const DELIVERY_VERIFICATION = '2026_12_06_090000_add_certificate_delivery_verification';
     public const PREFERRED_NAME = '2026_12_06_080000_add_preferred_certificate_name';
     public const FREE_REGISTRATION = '2026_12_06_070000_allow_free_participant_registration';
@@ -24,10 +25,10 @@ final class SchemaState
         $files = glob(dirname(__DIR__, 2).'/database/migrations/*.php');
         $names = array_map(fn ($file) => basename($file, '.php'), $files ?: []);
         sort($names);
-        if (count($names) !== 17 || end($names) !== self::DELIVERY_VERIFICATION || !in_array(self::PREFERRED_NAME,$names,true) || !in_array(self::FREE_REGISTRATION,$names,true) || !in_array(self::SINGLE_DAY,$names,true)) {
+        if (count($names) !== 18 || end($names) !== self::DELIVERY_CORRECTION || !in_array(self::DELIVERY_VERIFICATION,$names,true) || !in_array(self::PREFERRED_NAME,$names,true) || !in_array(self::FREE_REGISTRATION,$names,true) || !in_array(self::SINGLE_DAY,$names,true)) {
             throw new RuntimeException('Unexpected migration inventory for single-date A7.3.');
         }
-        return $legacy ? array_values(array_diff($names,[self::SINGLE_DAY,self::FREE_REGISTRATION,self::PREFERRED_NAME,self::DELIVERY_VERIFICATION])) : $names;
+        return $legacy ? array_values(array_diff($names,[self::SINGLE_DAY,self::FREE_REGISTRATION,self::PREFERRED_NAME,self::DELIVERY_VERIFICATION,self::DELIVERY_CORRECTION])) : $names;
     }
 
     public static function check(Application $app, bool $legacy = false): array
