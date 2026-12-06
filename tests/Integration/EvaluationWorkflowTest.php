@@ -78,7 +78,13 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         $service=app(IndividualRegistration::class);
         $config=$service->configuration();
         self::assertNotNull($config);
-        return $service->submit($this->details(),$service->ticket($config),$this->receipt());
+        $ticket=$service->ticket($config);$r=$service->submit($this->details(),$ticket,$this->receipt());
+        $p=DB::table('participants')->where('registration_id',$r->id)->sole();
+        self::assertFalse(\App\Services\CertificateDeliveryAddress::registeredEmailVerified($p));
+        // This fixture represents an individual who verified before registration; public gate is tested separately.
+        DB::table('registration_email_verifications')->insert(['ticket_key'=>$r->public_id,'congress_edition_id'=>$r->congress_edition_id,'kind'=>'individual','revision'=>$ticket['revision'],'email'=>$r->contact_email,'request_id'=>(string)\Illuminate\Support\Str::uuid(),'sender_name'=>'TEST ONLY','requests'=>1,'requested_at'=>now()->subMinute(),'expires_at'=>now()->addMinutes(9),'verified_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);
+        self::assertTrue(\App\Services\CertificateDeliveryAddress::registeredEmailVerified($p));
+        return $r;
     }
 
     private function adminBrowser(?int $actorId=null): void

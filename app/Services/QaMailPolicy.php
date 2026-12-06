@@ -67,6 +67,12 @@ final class QaMailPolicy
         return !self::enforced() || self::current()->allowsEdition(DB::table('congress_editions')->where('status', 'published')->where('is_current', true)->first());
     }
 
+    public function allowsRegistrationVerification(object $edition,string $email,$createdAt): bool
+    {
+        try { return $this->allowsEdition($edition) && $this->allowsRecipient($email) && ($createdAt instanceof \DateTimeInterface ? DateTimeImmutable::createFromInterface($createdAt) : new DateTimeImmutable((string)$createdAt,new DateTimeZone('UTC'))) >= $this->cutoff(); }
+        catch (\Throwable) { return false; }
+    }
+
     public function allowsMessage(object $message, ?object $edition): bool
     {
         if (!$this->allowsEdition($edition) || (int) $message->congress_edition_id !== (int) $edition->id

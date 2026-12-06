@@ -16,7 +16,7 @@ use Illuminate\Validation\ValidationException;
 
 final class IndividualRegistrationTest extends IntegrationTestCase
 {
-    use DatabaseTransactions;
+    use DatabaseTransactions, RegistrationEmailTestSupport;
     private int $admin;
     private int $edition;
     private int $setting;
@@ -136,6 +136,34 @@ final class IndividualRegistrationTest extends IntegrationTestCase
         self::assertSame(0,DB::table('registrations')->count());
         DB::table('congress_editions')->where('id',$this->edition)->update(['status'=>'archived','is_current'=>false,'archived_at'=>now()]);
         self::assertNull($service->configuration());
+    }
+
+    public function test_registration_email_code_expiry_attempt_limits_and_qa_scope(): void
+    {
+        $base='/register/individual/email';$email=$this->details()['email'];
+        DB::table('congress_editions')->where('id',$this->edition)->update(['slug'=>'qa-registration-verification']);
+        config(['app.url'=>'https://mritcong.example.com','app.debug'=>false,'mritcong-delivery.enabled'=>true,'mail.from.address'=>'sender@example.invalid','mail.from.name'=>'TEST ONLY','mail.default'=>'array','mail.mailers'=>['array'=>['transport'=>'array'],'brevo'=>['transport'=>'brevo','key'=>'TEST ONLY']], 'mail.qa'=>['enabled'=>true,'edition_slug'=>'qa-registration-verification','recipients'=>$email,'not_before'=>now()->utc()->subMinute()->format('Y-m-d\TH:i:s\Z')]]);
+        $this->postJson($base.'/request',['email'=>$email,'email_confirmation'=>$email])->assertStatus(409);
+        $c=app(IndividualRegistration::class)->configuration();
+        $this->postJson('/register/individual/acknowledge',['revision'=>$c['revision'],'privacy'=>true,'terms'=>true,'refund'=>true])->assertRedirect();
+        $session=$this->app['session']->driver();$this->withCookie($session->getName(),$session->getId())->withCredentials();
+        $this->postJson($base.'/request',['email'=>'outsider@example.invalid','email_confirmation'=>'outsider@example.invalid'])->assertUnprocessable();
+        Queue::assertNothingPushed();
+        $this->postJson($base.'/request',['email'=>$email,'email_confirmation'=>$email])->assertRedirect($base);
+        $job=Queue::pushed(\App\Jobs\SendRegistrationVerification::class)->last();self::assertSame(\App\Services\QaMailPolicy::QUEUE,$job->queue);
+        $this->postJson($base.'/request',['email'=>$email,'email_confirmation'=>$email])->assertUnprocessable();
+        $wrong=$job->code==='000000'?'111111':'000000';
+        for($i=0;$i<5;$i++)$this->postJson($base.'/verify',['code'=>$wrong])->assertUnprocessable();
+        $this->postJson($base.'/verify',['code'=>$job->code])->assertUnprocessable();
+        $this->assertDatabaseHas('registration_email_verifications',['ticket_key'=>$job->ticketKey,'attempts'=>5,'verified_at'=>null]);
+        $this->travel(61)->seconds();
+        $this->postJson($base.'/request',['email'=>$email,'email_confirmation'=>$email])->assertRedirect($base);
+        $fresh=Queue::pushed(\App\Jobs\SendRegistrationVerification::class)->last();self::assertNotSame($job->requestId,$fresh->requestId);self::assertNotSame($job->code,$fresh->code);
+        // A previous queued job cannot send after replacement; no provider is contacted.
+        $job->handle();$this->assertDatabaseHas('registration_email_verifications',['ticket_key'=>$job->ticketKey,'request_id'=>$fresh->requestId,'send_claimed_at'=>null]);
+        $this->travel(11)->minutes();
+        $this->postJson($base.'/verify',['code'=>$fresh->code])->assertUnprocessable();
+        $this->assertDatabaseCount('registrations',0);
     }
 
     public function test_internal_registration_after_public_closure_requires_authorized_committee_and_documented_evidence(): void
@@ -276,6 +304,9 @@ final class IndividualRegistrationTest extends IntegrationTestCase
         $this->postJson('/register/individual/acknowledge',['revision'=>$c['revision'],'privacy'=>true,'terms'=>true,'refund'=>true])->assertRedirect();
         $session=$this->app['session']->driver();$ticket=$session->get(IndividualRegistration::TICKET);$this->withCookie($session->getName(),$session->getId())->withCredentials();
         $data=$this->details(['ticket_key'=>$ticket['key']]);unset($data['payment_method_id'],$data['payment_reference'],$data['payment_amount']);
+        $this->postJson('/register/individual',$data)->assertUnprocessable()->assertJsonValidationErrors('email');
+        $this->verifyRegistrationEmail('individual',$data['email']);
+        $this->postJson('/register/individual',array_replace($data,['email'=>'wrong@example.invalid']))->assertUnprocessable()->assertJsonValidationErrors('email');
         $this->postJson('/register/individual',$data+['payment_reference'=>'TEST ONLY unexpected'])->assertUnprocessable()->assertJsonValidationErrors('payment_reference');
         $this->postJson('/register/individual',$data)->assertRedirect();
         $r=DB::table('registrations')->sole();$this->assertDatabaseHas('registrations',['id'=>$r->id,'status'=>'pending','paid_slots'=>0,'free_slots'=>1,'amount_due_centavos'=>0]);

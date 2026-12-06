@@ -5,6 +5,12 @@ use App\Http\Controllers\RegistrationReviewController;
 use App\Http\Controllers\Admin\ParticipantPrivacyController;
 use Illuminate\Support\Facades\Route;
 
+Route::prefix('register/{kind}/email')->where(['kind'=>'individual|bulk|competition'])->group(function(){
+    Route::get('/',[\App\Http\Controllers\RegistrationEmailController::class,'show'])->middleware('throttle:30,1,registration-email-show:');
+    Route::post('/request',[\App\Http\Controllers\RegistrationEmailController::class,'requestCode'])->middleware('throttle:5,1,registration-email-request:')->block(10,10);
+    Route::post('/verify',[\App\Http\Controllers\RegistrationEmailController::class,'verify'])->middleware('throttle:10,1,registration-email-verify:')->block(10,10);
+});
+
 Route::prefix('register/individual')->name('individual.')->group(function(){
     Route::get('/',[IndividualRegistrationController::class,'show'])->name('show');
     Route::post('/acknowledge',[IndividualRegistrationController::class,'acknowledge'])->middleware('throttle:15,1')->name('acknowledge');

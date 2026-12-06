@@ -25,6 +25,10 @@ foreach (['recipient_email'=>'outsider@example.invalid','created_at'=>'2034-12-3
 foreach (['slug'=>'qa-other','status'=>'archived','is_current'=>false] as $key=>$value) {
     check(!$policy->allowsMessage($message,(object)array_replace((array)$edition,[$key=>$value])), 'Wrong edition allowed: '.$key);
 }
+check($policy->allowsRegistrationVerification($edition,'two@example.invalid','2035-01-01 00:00:00+00'),'Valid pre-registration verification rejected.');
+check(!$policy->allowsRegistrationVerification($edition,'outsider@example.invalid','2035-01-01 00:00:00+00'),'Unauthorized pre-registration address accepted.');
+check(!$policy->allowsRegistrationVerification($edition,'two@example.invalid','2034-12-31 23:59:59+00'),'Old verification accepted.');
+check(!$policy->allowsRegistrationVerification((object)array_replace((array)$edition,['is_current'=>false]),'two@example.invalid','2035-01-01 00:00:00+00'),'Noncurrent verification accepted.');
 echo "PASS: strict opt-in, edition, address and creation-time scope\n";
 $http = new Factory; $http->preventStrayRequests();
 $http->fake(['https://api.brevo.com/v3/smtp/email'=>Factory::response(['messageId'=>'<fake@example.invalid>'],201)]);

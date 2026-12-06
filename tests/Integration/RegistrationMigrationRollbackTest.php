@@ -11,7 +11,7 @@ final class RegistrationMigrationRollbackTest extends IntegrationTestCase
         // Safety::boot already verified the isolated PostgreSQL identity. Require
         // the exact empty checkpoint before executing any transactional DDL.
         $before = SchemaState::check($this->app);
-        self::assertSame(55, $before['public_tables']);
+        self::assertSame(56, $before['public_tables']);
         $tables = SchemaState::tables($this->app);
         $db = DB::connection('pgsql');
         self::assertSame(0, $db->transactionLevel());
@@ -34,6 +34,7 @@ final class RegistrationMigrationRollbackTest extends IntegrationTestCase
         // exercise the corrected registration down(). Do not alter the ledger,
         // run Artisan rollback, commit DDL, or touch any non-testing database.
         $migrations = [
+            SchemaState::REGISTRATION_EMAIL,
             SchemaState::DELIVERY_CORRECTION,
             SchemaState::DELIVERY_VERIFICATION,
             SchemaState::PREFERRED_NAME,
@@ -59,7 +60,7 @@ final class RegistrationMigrationRollbackTest extends IntegrationTestCase
             }
             foreach ($functions as $function) self::assertFalse($functionExists($function));
             self::assertFalse($constraintExists());
-            self::assertSame(18, $db->table('migrations')->count());
+            self::assertSame(19, $db->table('migrations')->count());
         } finally {
             // PostgreSQL DDL is transactional. Even an assertion or SQL error
             // must undo the temporary schema changes on this same connection.

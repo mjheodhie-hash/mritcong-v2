@@ -7,6 +7,7 @@ use RuntimeException;
 
 final class SchemaState
 {
+    public const REGISTRATION_EMAIL = '2026_12_06_110000_create_registration_email_verifications';
     public const SINGLE_DAY = '2026_12_06_060000_use_single_congress_date';
     public const DELIVERY_CORRECTION = '2026_12_06_100000_allow_unverified_certificate_email_correction';
     public const DELIVERY_VERIFICATION = '2026_12_06_090000_add_certificate_delivery_verification';
@@ -25,10 +26,10 @@ final class SchemaState
         $files = glob(dirname(__DIR__, 2).'/database/migrations/*.php');
         $names = array_map(fn ($file) => basename($file, '.php'), $files ?: []);
         sort($names);
-        if (count($names) !== 18 || end($names) !== self::DELIVERY_CORRECTION || !in_array(self::DELIVERY_VERIFICATION,$names,true) || !in_array(self::PREFERRED_NAME,$names,true) || !in_array(self::FREE_REGISTRATION,$names,true) || !in_array(self::SINGLE_DAY,$names,true)) {
+        if (count($names) !== 19 || end($names) !== self::REGISTRATION_EMAIL || !in_array(self::DELIVERY_CORRECTION,$names,true) || !in_array(self::DELIVERY_VERIFICATION,$names,true) || !in_array(self::PREFERRED_NAME,$names,true) || !in_array(self::FREE_REGISTRATION,$names,true) || !in_array(self::SINGLE_DAY,$names,true)) {
             throw new RuntimeException('Unexpected migration inventory for single-date A7.3.');
         }
-        return $legacy ? array_values(array_diff($names,[self::SINGLE_DAY,self::FREE_REGISTRATION,self::PREFERRED_NAME,self::DELIVERY_VERIFICATION,self::DELIVERY_CORRECTION])) : $names;
+        return $legacy ? array_values(array_diff($names,[self::SINGLE_DAY,self::FREE_REGISTRATION,self::PREFERRED_NAME,self::DELIVERY_VERIFICATION,self::DELIVERY_CORRECTION,self::REGISTRATION_EMAIL])) : $names;
     }
 
     public static function check(Application $app, bool $legacy = false): array
@@ -37,9 +38,10 @@ final class SchemaState
         $tables = self::tables($app);
         $required = ['migrations', 'users', 'sessions', 'congress_editions', 'edition_settings', 'institutions', 'edition_institutions', 'edition_schedule_items', 'edition_payment_methods', 'edition_memberships', 'committee_invitations', 'privacy_policies', 'privacy_acknowledgments', 'audit_logs', 'email_messages', 'email_delivery_attempts', 'jobs'];
         $schema = $db->getSchemaBuilder();
-        if (count($tables) !== 55 || array_diff($required, $tables) || !$schema->hasColumn('users', 'session_generation')) {
+        if (count($tables) !== ($legacy?55:56) || array_diff($required, $tables) || !$schema->hasColumn('users', 'session_generation')) {
             throw new RuntimeException('Required integration tables or session-generation column missing.');
         }
+        if ($schema->hasTable('registration_email_verifications') === $legacy) throw new RuntimeException('Unexpected registration email verification schema.');
         if ($db->table('migrations')->orderBy('migration')->pluck('migration')->all() !== self::expectedMigrations($legacy)) {
             throw new RuntimeException('Migration inventory differs from this checkpoint.');
         }

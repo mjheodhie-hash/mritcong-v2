@@ -21,13 +21,13 @@ try {
         $result = $db->transaction(function () use ($app,$db,$upgrade) {
             $db->statement("SET LOCAL lock_timeout = '5s'");
             $tables = SchemaState::tables($app);
-            if (count($tables) !== 55) throw new RuntimeException('Unexpected table inventory.');
+            if (count($tables) !== ($upgrade?55:56)) throw new RuntimeException('Unexpected table inventory.');
             foreach ($tables as $table) {
                 if (!preg_match('/\A[a-z][a-z0-9_]*\z/D',$table)) throw new RuntimeException('Unexpected table name.');
             }
             $db->statement('LOCK TABLE '.implode(', ',array_map(fn ($name) => '"public"."'.$name.'"',$tables)).' IN ACCESS EXCLUSIVE MODE');
             SchemaState::check($app,$upgrade);
-            $names=[SchemaState::SINGLE_DAY,SchemaState::FREE_REGISTRATION,SchemaState::PREFERRED_NAME,SchemaState::DELIVERY_VERIFICATION,SchemaState::DELIVERY_CORRECTION];
+            $names=[SchemaState::SINGLE_DAY,SchemaState::FREE_REGISTRATION,SchemaState::PREFERRED_NAME,SchemaState::DELIVERY_VERIFICATION,SchemaState::DELIVERY_CORRECTION,SchemaState::REGISTRATION_EMAIL];
             foreach ($upgrade?$names:array_reverse($names) as $name) {
                 $migration = require database_path('migrations/'.$name.'.php');
                 if ($upgrade) {

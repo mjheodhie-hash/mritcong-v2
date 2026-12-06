@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Services\IndividualRegistration;
+use App\Services\RegistrationEmailVerification as Verification;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -35,8 +36,11 @@ class IndividualRegistrationController extends Controller
         $c=$service->configuration(false,'individual',$actor);
         $ticket=$request->session()->get($this->key($request,IndividualRegistration::TICKET));
         $agreed=$c && $service->validTicket($ticket,$c);
+        if($agreed&&!$actor&&(int)($ticket['edition']??0)!==(int)$c['edition']->id){$request->session()->forget($this->key($request,IndividualRegistration::TICKET));$agreed=false;}
+        $proof=$agreed&&!$actor?Verification::proof($ticket,$c['edition'],'individual'):null;
+        if($agreed&&!$actor&&!$proof)return Inertia::location('/register/individual/email');
         return Inertia::render('public/individual-registration',[
-            'internal'=>(bool)$actor,'walkIn'=>(bool)($c['walkIn']??false),
+            'verifiedEmail'=>$proof?->email,'internal'=>(bool)$actor,'walkIn'=>(bool)($c['walkIn']??false),
             'configuration'=>$c ? ['title'=>$c['edition']->title,'revision'=>$c['revision'],'fee'=>$c['fee'],
                 'policy'=>['title'=>$c['privacy']->title,'version'=>$c['privacy']->version,'content'=>$c['privacy']->content],
                 'terms'=>$c['s']->registration_terms,'refund'=>$c['s']->no_refund_policy,
@@ -58,7 +62,7 @@ class IndividualRegistrationController extends Controller
         if (!$c || !hash_equals($c['revision'],$v['revision']))
             throw ValidationException::withMessages(['revision'=>'The registration information changed. Please review it again.']);
         $request->session()->forget($this->key($request,IndividualRegistration::DONE));
-        $request->session()->put($this->key($request,IndividualRegistration::TICKET),$service->ticket($c));
+        $request->session()->put($this->key($request,IndividualRegistration::TICKET),$service->ticket($c)+['edition'=>$c['edition']->id]);
         return redirect()->route($this->routeName($request,'show'),[],303);
     }
 
@@ -78,6 +82,7 @@ class IndividualRegistrationController extends Controller
             'payment_method_id'=>($c['fee']>0?'required':'prohibited').'|nullable|integer','payment_reference'=>($c['fee']>0?'required':'prohibited').'|nullable|string|max:255',
             'payment_amount'=>[$c['fee']>0?'required':'prohibited','nullable','regex:/^\d{1,7}(?:\.\d{1,2})?$/D'],
             'receipt'=>($c['fee']>0?'required':'prohibited').'|nullable|file|mimes:pdf,png,jpg,jpeg|max:5120']);
+        if(!$actor)Verification::requireEmail($ticket,$c['edition'],'individual',$v['email']);
         if (strlen(preg_replace('/\D/','',$v['contact_number'])) < 7) throw ValidationException::withMessages(['contact_number'=>'Enter a valid contact number.']);
         if ($actor) $v += $request->validate(['internal_category'=>['required',\Illuminate\Validation\Rule::in($service->internalCategories($c))],'internal_reason'=>'required|string|min:10|max:1000','evidence_confirmed'=>'required|accepted','acknowledged_at'=>'required|date_format:Y-m-d\TH:i','evidence'=>'required|file|mimes:pdf|max:5120']);
         $record=$service->submit($v,$ticket,$request->file('receipt'),null,$actor,$actor?$request->file('evidence'):null);
@@ -98,6 +103,7 @@ class IndividualRegistrationController extends Controller
         $actor=$this->actor($request);
         $c=$service->configuration(false,'individual',$actor);
         abort_unless($c && $service->validTicket($request->session()->get($this->key($request,IndividualRegistration::TICKET)),$c),404);
+        if(!$actor)abort_unless(Verification::proof($request->session()->get($this->key($request,IndividualRegistration::TICKET)),$c['edition'],'individual'),403);
         $path=$c['methods']->firstWhere('id',$method)?->payment_qr_path;
         abort_unless(is_string($path) && preg_match('/\Apayment-qr\/[a-f0-9-]{36}\.png\z/D',$path) && Storage::disk('local')->exists($path),404);
         return Storage::disk('local')->response($path,'payment-qr.png',['Content-Type'=>'image/png','Cache-Control'=>'private, no-store','X-Content-Type-Options'=>'nosniff'],'inline');

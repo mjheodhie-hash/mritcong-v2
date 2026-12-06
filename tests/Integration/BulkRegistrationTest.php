@@ -16,7 +16,7 @@ use Illuminate\Validation\ValidationException;
 
 final class BulkRegistrationTest extends IntegrationTestCase
 {
-    use DatabaseTransactions;
+    use DatabaseTransactions, RegistrationEmailTestSupport;
     private int $admin;
     private int $edition;
     private int $setting;
@@ -134,6 +134,8 @@ final class BulkRegistrationTest extends IntegrationTestCase
         $this->postJson('/register/bulk/preview',[])->assertUnprocessable();
         $this->postJson('/register/bulk/acknowledge',['revision'=>$c['revision'],'privacy'=>true,'participant_notice'=>true,'terms'=>true,'refund'=>true,'authority'=>true])->assertRedirect('/register/bulk');
         $session=$this->app['session']->driver();$ticket=$session->get('mritcong.bulk.agreement');self::assertIsArray($ticket);$this->withCookie($session->getName(),$session->getId())->withCredentials();
+        $this->postJson('/register/bulk/preview',[])->assertUnprocessable()->assertJsonValidationErrors('email');
+        $this->verifyRegistrationEmail('bulk',$this->details()['email']);
         $csv="TEST ONLY Alpha,Faculty,,\nTEST ONLY Alpha,Student,,\nTEST ONLY Gamma,Unspecified,,\nTEST ONLY Delta,Other,,\n";
         $mapping=['header'=>false,'columns'=>['full_name'=>0,'participant_role'=>1,'email'=>2,'contact_number'=>3]];
         $legacy=\App\Services\BulkRoster::parseBytes("first_name,middle_initial,last_name,suffix,year_level_or_role\nTEST,A,One,Jr.,Faculty\nTEST,,Two,,Fourth Year\n",$c);self::assertSame('TEST A One Jr.',$legacy[0]['full_name']);self::assertSame('Fourth Year',$legacy[1]['role_detail']);self::assertSame('unknown',$legacy[1]['role']);
@@ -285,6 +287,7 @@ final class BulkRegistrationTest extends IntegrationTestCase
         $this->unifiedPolicyFixture();$service=app(IndividualRegistration::class);$c=$service->configuration(false,'bulk');self::assertNotNull($c);
         $this->postJson('/register/bulk/acknowledge',['revision'=>$c['revision'],'privacy'=>true,'participant_notice'=>true,'terms'=>true,'refund'=>true,'authority'=>true])->assertRedirect('/register/bulk');
         $session=$this->app['session']->driver();$ticket=$session->get('mritcong.bulk.agreement');$this->withCookie($session->getName(),$session->getId())->withCredentials();
+        $this->verifyRegistrationEmail('bulk',$this->details()['email']);
         $file=fn()=>UploadedFile::fake()->createWithContent('roster.csv',"full_name\nTEST ONLY Free One\nTEST ONLY Free Two\n");
         $preview=$this->post('/register/bulk/preview',['ticket_key'=>$ticket['key'],'roster'=>$file()],['Accept'=>'application/json'])->assertOk()->assertJsonPath('quote.due',0)->assertJsonPath('quote.free',2)->json();
         $data=$this->details(['ticket_key'=>$ticket['key'],'roster_hash'=>$preview['hash'],'roster_preview_key'=>$preview['preview_key'],'roster'=>$file(),'authority'=>true]);unset($data['payment_method_id'],$data['payment_reference'],$data['payment_amount']);
@@ -409,6 +412,7 @@ final class BulkRegistrationTest extends IntegrationTestCase
         $this->postJson($base.'/acknowledge',array_replace($agreement,['authority'=>false]))->assertUnprocessable();$this->postJson($base.'/acknowledge',$agreement)->assertRedirect($base);
         $session=$this->app['session']->driver();$ticket=$session->get($sessionKey);self::assertIsArray($ticket);$this->withCookie($session->getName(),$session->getId())->withCredentials();
         $entry=['additional_answers'=>['q0'=>'Sample entry answer'],'ticket_key'=>$ticket['key'],'contact_name'=>'TEST ONLY representative','contact_email'=>'contestant@example.invalid','contact_number'=>'09000000000','codes'=>[$code],'coach_code'=>$coachCode,'team_name'=>$counted?'TEST ONLY team':null];
+        if(!$internal){$this->postJson($base,$entry)->assertUnprocessable()->assertJsonValidationErrors('email');$this->verifyRegistrationEmail('competition',$entry['contact_email']);}
         if($hasCoach){$this->postJson($base,array_replace($entry,['coach_code'=>null]))->assertUnprocessable();$this->postJson($base,array_replace($entry,['coach_code'=>$code]))->assertUnprocessable();$this->postJson($base,array_replace($entry,['codes'=>[$coachCode],'coach_code'=>$code]))->assertUnprocessable();} else {$this->postJson($base,array_replace($entry,['coach_code'=>$code]))->assertUnprocessable();}
         if(!$paid||!$hasCoach)$this->postJson($base,array_replace($entry,['codes'=>[$code,'invalid']]))->assertUnprocessable();$this->postJson($base,array_replace($entry,['codes'=>['invalid']]))->assertUnprocessable();if($paid){
             $payment=['payment_method_id'=>$this->method,'payment_reference'=>'COMPPAY001','payment_amount'=>'125.50'];
@@ -428,7 +432,22 @@ final class BulkRegistrationTest extends IntegrationTestCase
         if($unifiedId)$this->assertDatabaseHas('privacy_acknowledgments',['subject_reference'=>$x->public_id,'privacy_policy_id'=>$unifiedId]);
         if($documents){$this->assertDatabaseCount('competition_submissions',4);$this->assertDatabaseHas('competition_submissions',['competition_registration_id'=>$x->id,'kind'=>'drive_video','review_status'=>'pending']);}
 
-        $this->postJson($base.'/acknowledge',$agreement)->assertRedirect();$session=$this->app['session']->driver();$ticket=$session->get($sessionKey);$this->withCookie($session->getName(),$session->getId());$this->postJson($base,array_replace($entry,['ticket_key'=>$ticket['key']]))->assertUnprocessable();$this->assertDatabaseCount('competition_registrations',1);
+        $this->postJson($base.'/acknowledge',$agreement)->assertRedirect();
+        $session=$this->app['session']->driver();$ticket=$session->get($sessionKey);$this->withCookie($session->getName(),$session->getId());
+        $retry=array_replace($entry,['ticket_key'=>$ticket['key']]);
+        if(!$internal&&$paid&&$counted){
+            // Eight submission attempts have used the real one-minute rate limit.
+            $this->postJson($base,$retry)->assertStatus(429);
+            $this->assertDatabaseCount('competition_registrations',1);
+            $this->travel(61)->seconds();
+            $this->postJson($base,$retry)->assertUnprocessable()->assertJsonValidationErrors('email');
+            // A fresh agreement needs fresh proof; then test duplicate member protection itself.
+            $this->verifyRegistrationEmail('competition',$entry['contact_email']);
+            $this->postJson($base,$retry)->assertUnprocessable()->assertJsonValidationErrors('codes');
+        }else{
+            $this->postJson($base,$retry)->assertUnprocessable();
+        }
+        $this->assertDatabaseCount('competition_registrations',1);
         $this->adminBrowser();$decision=['decision'=>'approved','confirmed'=>true,'reason'=>'TEST ONLY mechanics verified'];$this->postJson('/manage/competitions/'.$x->id.'/review',$decision)->assertForbidden();$this->adminBrowser($committee);
         if($paid){
             $claim=DB::table('competition_payment_claims')->sole();$file=DB::table('competition_submissions')->sole();self::assertSame('pending',$claim->status);self::assertSame(12550,(int)$claim->submitted_amount_centavos);Storage::disk('local')->assertExists($file->storage_path);
