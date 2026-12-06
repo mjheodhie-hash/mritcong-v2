@@ -231,6 +231,9 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         $p=DB::table('participants')->where('registration_id',$r->id)->sole();
         $this->postJson('/manage/evaluation/publish',[])->assertForbidden();
         $this->adminBrowser();
+        $this->get('/manage/attendance?list_search='.urlencode($r->reference_code).'&list_status=keyboard_scanner&list_sort=asc')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',1)->where('rows.data.0.reference_code',$r->reference_code));
+        $this->get('/manage/evaluation?list_status=not_submitted&list_sort=desc')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',1));
+        $this->get('/manage/evaluation?list_status=submitted')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',0));
         $this->postJson('/manage/evaluation/publish',['title'=>'TEST ONLY evaluation','instructions'=>'TEST ONLY instructions','questions'=>[['prompt'=>'TEST ONLY rating','type'=>'scale'],['prompt'=>'TEST ONLY single','type'=>'single_choice','options'=>['Yes','No']],['prompt'=>'TEST ONLY multiple','type'=>'multiple_choice','options'=>['Learning','Networking']],['prompt'=>'TEST ONLY short','type'=>'short_text'],['prompt'=>'TEST ONLY feedback','type'=>'long_text']],'expected_version'=>0,'confirmed'=>true])->assertRedirect();
         $version=DB::table('evaluation_versions')->where('congress_edition_id',$this->edition)->sole();
         $questions=DB::table('evaluation_questions')->where('evaluation_version_id',$version->id)->orderBy('sort_order')->get();$question=$questions[0];
@@ -316,6 +319,7 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         $this->postJson('/manage/certificates/'.$p->id.'/issue',['confirmed'=>true,'reason'=>'TEST ONLY repeated'])->assertRedirect();
         $this->assertDatabaseCount('certificates',1);
         $cert=DB::table('certificates')->sole();self::assertSame('issued',$cert->status);self::assertSame('TEST ONLY José D. Cruz',$cert->recipient_name);
+        $this->get('/manage/certificates?list_search='.urlencode('José').'&list_status=issued&list_sort=desc')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',1)->where('rows.data.0.certificate_id',$cert->id));
         $pdf=$this->get('/manage/certificates/'.$cert->id.'/download')->assertOk()->getContent();self::assertStringStartsWith('%PDF-1.4',$pdf);self::assertSame($cert->file_sha256,hash('sha256',$pdf));
         self::assertSame(360,json_decode($cert->render_snapshot,true)['name_center_x']);
         self::assertStringContainsString('<'.bin2hex(iconv('UTF-8','Windows-1252','TEST ONLY José D. Cruz')).'>',$pdf);

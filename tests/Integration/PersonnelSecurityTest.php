@@ -199,6 +199,13 @@ final class PersonnelSecurityTest extends IntegrationTestCase
         $this->action('deactivate', ['generation' => 0], $this->admin->id)->assertNotFound();
         $this->assertDatabaseHas('users', ['id' => $this->admin->id, 'is_active' => true, 'session_generation' => 0]);
         $this->assertDatabaseCount('edition_memberships', 0);
+        // More than one page: these are isolated fixtures, never actual personnel.
+        $hash=$this->committee->getAuthPassword();
+        foreach(range(1,31) as $i) DB::table('users')->insert(['name'=>sprintf('TEST ONLY list %02d',$i),'email'=>sprintf('list-%02d@example.invalid',$i),'password'=>$hash,'account_type'=>'committee','is_active'=>true,'email_verified_at'=>now(),'session_generation'=>0,'created_at'=>now(),'updated_at'=>now()]);
+        $this->get(self::URL.'?list_search=TEST%20ONLY%20list&list_status=active&list_sort=asc&page=2')->assertOk()->assertInertia(fn($page)=>$page->where('personnel.total',31)->has('personnel.data',1)->where('personnel.data.0.name','TEST ONLY list 31')->where('listFilters.list_sort','asc'));
+        $this->get(self::URL.'?list_search=list%2031&list_sort=desc')->assertOk()->assertInertia(fn($page)=>$page->where('personnel.total',1)->where('personnel.data.0.name','TEST ONLY list 31'));
+        $this->get(self::URL.'?list_search=%25')->assertOk()->assertInertia(fn($page)=>$page->where('personnel.total',0));
+        $this->getJson(self::URL.'?list_sort=invalid')->assertUnprocessable();
     }
 
     public function test_administrator_transfer_preserves_history_and_invalidates_both_accounts(): void

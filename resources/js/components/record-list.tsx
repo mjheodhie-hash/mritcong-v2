@@ -17,3 +17,21 @@ export function useRecordList<T>(rows:readonly T[], options:RecordOptions<T>, al
     </div>;
     return {visible,controls,filtered};
 }
+
+
+export type ListFilters={list_search:string;list_status:string;list_sort:string};
+import { router, usePage } from '@inertiajs/react';
+function ServerControls({filters,statuses,total,extra,filterLabel}:{filters:ListFilters;statuses:string[];total:number;extra:Record<string,string>;filterLabel:string}){
+ const [draft,setDraft]=useState(filters); const [busy,setBusy]=useState(false);
+ const path=usePage().url.split('?')[0];
+ const go=(next:ListFilters)=>{setBusy(true);router.get(path,{...extra,...next},{preserveScroll:true,onFinish:()=>setBusy(false)});};
+ const cls='mt-1 w-full rounded-lg border border-input bg-card px-3 py-2 text-sm text-foreground';
+ return <form className="my-3 space-y-2 rounded-xl border bg-muted/30 p-3" onSubmit={e=>{e.preventDefault();go(draft);}}><fieldset disabled={busy} className="grid min-w-0 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+ <label className="text-xs font-medium sm:col-span-2">Search all records<input type="search" maxLength={150} className={cls} placeholder="e.g. Name or reference" value={draft.list_search} onChange={e=>setDraft(d=>({...d,list_search:e.target.value}))}/></label>
+ <label className="text-xs font-medium">{filterLabel}<select className={cls} value={draft.list_status} onChange={e=>setDraft(d=>({...d,list_status:e.target.value}))}><option value="">All</option>{statuses.map(s=><option key={s} value={s}>{s.replaceAll('_',' ').replace(/^./,c=>c.toUpperCase())}</option>)}</select></label>
+ <label className="text-xs font-medium">Sort by name<select className={cls} value={draft.list_sort} onChange={e=>setDraft(d=>({...d,list_sort:e.target.value}))}><option value="original">Original order</option><option value="asc">A–Z</option><option value="desc">Z–A</option></select></label></fieldset>
+ <div className="flex flex-wrap items-center gap-2"><button type="submit" disabled={busy} className="rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">Apply filters</button><button type="button" disabled={busy} className="rounded-lg border px-3 py-2 text-sm" onClick={()=>{const next={list_search:'',list_status:'',list_sort:'original'};setDraft(next);go(next);}}>Clear filters</button><p role="status" className="text-xs text-muted-foreground">{total} matching records across all pages.</p></div><p className="text-xs text-muted-foreground">Save or close any open forms before applying filters or changing pages.</p></form>;
+}
+export function serverRecordList<T>(page:{data:T[];total:number}|null,filters:ListFilters,statuses:string[],extra:Record<string,string>={},filterLabel='Status'){
+ return {visible:page?.data??[],controls:<ServerControls key={JSON.stringify(filters)} filters={filters} statuses={statuses} total={page?.total??0} extra={extra} filterLabel={filterLabel}/>};
+}
