@@ -20,7 +20,7 @@ try {
     if (config('session.driver') !== 'database' || config('queue.default') !== 'database' || config('cache.default') !== 'database') {
         stopDeployment('use the database session, queue and cache stores');
     }
-    $mail = filled(config('mail.operational.not_before')) || filled(config('mail.mailers.resend.key'));
+    $mail = filled(config('mail.operational.not_before')) || filled(config('mail.mailers.brevo.key'));
     if ($mail) {
         if (!DeliveryTransport::configured() || config('mritcong-delivery.enabled') !== true
             || config('mritcong-invitations.enabled') !== true
@@ -28,7 +28,7 @@ try {
             || !in_array(config('queue.connections.database.connection'), [null, 'pgsql'], true)
             || config('queue.connections.database.table') !== 'jobs'
             || config('hashing.driver') !== 'argon2id' || !in_array('argon2id', password_algos(), true)) {
-            stopDeployment('invalid Resend or queue configuration');
+            stopDeployment('invalid Brevo or queue configuration');
         }
     } elseif (config('mritcong-delivery.enabled') !== false || config('mritcong-invitations.enabled') !== false) {
         stopDeployment('mail delivery is not configured');

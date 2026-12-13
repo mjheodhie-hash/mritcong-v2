@@ -324,17 +324,17 @@ final class EmailOutboxTest extends IntegrationTestCase
         self::assertSame('array',config('mail.default'));
     }
 
-    public function test_operational_resend_uses_current_edition_without_recipient_allowlist(): void
+    public function test_operational_brevo_uses_current_edition_without_recipient_allowlist(): void
     {
         $old = $this->issue('old@example.invalid');
         $this->travelTo(now()->addMinute());
         $http = new \Illuminate\Http\Client\Factory;
         $http->preventStrayRequests();
-        $http->fake(['https://api.resend.com/emails' => \Illuminate\Http\Client\Factory::response(['id'=>'resend-test-id'],201)]);
+        $http->fake(['https://api.brevo.com/v3/smtp/email' => \Illuminate\Http\Client\Factory::response(['messageId'=>'brevo-test-id'],201)]);
         app()->instance(\Illuminate\Http\Client\Factory::class,$http);
-        config(['mail.default'=>'array','mail.mailers'=>['array'=>['transport'=>'array'],'resend'=>['transport'=>'mritcong-resend','key'=>'TEST ONLY']],
+        config(['mail.default'=>'array','mail.mailers'=>['array'=>['transport'=>'array'],'brevo'=>['transport'=>'brevo','key'=>'TEST ONLY']],
             'mail.operational.not_before'=>now()->utc()->format('Y-m-d\TH:i:s\Z'), 'mritcong-access.personnel_host'=>'staff.example.com']);
-        Mail::purge('resend');
+        Mail::purge('brevo');
         self::assertTrue(app(CommitteeInvitations::class)->readiness()['ready']);
         $this->runJob($old);
         self::assertSame('pending',$old->fresh()->status->value);
@@ -346,9 +346,10 @@ final class EmailOutboxTest extends IntegrationTestCase
         $this->runJob($message);
         $this->assertTerminal($message,'accepted');
         self::assertCount(1,$http->recorded());
-        self::assertSame(['newperson@example.invalid'],$http->recorded()[0][0]->data()['to']);
-        self::assertStringContainsString('https://staff.example.com/personnel/invitations/', $http->recorded()[0][0]->data()['html']);
-        $this->assertDatabaseHas('email_delivery_attempts',['email_message_id'=>$message->id,'provider'=>'resend','provider_message_id'=>'resend-test-id','status'=>'accepted']);
+        self::assertSame('newperson@example.invalid',$http->recorded()[0][0]->data()['to'][0]['email']);
+        self::assertTrue($http->recorded()[0][0]->hasHeader('api-key', 'TEST ONLY'));
+        self::assertStringContainsString('https://staff.example.com/personnel/invitations/', $http->recorded()[0][0]->data()['htmlContent']);
+        $this->assertDatabaseHas('email_delivery_attempts',['email_message_id'=>$message->id,'provider'=>'brevo','provider_message_id'=>'brevo-test-id','status'=>'accepted']);
         self::assertSame(1,DB::table('jobs')->where('queue','default')->count());
         DB::table('congress_editions')->where('id',$this->edition)->update(['slug'=>'qa-old-setup']);
         self::assertFalse(app(CommitteeInvitations::class)->readiness()['ready']);

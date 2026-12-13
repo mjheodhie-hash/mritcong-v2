@@ -79,4 +79,9 @@ try {
     check(!str_contains($e->getMessage(), 'private error') && $e->getPrevious() === null, 'Provider exception leaked.');
 }
 echo "PASS: transport exceptions are redacted\n";
+[$http, $transport] = fakeTransport();
+$transport = new BrevoTransport($http, FAKE_KEY, SENDER, static fn (string $email): bool => false);
+rejects(fn () => $transport->send(message()));
+check(count($http->recorded()) === 0, 'Rejected recipient reached the provider.');
+echo "PASS: recipient authorization guard\n";
 echo "Brevo offline transport checks passed. No live email, database access or environment changes.\n";

@@ -36,7 +36,7 @@ return [
     | your mailers below. You may also add additional mailers if needed.
     |
     | Supported: "smtp", "sendmail", "mailgun", "ses", "ses-v2",
-    |            "postmark", "resend", "log", "array",
+    |            "postmark", "log", "array",
     |            "failover", "roundrobin"
     |
     */
@@ -45,7 +45,7 @@ return [
 
         'brevo' => [
             'transport' => 'brevo',
-            'key' => null,
+            'key' => env('BREVO_API_KEY'),
         ],
 
         'smtp' => [
@@ -70,11 +70,6 @@ return [
             // 'client' => [
             //     'timeout' => 5,
             // ],
-        ],
-
-        'resend' => [
-            'transport' => 'mritcong-resend',
-            'key' => env('RESEND_API_KEY'),
         ],
 
         'sendmail' => [

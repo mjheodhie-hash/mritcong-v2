@@ -15,9 +15,9 @@ try {
     if (config('database.default') !== 'pgsql' || !empty($db['url']) || config('queue.default') !== 'database') throw new RuntimeException('Explicit PostgreSQL variables and database queue required.');
     if (app()->isProduction()) {
         if (config('app.debug') || !config('session.secure') || !preg_match('/\A[a-zA-Z0-9.-]+\.pooler\.supabase\.com\z/D',(string)$db['host']) || (string)$db['port'] !== '5432' || $db['database'] !== 'postgres' || $db['sslmode'] !== 'verify-full' || config('mail.default') !== 'array') throw new RuntimeException('Unsafe production configuration.');
-        if ($apply && (getenv('MRITCONG_PUBLIC_ACCESS') !== 'false' || filled(config('mail.operational.not_before')) || filled(config('mail.mailers.resend.key')) || config('mritcong-delivery.enabled') || config('mritcong-invitations.enabled'))) throw new RuntimeException('Restrict access and stop live mail before schema upgrade.');
+        if ($apply && (getenv('MRITCONG_PUBLIC_ACCESS') !== 'false' || filled(config('mail.operational.not_before')) || filled(config('mail.mailers.brevo.key')) || config('mritcong-delivery.enabled') || config('mritcong-invitations.enabled'))) throw new RuntimeException('Restrict access and stop live mail before schema upgrade.');
     } elseif (app()->environment('local')) {
-        if (!in_array($db['host'],['127.0.0.1','localhost'],true) || !preg_match('/\Amritcong(?:_dev|_local)?\z/D',(string)$db['database']) || config('mail.default') === 'resend') throw new RuntimeException('Expected ordinary local MRITCONG database, not demo, test or hosted database.');
+        if (!in_array($db['host'],['127.0.0.1','localhost'],true) || !preg_match('/\Amritcong(?:_dev|_local)?\z/D',(string)$db['database']) || config('mail.default') !== 'array') throw new RuntimeException('Expected ordinary local MRITCONG database, not demo, test or hosted database.');
     } else throw new RuntimeException('Unexpected application environment.');
     $conn=DB::connection('pgsql');
     $identity=$conn->selectOne('select current_database() as name, current_user as owner, host(inet_server_addr()) as host');

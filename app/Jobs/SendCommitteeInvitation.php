@@ -77,7 +77,7 @@ final class SendCommitteeInvitation implements ShouldQueue
                     });
                     if ($sent !== null) {
                         $status = 'accepted'; $code = null;
-                        if (in_array(DeliveryTransport::provider(), ['brevo','resend'], true)) $providerMessageId = $sent->getMessageId();
+                        if (DeliveryTransport::provider() === 'brevo') $providerMessageId = $sent->getMessageId();
                     }
                     }
                 }
