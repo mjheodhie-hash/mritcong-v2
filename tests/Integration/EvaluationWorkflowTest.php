@@ -106,6 +106,42 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         $this->withCookie($session->getName(),$session->getId())->withCredentials();
     }
 
+    public function test_matrix_configuration_is_versioned_and_rejects_duplicate_rows(): void
+    {
+        $this->adminBrowser();
+        $url='/admin/congress-editions/'.$this->edition.'/evaluation/publish';
+        $data=['title'=>'TEST ONLY grid','questions'=>[['prompt'=>'TEST ONLY experience','type'=>'matrix','matrix_rows'=>['Venue','Speakers'],'scale_labels'=>['Poor','Good','Excellent'],'section_title'=>'TEST ONLY program','help_text'=>'Rate each statement.']],'expected_version'=>0,'confirmed'=>true];
+        $bad=$data;$bad['questions'][0]['matrix_rows']=['Venue',' Venue '];
+        $this->postJson($url,$bad)->assertUnprocessable();
+        $this->assertDatabaseCount('evaluation_versions',0);
+        $this->postJson($url,$data)->assertRedirect();
+        $question=DB::table('evaluation_questions')->sole();
+        self::assertSame('scale',$question->question_type);
+        $config=json_decode($question->configuration,true,512,JSON_THROW_ON_ERROR);
+        self::assertSame(['Venue','Speakers'],$config['matrix_rows']);
+        self::assertSame(['Poor','Good','Excellent'],$config['labels']);
+        self::assertSame('TEST ONLY program',$config['section_title']);
+        self::assertSame('Rate each statement.',$config['help_text']);
+    }
+
+    public function test_typed_evaluation_configuration_rejects_invalid_bounds_and_preserves_formats(): void
+    {
+        $this->adminBrowser();
+        $url='/admin/congress-editions/'.$this->edition.'/evaluation/publish';
+        $questions=[['prompt'=>'TEST ONLY number','type'=>'short_text','answer_format'=>'number','min_value'=>'0','max_value'=>'10.5'],['prompt'=>'TEST ONLY date','type'=>'short_text','answer_format'=>'date','min_value'=>'2028-01-01','max_value'=>'2028-12-31'],['prompt'=>'TEST ONLY email','type'=>'short_text','answer_format'=>'email','required'=>false]];
+        $data=['title'=>'TEST ONLY typed questions','questions'=>$questions,'expected_version'=>0,'confirmed'=>true];
+        $bad=$data;$bad['questions'][0]['min_value']='11';$this->postJson($url,$bad)->assertUnprocessable();
+        $bad=$data;$bad['questions'][1]['min_value']='2028-02-30';$this->postJson($url,$bad)->assertUnprocessable();
+        $this->assertDatabaseCount('evaluation_versions',0);
+        $this->postJson($url,$data)->assertRedirect();
+        $stored=DB::table('evaluation_questions')->orderBy('sort_order')->get();
+        self::assertCount(3,$stored);
+        self::assertSame('10.5',json_decode($stored[0]->configuration,true)['max_value']);
+        self::assertSame('date',json_decode($stored[1]->configuration,true)['answer_format']);
+        self::assertSame('email',json_decode($stored[2]->configuration,true)['answer_format']);
+        self::assertFalse((bool)$stored[2]->is_required);
+    }
+
     public function test_registration_rejection_queues_only_a_scoped_notice(): void
     {
         $r=$this->submit();$claim=DB::table('payment_claims')->where('registration_id',$r->id)->sole();
@@ -306,7 +342,7 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         $this->get('/manage/attendee-status?list_status=evaluation_pending&kind=individual')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',1)->where('rows.data.0.id',$p->id)->where('summary.present',1));
         $this->get('/manage/attendee-status?kind=bulk')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',0));
         $this->get('/manage/attendee-status?list_status=invalid')->assertUnprocessable();
-        $this->postJson('/manage/evaluation/publish',['title'=>'TEST ONLY evaluation','instructions'=>'TEST ONLY instructions','questions'=>[['prompt'=>'TEST ONLY rating','type'=>'scale'],['prompt'=>'TEST ONLY single','type'=>'single_choice','options'=>['Yes','No']],['prompt'=>'TEST ONLY multiple','type'=>'multiple_choice','options'=>['Learning','Networking']],['prompt'=>'TEST ONLY short','type'=>'short_text'],['prompt'=>'TEST ONLY feedback','type'=>'long_text'],['prompt'=>'TEST ONLY optional note','type'=>'short_text','required'=>false],['prompt'=>'TEST ONLY bulk-only feedback','type'=>'long_text','audience'=>'bulk'],['prompt'=>'TEST ONLY competition-only feedback','type'=>'long_text','audience'=>'competition']],'expected_version'=>0,'confirmed'=>true])->assertRedirect();
+        $this->postJson('/manage/evaluation/publish',['title'=>'TEST ONLY evaluation','instructions'=>'TEST ONLY instructions','questions'=>[['prompt'=>'TEST ONLY rating','type'=>'scale','scale_labels'=>['Strongly disagree','Disagree','Neutral','Agree','Strongly agree']],['prompt'=>'TEST ONLY single','type'=>'single_choice','options'=>['Yes','No']],['prompt'=>'TEST ONLY multiple','type'=>'multiple_choice','options'=>['Learning','Networking'],'min_choices'=>2,'max_choices'=>2],['prompt'=>'TEST ONLY short','type'=>'short_text','min_length'=>3,'max_length'=>20],['prompt'=>'TEST ONLY feedback','type'=>'long_text'],['prompt'=>'TEST ONLY optional note','type'=>'short_text','required'=>false],['prompt'=>'TEST ONLY bulk-only feedback','type'=>'long_text','audience'=>'bulk'],['prompt'=>'TEST ONLY competition-only feedback','type'=>'long_text','audience'=>'competition'],['prompt'=>'TEST ONLY numeric response','type'=>'short_text','answer_format'=>'number','min_value'=>'1','max_value'=>'10'],['prompt'=>'TEST ONLY date response','type'=>'short_text','answer_format'=>'date'],['prompt'=>'TEST ONLY email response','type'=>'short_text','answer_format'=>'email'],['prompt'=>'TEST ONLY grid','type'=>'matrix','matrix_rows'=>['Venue','Speakers'],'scale_labels'=>['Poor','Good','Excellent'],'section_title'=>'TEST ONLY program']],'expected_version'=>0,'confirmed'=>true])->assertRedirect();
         $version=DB::table('evaluation_versions')->where('congress_edition_id',$this->edition)->sole();
         $questions=DB::table('evaluation_questions')->where('evaluation_version_id',$version->id)->orderBy('sort_order')->get();$question=$questions[0];
         if ($qa) {
@@ -319,7 +355,7 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         }
         $this->postJson('/manage/evaluation/'.$p->id.'/access',['confirmed'=>true,'reason'=>'TEST ONLY identity verified'])->assertStatus(410);
         $this->postJson('/evaluation/access',['code'=>$approvalCode])->assertForbidden();
-        $answers=['preferred_certificate_name'=>'TEST ONLY José D. Cruz','version_id'=>$version->id,'answers'=>[$question->id=>'5',$questions[1]->id=>'Yes',$questions[2]->id=>['Learning','Networking'],$questions[3]->id=>'Student',$questions[4]->id=>'Helpful session']];
+        $answers=['preferred_certificate_name'=>'TEST ONLY José D. Cruz','version_id'=>$version->id,'answers'=>[$question->id=>'5',$questions[1]->id=>'Yes',$questions[2]->id=>['Learning','Networking'],$questions[3]->id=>'Student',$questions[4]->id=>'Helpful session',$questions[8]->id=>'5.5',$questions[9]->id=>'2028-02-29',$questions[10]->id=>'student@example.invalid',$questions[11]->id=>['2','3']]];
         $this->postJson('/evaluation/submit',$answers)->assertForbidden();
         $this->get('/evaluation')->assertOk()->assertSee('TEST ONLY privacy notice for participant')->assertDontSee('@endif',false)->assertDontSee('@if($authorized)',false)->assertDontSee('Sign out of evaluation');
         $this->postJson('/evaluation/email/request',['email'=>$p->email,'privacy'=>true,'privacy_policy_id'=>999999])->assertUnprocessable()->assertJsonValidationErrors('privacy');
@@ -332,13 +368,16 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         $this->withCookie($session->getName(),$session->getId());
         $this->postJson('/evaluation/submit',$answers)->assertForbidden();
         DB::table('edition_settings')->where('id',$this->setting)->update(['evaluation_enabled'=>true,'evaluation_opens_at'=>now()->subHour(),'evaluation_closes_at'=>now()->addHour()]);
-        $this->get('/evaluation')->assertOk()->assertSee('TEST ONLY rating')->assertSee('TEST ONLY optional note')->assertDontSee('TEST ONLY bulk-only feedback')->assertDontSee('TEST ONLY competition-only feedback')->assertSee('Sign out of evaluation')->assertDontSee('@endif',false)->assertDontSee('@if($authorized)',false);
+        $this->get('/evaluation')->assertOk()->assertSee('TEST ONLY rating')->assertSee('TEST ONLY optional note')->assertSee('TEST ONLY grid')->assertSee('TEST ONLY program')->assertDontSee('TEST ONLY bulk-only feedback')->assertDontSee('TEST ONLY competition-only feedback')->assertSee('Sign out of evaluation')->assertDontSee('@endif',false)->assertDontSee('@if($authorized)',false);
         $this->travel(61)->seconds();
         $bad=$answers;$bad['answers'][$question->id]='6';$this->postJson('/evaluation/submit',$bad)->assertUnprocessable();
         $bad=$answers;$bad['answers'][$questions[1]->id]='Not listed';$this->postJson('/evaluation/submit',$bad)->assertUnprocessable();
         $bad=$answers;$bad['answers'][$questions[2]->id]=['Learning','Learning'];$this->postJson('/evaluation/submit',$bad)->assertUnprocessable();
+        $bad=$answers;$bad['answers'][$questions[2]->id]=['Learning'];$this->postJson('/evaluation/submit',$bad)->assertUnprocessable();
+        $bad=$answers;$bad['answers'][$questions[3]->id]='A';$this->postJson('/evaluation/submit',$bad)->assertUnprocessable();
+        $bad=$answers;$bad['answers'][$questions[11]->id]=['2'];$this->postJson('/evaluation/submit',$bad)->assertUnprocessable();
         // Explicitly test the ten-submission limit, independent of unrelated routes.
-        $bad=$answers;$bad['answers'][$questions[2]->id]=['Not listed'];for($i=0;$i<7;$i++)$this->postJson('/evaluation/submit',$bad)->assertUnprocessable();$this->postJson('/evaluation/submit',$bad)->assertStatus(429);
+        $bad=$answers;$bad['answers'][$questions[2]->id]=['Not listed'];for($i=0;$i<4;$i++)$this->postJson('/evaluation/submit',$bad)->assertUnprocessable();$this->postJson('/evaluation/submit',$bad)->assertStatus(429);
         $this->assertDatabaseCount('evaluation_submissions',0);
         $this->travel(61)->seconds();
         $this->postJson('/evaluation/submit',$bad)->assertUnprocessable();
@@ -353,7 +392,8 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         }
         $this->postJson('/evaluation/submit',$answers)->assertRedirect('/evaluation');
         $this->assertDatabaseCount('evaluation_submissions',1);
-        $this->assertDatabaseCount('evaluation_answers',5);
+        $this->assertDatabaseCount('evaluation_answers',9);
+        self::assertSame([2,3],json_decode(DB::table('evaluation_answers')->where('evaluation_question_id',$questions[11]->id)->value('answer'),true,512,JSON_THROW_ON_ERROR));
         $this->assertDatabaseHas('evaluation_submissions',['participant_id'=>$p->id,'preferred_certificate_name'=>'TEST ONLY José D. Cruz']);
         $this->assertDatabaseHas('participants',['id'=>$p->id,'full_name'=>$p->full_name]);
         if ($qa) {
@@ -377,7 +417,7 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
                 $this->post('/evaluation/delivery/correct',['certificate_delivery_email'=>$destination,'certificate_delivery_email_confirmation'=>$destination])->assertRedirect('/evaluation');
                 $this->assertDatabaseHas('evaluation_submissions',['id'=>$sub->id,'certificate_delivery_email'=>$destination,'certificate_delivery_token_hash'=>null,'certificate_delivery_expires_at'=>null,'preferred_certificate_name'=>'TEST ONLY José D. Cruz']);
                 $this->assertDatabaseHas('audit_logs',['action'=>'evaluation.delivery_email_corrected','actor_type'=>'public','subject_id'=>(string)$sub->id]);
-                $this->assertDatabaseCount('evaluation_answers',5);
+                $this->assertDatabaseCount('evaluation_answers',9);
                 $this->post('/evaluation/delivery/verify',['verification_code'=>$wrongCode])->assertRedirect('/evaluation');
                 $this->assertDatabaseMissing('email_messages',['kind'=>'certificate_issued']);
                 config(['mail.qa.recipients'=>$r->contact_email.','.$destination]);

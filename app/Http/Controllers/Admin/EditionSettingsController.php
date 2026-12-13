@@ -88,6 +88,7 @@ class EditionSettingsController extends Controller
             'selectedVersion' => $selected?->version,
             'automaticRegistration' => (bool) ($selected?->automatic_registration ?? false),
             'values' => $this->fields($selected),
+            'readiness' => ['questionnaire' => DB::table('evaluation_versions')->where('congress_edition_id',$edition)->where('status','published')->exists(), 'artwork' => DB::table('certificate_templates')->where('congress_edition_id',$edition)->where('status','published')->exists(), 'mail' => $event->is_current && app(\App\Services\CongressDelivery::class)->ready()],
             'versions' => $rows->map(fn ($row) => ['version' => $row->version, 'status' => $row->status->value, 'published_at' => $row->published_at?->setTimezone('Asia/Manila')->format('Y-m-d H:i:s')])->values(),
         ]);
     }
@@ -110,11 +111,33 @@ class EditionSettingsController extends Controller
 
     private function validateSettings(Request $request): array
     {
+        // The compact editor uses fixed platform limits and one group discount basis.
+        // Legacy requests remain supported for existing administrative integrations.
+        if ($request->boolean('compact_registration')) {
+            $notice = app(\App\Services\RegistrationPrivacy::class)->unified();
+            if (!app(\App\Services\RegistrationPrivacy::class)->valid($notice)) {
+                throw ValidationException::withMessages(['registration_terms' => 'Publish the Public Privacy Notice first.']);
+            }
+            $request->merge([
+                'automatic_registration' => true, 'automatic_pricing' => true,
+                'early_bird_starts_at' => null, 'maximum_bulk_size' => null,
+                'promo_basis' => 'total_slots', 'roster_max_rows' => 500,
+                'roster_max_bytes' => 2097152, 'receipt_max_bytes' => 5242880,
+                'supporting_document_max_bytes' => 5242880, 'image_max_bytes' => 5242880,
+                'registration_terms' => $notice->content, 'no_refund_policy' => $notice->content,
+                'substitution_policy' => $notice->content,
+                'individual_substitution_enabled' => true, 'bulk_substitution_enabled' => true,
+                'payment_resubmission_enabled' => true,
+                'evaluation_enabled' => true, 'certificate_generation_enabled' => true,
+                'certificate_delivery_enabled' => true, 'approval_email_enabled' => true,
+                'substitution_closes_at' => $request->input('substitution_closes_at') ?: $request->input('individual_closes_at'),
+            ]);
+        }
         $rules = ['revision' => ['required', 'string', 'size:64'],
             'regular_fee' => ['nullable', 'regex:/^\d{1,7}(?:\.\d{1,2})?$/D'], 'early_bird_fee' => ['nullable', 'regex:/^\d{1,7}(?:\.\d{1,2})?$/D'],
             'promo_basis' => ['required', 'in:paying_slots,total_slots'],
             'automatic_registration' => ['sometimes', 'accepted'],
-            'automatic_pricing' => ['sometimes', 'accepted']];
+            'automatic_pricing' => ['sometimes', 'accepted'], 'compact_registration' => ['sometimes', 'accepted']];
         foreach (self::SWITCHES as $key) $rules[$key] = ['required', 'boolean'];
         foreach (self::NUMBERS as $key) $rules[$key] = [($key === 'maximum_bulk_size' || ($request->boolean('automatic_pricing') && in_array($key, ['promo_paid_slots','promo_free_slots'],true))) ? 'nullable' : 'required', 'integer', 'min:'.(in_array($key, ['minimum_bulk_size', 'maximum_bulk_size', 'roster_max_rows']) ? '2' : '1'), 'max:10000'];
         foreach (self::LIMITS as $key) $rules[$key] = ['required', 'integer', 'between:1024,52428800'];
@@ -124,6 +147,7 @@ class EditionSettingsController extends Controller
         $v = $request->validate($rules);
         $questions = $request->has('participant_fields') ? \App\Services\RegistrationQuestions::normalize($request->input('participant_fields')) : null;
         $out = ['currency' => 'PHP', 'promo_basis' => $v['promo_basis']];
+        if ($request->boolean('compact_registration')) $out['email_options'] = ['automatic_readiness'=>true];
         if ($request->has('automatic_registration')) $out['automatic_registration'] = true;
         if ($questions !== null) $out['participant_fields'] = $questions ?: null;
         foreach (self::SWITCHES as $key) $out[$key] = $request->boolean($key);
@@ -166,6 +190,12 @@ class EditionSettingsController extends Controller
             $start = $p.($p === 'early_bird' ? '_starts_at' : '_opens_at');
             $end = $p.($p === 'early_bird' ? '_ends_at' : '_closes_at');
             if ($out[$start] && $out[$end] && $out[$end]->lt($out[$start])) $errors[$end] = 'Closing time cannot precede opening time.';
+        }
+        if ($request->boolean('compact_registration') && (($out['evaluation_opens_at'] === null) !== ($out['evaluation_closes_at'] === null) || ($out['evaluation_opens_at'] && $out['evaluation_opens_at']->gte($out['evaluation_closes_at'])))) $errors['evaluation_closes_at'] = 'Set both evaluation dates with closing time after opening, or leave both blank.';
+        if ($request->boolean('compact_registration') && $out['early_bird_ends_at'] &&
+            (($out['individual_closes_at'] && $out['early_bird_ends_at']->gt($out['individual_closes_at'])) ||
+             ($out['bulk_closes_at'] && $out['early_bird_ends_at']->gt($out['bulk_closes_at'])))) {
+            $errors['early_bird_ends_at'] = 'Early-bird deadline must be on or before both registration deadlines.';
         }
         if ($out['certificate_delivery_enabled'] && !$out['certificate_generation_enabled']) $errors['certificate_delivery_enabled'] = 'Delivery requires certificate generation.';
         if ($out['early_bird_bulk_promo_stackable'] && (!$out['early_bird_enabled'] || !$out['bulk_promo_enabled'])) $errors['early_bird_bulk_promo_stackable'] = 'Enable both early bird and bulk promotion first.';
@@ -250,13 +280,22 @@ class EditionSettingsController extends Controller
             if (($draft->bulk_substitution_enabled || $draft->individual_substitution_enabled) && (!$draft->substitution_closes_at || blank($draft->substitution_policy) || blank($draft->no_refund_policy))) {
                 throw ValidationException::withMessages(['confirmed'=>'Attendee replacements require a cutoff, substitution policy and refund policy.']);
             }
-            if ($draft->evaluation_enabled && (!$draft->evaluation_opens_at || !$draft->evaluation_closes_at || $draft->evaluation_opens_at >= $draft->evaluation_closes_at || !DB::table('evaluation_versions')->where('congress_edition_id',$edition)->where('status','published')->exists())) {
+            // Automatic workflows remain subject to their own runtime prerequisites.
+            // Saving registration configuration must not depend on a current edition or active mail.
+            $automaticReadiness = ($draft->email_options['automatic_readiness'] ?? false) === true;
+            if ($automaticReadiness) {
+                $notice = app(\App\Services\RegistrationPrivacy::class)->unified();
+                if (!app(\App\Services\RegistrationPrivacy::class)->valid($notice) || $draft->registration_terms !== $notice->content || $draft->no_refund_policy !== $notice->content || $draft->substitution_policy !== $notice->content) {
+                    throw ValidationException::withMessages(['confirmed'=>'The public notice changed. Save registration configuration again before publishing.']);
+                }
+            }
+            if (!$automaticReadiness && $draft->evaluation_enabled && (!$draft->evaluation_opens_at || !$draft->evaluation_closes_at || $draft->evaluation_opens_at >= $draft->evaluation_closes_at || !DB::table('evaluation_versions')->where('congress_edition_id',$edition)->where('status','published')->exists())) {
                 throw ValidationException::withMessages(['confirmed'=>'Evaluation needs a published questionnaire and valid opening and closing times.']);
             }
-            if ($draft->certificate_generation_enabled && !DB::table('certificate_templates')->where('congress_edition_id',$edition)->where('status','published')->exists()) {
+            if (!$automaticReadiness && $draft->certificate_generation_enabled && !DB::table('certificate_templates')->where('congress_edition_id',$edition)->where('status','published')->exists()) {
                 throw ValidationException::withMessages(['confirmed'=>'Certificate generation requires published artwork.']);
             }
-            if (($draft->approval_email_enabled || $draft->certificate_delivery_enabled) && !app(\App\Services\CongressDelivery::class)->ready()) {
+            if (!$automaticReadiness && ($draft->approval_email_enabled || $draft->certificate_delivery_enabled) && !app(\App\Services\CongressDelivery::class)->ready()) {
                 throw ValidationException::withMessages(['confirmed'=>'Email delivery requires an enabled, secure HTTPS deployment with configured email provider and database queue.']);
             }
             $previous = $rows->first(fn ($r) => $r->status->value === 'published');

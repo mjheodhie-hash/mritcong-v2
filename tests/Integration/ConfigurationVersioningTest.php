@@ -154,6 +154,42 @@ final class ConfigurationVersioningTest extends IntegrationTestCase
         $this->assertDatabaseHas('edition_settings',['congress_edition_id'=>$id,'status'=>'draft','early_bird_enabled'=>false,'bulk_promo_enabled'=>false,'early_bird_bulk_promo_stackable'=>false]);
     }
 
+    public function test_compact_registration_derives_fixed_settings_and_keeps_delivery_prerequisites_separate(): void
+    {
+        $this->actingAs($this->admin);
+        $id=$this->createDraft();
+        $content='TEST ONLY public rules covering registration, refunds and replacements.';
+        DB::table('privacy_policies')->insert(['audience'=>'participant','version'=>1,'title'=>\App\Services\RegistrationPrivacy::TITLE,'content'=>$content,'content_hash'=>hash('sha256',$content),'status'=>'published','created_by'=>$this->admin->id,'published_by'=>$this->admin->id,'published_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);
+        $this->saveSettings($id,['compact_registration'=>true,'regular_fee'=>'0.00','early_bird_fee'=>'','early_bird_starts_at'=>'2035-01-11T10:00','early_bird_ends_at'=>'','promo_paid_slots'=>'','promo_free_slots'=>'','maximum_bulk_size'=>'3','individual_closes_at'=>'2035-01-20T23:59','bulk_closes_at'=>'2035-01-20T23:59']);
+        $this->assertDatabaseHas('edition_settings',['congress_edition_id'=>$id,'status'=>'draft','maximum_bulk_size'=>null,'early_bird_starts_at'=>null,'promo_basis'=>'total_slots','roster_max_rows'=>500,'supporting_document_max_bytes'=>5242880,'registration_terms'=>$content,'no_refund_policy'=>$content,'substitution_policy'=>$content,'individual_substitution_enabled'=>true,'bulk_substitution_enabled'=>true,'payment_resubmission_enabled'=>true,'certificate_generation_enabled'=>true,'certificate_delivery_enabled'=>true,'approval_email_enabled'=>true]);
+        $this->publishSettings($id);
+        $this->assertDatabaseHas('congress_editions',['id'=>$id,'status'=>'draft','is_current'=>false]);
+        $this->get(self::URL.'/'.$id.'/evaluation',['X-Inertia'=>'true','X-Inertia-Version'=>(string)app(\App\Http\Middleware\HandleInertiaRequests::class)->version(request())])->assertOk()->assertJsonPath('props.configurationBase',self::URL.'/'.$id.'/evaluation');
+        $this->postJson(self::URL.'/'.$id.'/evaluation/publish',['title'=>'TEST ONLY invalid','questions'=>[['prompt'=>'Comment','type'=>'short_text','min_length'=>20,'max_length'=>10]],'expected_version'=>0,'confirmed'=>true])->assertUnprocessable();
+        $this->postJson(self::URL.'/'.$id.'/evaluation/publish',['title'=>'TEST ONLY draft evaluation','questions'=>[['prompt'=>'How helpful?','type'=>'scale','scale_labels'=>['Disagree','Neutral','Agree']],['prompt'=>'Comment','type'=>'short_text','required'=>false,'min_length'=>2,'max_length'=>30]],'expected_version'=>0,'confirmed'=>true])->assertRedirect();
+        $question=DB::table('evaluation_questions')->join('evaluation_versions','evaluation_versions.id','=','evaluation_questions.evaluation_version_id')->where('evaluation_versions.congress_edition_id',$id)->where('question_type','scale')->select('evaluation_questions.configuration')->sole();
+        self::assertSame(3,json_decode($question->configuration,true)['max']);
+        $this->get(self::URL.'/'.$id.'/certificates',['X-Inertia'=>'true','X-Inertia-Version'=>(string)app(\App\Http\Middleware\HandleInertiaRequests::class)->version(request())])->assertOk()->assertJsonPath('props.configurationBase',self::URL.'/'.$id.'/certificates');
+    }
+
+    public function test_published_artwork_preview_is_private_and_checks_integrity(): void
+    {
+        Storage::fake('local');
+        $this->actingAs($this->admin);
+        $id=$this->createDraft();
+        $url=self::URL.'/'.$id.'/certificates';
+        $this->get($url.'/artwork')->assertNotFound();
+        $this->post($url.'/publish',['title'=>'TEST ONLY artwork','artwork'=>UploadedFile::fake()->image('artwork.jpg',1600,900),'expected_version'=>0,'confirmed'=>true])->assertRedirect();
+        $t=DB::table('certificate_templates')->where('congress_edition_id',$id)->where('status','published')->sole();
+        $response=$this->get($url.'/artwork')->assertOk()->assertHeader('Content-Type','image/jpeg');
+        self::assertStringContainsString('no-store',$response->headers->get('Cache-Control'));
+        self::assertSame($t->artwork_sha256,hash('sha256',$response->getContent()));
+        Storage::disk('local')->put($t->artwork_path,'TEST ONLY corrupted artwork');
+        $this->get($url.'/artwork')->assertStatus(409);
+        $committee=$this->personnel('committee');$this->acknowledge($committee);$this->establishCommitteeSession($committee);
+        $this->getJson($url.'/artwork')->assertForbidden();
+    }
+
     private function publishSettings(int $id): void
     {
         $this->postJson(self::URL.'/'.$id.'/settings/publish', ['revision'=>$this->settings($id)['revision'],'confirmed'=>true])->assertRedirect(self::URL.'/'.$id.'/settings')->assertSessionHas('workspace_notice.message', 'Congress settings published.');
@@ -460,12 +496,17 @@ final class ConfigurationVersioningTest extends IntegrationTestCase
         self::assertNotNull($service->configuration(false,'bulk'));
         $competition=['format'=>'individual','min_members'=>1,'max_members'=>1,'opens'=>'2035-01-19T09:00','mechanics'=>'TEST ONLY mechanics','terms'=>'TEST ONLY terms','refund'=>'TEST ONLY refund','expected_version'=>0,'free_confirmed'=>true,'confirmed'=>true];
         $this->postJson('/manage/competitions/publish',$competition+['title'=>'TEST ONLY Alpha','closes'=>'2035-01-20T09:00'])->assertRedirect('/manage/competitions');
-        $this->postJson('/manage/competitions/publish',$competition+['title'=>'TEST ONLY Beta','closes'=>'2035-01-20T10:00'])->assertRedirect('/manage/competitions');
-        $this->get('/register/competition')->assertOk()->assertViewHas('config',fn($config)=>$config['versions']->count()===2);
+        $this->postJson('/manage/competitions/publish',$competition+['title'=>'TEST ONLY Beta','closes'=>'2035-01-20T10:00','unified_rules'=>true])->assertRedirect('/manage/competitions');
+        $this->get('/register/competition')->assertOk()->assertViewHas('config',fn($config)=>$config['versions']->isEmpty())->assertSee('closed or unavailable');
+        $this->travelTo(Carbon::parse('2035-01-19 09:00','Asia/Manila'));
+        $this->get('/register/competition')->assertOk()->assertViewHas('config',fn($config)=>$config['versions']->count()===2)->assertSee('Registration terms')->assertSee('I accept the registration and refund rules in the Public Privacy Notice');
         $this->travelTo(Carbon::parse('2035-01-20 09:00','Asia/Manila'));
         self::assertNull($service->configuration(false,'individual'));
         self::assertNotNull($service->configuration(false,'bulk'));
-        $this->get('/register/competition')->assertOk()->assertViewHas('config',fn($config)=>$config['versions']->pluck('title')->all()===['TEST ONLY Beta']);
+        $this->get('/register/competition')->assertOk()->assertViewHas('config',fn($config)=>$config['versions']->pluck('title')->all()===['TEST ONLY Beta'])->assertDontSee('Registration terms')->assertSee('I accept the registration and refund rules in the Public Privacy Notice');
+        $this->travelTo(Carbon::parse('2035-01-20 10:00','Asia/Manila'));
+        self::assertNull($service->configuration(false,'bulk'));
+        $this->get('/register/competition')->assertOk()->assertViewHas('config',fn($config)=>$config['versions']->isEmpty())->assertSee('closed or unavailable');
     }
 
     public function test_attendance_requires_no_configurable_window(): void

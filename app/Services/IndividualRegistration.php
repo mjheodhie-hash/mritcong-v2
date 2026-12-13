@@ -35,6 +35,12 @@ final class IndividualRegistration
         $policies = app(RegistrationPrivacy::class);
         $privacy = $policies->resolve($edition->id, 'participant');
         if (!$privacy) return null;
+        if (($s->email_options['automatic_readiness'] ?? false) === true) {
+            if (!$policies->valid($policies->unified())) return null;
+            // Use the currently acknowledged public notice; leave immutable stored snapshots intact.
+            $s->registration_terms = $privacy->content;
+            $s->no_refund_policy = $privacy->content;
+        }
         $representative = null;
         if ($kind==='bulk') {
             $representative = $policies->resolve($edition->id, 'representative');

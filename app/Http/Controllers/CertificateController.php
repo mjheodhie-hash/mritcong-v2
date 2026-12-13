@@ -12,6 +12,13 @@ use Inertia\Inertia;
 
 final class CertificateController extends Controller
 {
+    /** Edition-specific setup is administrator-only and never changes the current edition. */
+    private function configurationEdition(Request $r, ?int $edition, bool $lock=false): ?object {
+        if($edition===null)return $this->current($lock);
+        abort_unless($r->user()->can('mritcong.admin'),403);
+        $q=DB::table('congress_editions')->where('id',$edition)->whereIn('status',['draft','published']);
+        $row=($lock?$q->lockForUpdate():$q)->first();abort_unless($row,404);return $row;
+    }
     private function current(bool $lock=false): ?object {return app(IndividualAttendance::class)->current($lock);}
     private function template(int $edition): ?object {return DB::table('certificate_templates')->where('congress_edition_id',$edition)->where('status','published')->first();}
     private function enabled(int $edition): bool {return (bool)DB::table('edition_settings')->where('congress_edition_id',$edition)->where('status','published')->value('certificate_generation_enabled');}
@@ -21,11 +28,11 @@ final class CertificateController extends Controller
     private function noStore($response) {return $response->header('Cache-Control','private, no-store')->header('Referrer-Policy','no-referrer')->header('X-Robots-Tag','noindex, nofollow');}
     private function valid(object $c): bool {return app(\App\Services\CertificateIssuance::class)->valid($c);}
     private function bytes(object $c): string {abort_unless($this->valid($c)&&$c->disk==='local'&&Storage::disk('local')->exists($c->storage_path),404);$bytes=Storage::disk('local')->get($c->storage_path);abort_unless(is_string($bytes)&&hash_equals($c->file_sha256,hash('sha256',$bytes)),409,'Certificate file integrity check failed.');return $bytes;}
-    public function index(Request $r) {
-        $e=$this->current();$this->staff($r,$e,'view');$t=$e?$this->template($e->id):null;
+    public function index(Request $r, ?int $edition=null) {
+        $e=$this->configurationEdition($r,$edition);$this->staff($r,$e,'view');$t=$e?$this->template($e->id):null;
         $filters=\App\Services\ManagementList::filters($r,['not_issued','pending','generating','failed','issued']);
-        $rows=$e?\App\Services\ManagementList::apply(DB::table('evaluation_submissions as s')->join('participants as p','p.id','=','s.participant_id')->join('registrations as r','r.id','=','s.registration_id')->join('attendance_records as a','a.id','=','s.attendance_record_id')->leftJoin('certificates as c',function($j){$j->on('c.participant_id','=','p.id')->whereNull('c.revoked_at');})->where('s.congress_edition_id',$e->id)->where('r.status','approved')->where('p.status','active')->whereColumn('s.occupant_version','p.occupant_version')->whereNull('s.voided_at')->whereNull('a.voided_at')->select('p.id','p.occupant_version','s.id as submission_id','p.full_name','s.preferred_certificate_name','r.reference_code', 'c.id as certificate_id','c.status',DB::raw("(SELECT status FROM email_messages em WHERE em.certificate_id=c.id AND em.kind='certificate_issued' ORDER BY em.id DESC LIMIT 1) AS email_status"))->orderBy('p.id'),$filters,['p.full_name','s.preferred_certificate_name','r.reference_code'],'p.full_name','p.id',fn($q,$s)=>$s==='not_issued'?$q->whereNull('c.id'):$q->where('c.status',$s))->paginate(25)->withQueryString():null;
-        return Inertia::render('admin/certificates',['edition'=>$e?->title,'editionId'=>$e?->id,'canIssue'=>$r->user()->can('mritcong.admin')||($e&&$r->user()->can('mritcong.certificate.support',$e->id)),'template'=>$t?->title,'version'=>$t?->version??0,'layout'=>CertificatePdf::layout($t?json_decode($t->layout,true,512,JSON_THROW_ON_ERROR):[]),'enabled'=>$e?$this->enabled($e->id):false,'admin'=>$r->user()->can('mritcong.admin'),'rows'=>$rows,'listFilters'=>$filters,'csrf'=>csrf_token(),]);
+        $rows=$e&&$edition===null?\App\Services\ManagementList::apply(DB::table('evaluation_submissions as s')->join('participants as p','p.id','=','s.participant_id')->join('registrations as r','r.id','=','s.registration_id')->join('attendance_records as a','a.id','=','s.attendance_record_id')->leftJoin('certificates as c',function($j){$j->on('c.participant_id','=','p.id')->whereNull('c.revoked_at');})->where('s.congress_edition_id',$e->id)->where('r.status','approved')->where('p.status','active')->whereColumn('s.occupant_version','p.occupant_version')->whereNull('s.voided_at')->whereNull('a.voided_at')->select('p.id','p.occupant_version','s.id as submission_id','p.full_name','s.preferred_certificate_name','r.reference_code', 'c.id as certificate_id','c.status',DB::raw("(SELECT status FROM email_messages em WHERE em.certificate_id=c.id AND em.kind='certificate_issued' ORDER BY em.id DESC LIMIT 1) AS email_status"))->orderBy('p.id'),$filters,['p.full_name','s.preferred_certificate_name','r.reference_code'],'p.full_name','p.id',fn($q,$s)=>$s==='not_issued'?$q->whereNull('c.id'):$q->where('c.status',$s))->paginate(25)->withQueryString():null;
+        return Inertia::render('admin/certificates',['configurationBase'=>$edition!==null?'/admin/congress-editions/'.$edition.'/certificates':null,'edition'=>$e?->title,'editionId'=>$e?->id,'canIssue'=>$edition===null&&($r->user()->can('mritcong.admin')||($e&&$r->user()->can('mritcong.certificate.support',$e->id))),'template'=>$t?->title,'version'=>$t?->version??0,'layout'=>CertificatePdf::layout($t?json_decode($t->layout,true,512,JSON_THROW_ON_ERROR):[]),'enabled'=>$e?$this->enabled($e->id):false,'admin'=>$r->user()->can('mritcong.admin'),'rows'=>$rows,'listFilters'=>$filters,'csrf'=>csrf_token(),]);
     }
     private function preparedArtwork(Request $r): string {
         $art=file_get_contents($r->file('artwork')->getRealPath());if(!is_string($art)) abort(422,'Artwork could not be read.');
@@ -41,17 +48,25 @@ final class CertificateController extends Controller
         }else{abort_unless(($size['channels']??0)===3,422,'Use RGB JPEG or another supported image.');$source=\App\Services\RasterUploads::decode($art,'artwork');unset($source);}
         return $art;
     }
-    public function previewArtwork(Request $r) {
-        abort_unless($r->user()->can('mritcong.admin')&&$this->current(),403);
+    public function previewArtwork(Request $r, ?int $edition=null) {
+        abort_unless($r->user()->can('mritcong.admin')&&$this->configurationEdition($r,$edition),403);
         $r->validate(['artwork'=>'required|file|max:8192']);
         return $this->noStore(response($this->preparedArtwork($r),200,['Content-Type'=>'image/jpeg','X-Content-Type-Options'=>'nosniff']));
     }
-    public function publish(Request $r) {
+    /** Private preview of the current published template, never a participant certificate. */
+    public function publishedArtwork(Request $r,int $edition) {
+        $e=$this->configurationEdition($r,$edition);$t=$this->template($e->id);
+        abort_unless($t&&$t->disk==='local'&&Storage::disk('local')->exists($t->artwork_path),404);
+        $bytes=Storage::disk('local')->get($t->artwork_path);
+        abort_unless(is_string($bytes)&&hash_equals($t->artwork_sha256,hash('sha256',$bytes)),409,'Artwork integrity check failed.');
+        return $this->noStore(response($bytes,200,['Content-Type'=>'image/jpeg','X-Content-Type-Options'=>'nosniff']));
+    }
+    public function publish(Request $r, ?int $edition=null) {
         $v=$r->validate(['title'=>'required|string|max:200','artwork'=>'required|file|max:8192','expected_version'=>'required|integer|min:0','confirmed'=>'accepted','name_center_x'=>'sometimes|required|integer','name_baseline_y'=>'sometimes|required|integer','name_max_width'=>'sometimes|required|integer','name_font_size'=>'sometimes|required|integer','name_color'=>'sometimes|required|string']);
         try{$layout=CertificatePdf::layout($v);}catch(\InvalidArgumentException $ex){throw \Illuminate\Validation\ValidationException::withMessages(['name_center_x'=>$ex->getMessage()]);}
         $art=$this->preparedArtwork($r);
         $path='certificate-artwork/'.Str::uuid().'.jpg';$disk=Storage::disk('local');
-        try{DB::transaction(function()use($r,$v,$art,$path,$disk,$layout){$this->lockActor($r);abort_unless($r->user()->can('mritcong.admin'),403);$e=$this->current(true);abort_unless($e,409);$hash=hash('sha256',$art);
+        try{DB::transaction(function()use($r,$v,$art,$path,$disk,$layout,$edition){$this->lockActor($r);abort_unless($r->user()->can('mritcong.admin'),403);$e=$this->configurationEdition($r,$edition,true);abort_unless($e,409);$hash=hash('sha256',$art);
             abort_if($hash==='520e7e31e59049bad72963de73c26a73bf9aa3a4fb3eb353723e6a08cfe7297b'&&((int)$e->edition_number!==8||(int)$e->year!==2026),422,'The supplied official artwork belongs to the eighth congress only.');
             abort_if($hash==='905cc342b02c8c5800cff12bacd21a138fe1ca0140f1d8d8c7f50a3ebf6636b3'&&config('database.connections.pgsql.database')!=='mritcong_demo',422,'Demo artwork may only be published in the isolated demonstration database.');
             $old=$this->template($e->id);abort_unless((int)($old?->version??0)===(int)$v['expected_version'],409,'Template changed. Reload.');$next=(int)DB::table('certificate_templates')->where('congress_edition_id',$e->id)->max('version')+1;

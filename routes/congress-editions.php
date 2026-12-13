@@ -7,6 +7,12 @@ use App\Http\Controllers\Admin\EditionProgramController;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware(['auth', 'verified', 'can:mritcong.admin'])->prefix('admin/congress-editions')->name('admin.editions.')->group(function () {
+    Route::get('/{edition}/evaluation', [\App\Http\Controllers\EvaluationController::class, 'index'])->whereNumber('edition');
+    Route::post('/{edition}/evaluation/publish', [\App\Http\Controllers\EvaluationController::class, 'publish'])->whereNumber('edition')->middleware('throttle:6,1');
+    Route::get('/{edition}/certificates', [\App\Http\Controllers\CertificateController::class, 'index'])->whereNumber('edition');
+    Route::get('/{edition}/certificates/artwork', [\App\Http\Controllers\CertificateController::class, 'publishedArtwork'])->whereNumber('edition');
+    Route::post('/{edition}/certificates/preview-artwork', [\App\Http\Controllers\CertificateController::class, 'previewArtwork'])->whereNumber('edition')->middleware('throttle:12,1');
+    Route::post('/{edition}/certificates/publish', [\App\Http\Controllers\CertificateController::class, 'publish'])->whereNumber('edition')->middleware('throttle:6,1');
     Route::get('/{edition}/program', [EditionProgramController::class, 'show'])->whereNumber('edition')->name('program.show');
     Route::post('/{edition}/program/institutions/{institution}/approve', [EditionProgramController::class, 'approveInstitution'])->whereNumber(['edition','institution'])->middleware('throttle:12,1')->name('program.institutions.approve');
     Route::put('/{edition}/program/institutions', [EditionProgramController::class, 'institutions'])->whereNumber('edition')->middleware('throttle:12,1')->name('program.institutions');

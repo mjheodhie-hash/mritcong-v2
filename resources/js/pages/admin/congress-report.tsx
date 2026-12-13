@@ -1,3 +1,5 @@
+import ChoiceField from '@/components/choice-field';
+import TaskDialog from '@/components/task-dialog';
 import { Head, Link, router } from '@inertiajs/react';
 import { useState } from 'react';
 
@@ -12,6 +14,7 @@ const fields = (values:string[]) => values.map(v=>({value:v,label:label(v)}));
 
 export default function CongressReport({edition,filters,editions,institutions,rows}:Props) {
     const [form,setForm] = useState(filters);
+    const [filterOpen,setFilterOpen] = useState(false);
     const [scope,setScope] = useState<'all'|'page'|'selected'>('all');
     const [selected,setSelected] = useState<string[]>([]);
     const pageKeys = rows.data.map(r=>r.selection_key);
@@ -25,13 +28,15 @@ export default function CongressReport({edition,filters,editions,institutions,ro
     };
     const set = (key:keyof Filters,value:string) => setForm(old=>({...old,[key]:value,...(key==='edition'?{institution:'all'}:{})}));
     const schools = filters.view==='schools';
-    const select = (title:string,key:keyof Filters,options:{value:string;label:string}[]) => <label className="grid gap-1 text-sm">{title}<select className="rounded-md border bg-white p-2" value={form[key]} onChange={e=>set(key,e.target.value)}>{options.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}</select></label>;
+    const select = (title:string,key:keyof Filters,options:{value:string;label:string}[]) => options.length<=4&&key!=='edition'&&key!=='institution'?<ChoiceField label={title} value={form[key]} options={options.map(o=>[o.value,o.label] as const)} onChange={v=>set(key,v)}/>:<label className="grid gap-1 text-sm">{title}<select className="rounded-md border bg-white p-2" value={form[key]} onChange={e=>set(key,e.target.value)}>{options.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}</select></label>;
     const navigate = (next:Filters) => router.get('/manage/reports',next,{preserveState:false});
     return <><Head title="Reports"/><main className="space-y-5 p-4 md:p-7">
         <header><h1 className="text-2xl font-bold">Congress Reports</h1><p className="text-sm text-muted-foreground">{edition??'No available congress'} · {rows.total} matching {schools?'institution groups':filters.view==='registrants'?'registration participant records':'approved attendees'}</p></header>
         <nav className="flex flex-wrap gap-2" aria-label="Report type">{[['attendees','Approved attendees'],['registrants','Registration records'],['schools','Institution summary']].map(([v,t])=><button type="button" key={v} aria-pressed={filters.view===v} className={`rounded-md border px-4 py-2 ${filters.view===v?'bg-primary text-primary-foreground':'bg-white'}`} onClick={()=>navigate({...filters,view:v,sort:'default',status:'all',attendance:'all',evaluation:'all',certificate:'all'})}>{t}</button>)}</nav>
         <section className="space-y-4 rounded-xl border bg-white p-4">
-            <form className="space-y-3" onSubmit={e=>{e.preventDefault();navigate(form);}}>
+            <div className="flex flex-wrap items-center gap-2"><button type="button" className="mrit-workspace-action" onClick={()=>{setForm(filters);setFilterOpen(true);}}>Filter and sort</button><Link className="mrit-workspace-action" href="/manage/reports" data={{edition:filters.edition,view:filters.view}}>Reset filters</Link><span className="text-sm text-muted-foreground">{rows.total} matching records</span></div>
+            <div className="flex flex-wrap gap-1.5" aria-label="Applied filters">{Object.entries(filters).filter(([k,v])=>!['edition','view','per_page','sort','direction'].includes(k)&&v&&v!=='all').map(([k,v])=><span key={k} className="rounded-md border px-2 py-1 text-xs">{label(k)}: {k==='institution'?(institutions.find(i=>String(i.institution_id)===v)?.institution_name_snapshot??v):label(v)}</span>)}</div>
+            <TaskDialog title="Filter and sort reports" description="Choose filters, then apply them to the full report. Exports use the applied filters." open={filterOpen} onOpenChange={setFilterOpen}><form className="space-y-3" onSubmit={e=>{e.preventDefault();setFilterOpen(false);navigate(form);}}>
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                     {select('Congress edition','edition',editions.length?editions.map(e=>({value:String(e.id),label:e.title+(e.status==='archived'?' (archived)':'')})):[{value:'',label:'No congress'}])}
                     <label className="grid gap-1 text-sm">Search<input className="rounded-md border p-2" maxLength={100} value={form.search} onChange={e=>set('search',e.target.value)} placeholder="Name, school or reference"/></label>
@@ -52,7 +57,7 @@ export default function CongressReport({edition,filters,editions,institutions,ro
                     {select('Sort direction','direction',[{value:'asc',label:'Ascending'},{value:'desc',label:'Descending'}])}
                 </div>
                 <div className="flex flex-wrap items-center gap-3"><button className="rounded-md bg-primary px-4 py-2 text-primary-foreground">Apply filters</button><Link className=" mrit-workspace-action" href="/manage/reports" data={{edition:filters.edition,view:filters.view}}>Reset filters</Link></div>
-            </form>
+            </form></TaskDialog>
             {schools&&<p className="rounded-md bg-muted p-3 text-sm">Summary counts approved, active attendee slots in the applied filters. Turnout = present ÷ matching approved active slots. Not checked in is not a final absence classification. Faculty counts show identified roles only; count-only declarations are not allocated to individual members. Historical institution name snapshots may form separate rows.</p>}
             <section className="space-y-3 rounded-lg border p-3" aria-label="Export selection">
                 <div className="flex flex-wrap items-center justify-between gap-2"><strong>Export records</strong><span role="status" className="text-sm font-medium">{exportCount} records to export</span></div>

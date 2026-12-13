@@ -251,6 +251,11 @@ class RegistrationReviewController extends Controller
             if(!$p)return null;
             $policies[$audience]=['id'=>$p->id,'hash'=>$p->content_hash,'content'=>$p->content];
         }
+        if((json_decode($s->email_options??'{}',true)['automatic_readiness']??false)===true){
+            $notice=app(\App\Services\RegistrationPrivacy::class)->unified();
+            if(!app(\App\Services\RegistrationPrivacy::class)->valid($notice))return null;
+            $s->substitution_policy=$notice->content;$s->no_refund_policy=$notice->content;
+        }
         $revision=hash('sha256',json_encode([$s->id,$s->individual_substitution_enabled,$s->bulk_substitution_enabled,$s->substitution_closes_at,$s->substitution_policy,$s->no_refund_policy,$policies],JSON_THROW_ON_ERROR));
         return ['individual'=>(bool)$s->individual_substitution_enabled,'bulk'=>(bool)$s->bulk_substitution_enabled,'revision'=>$revision,'setting_id'=>$s->id,'cutoff'=>$s->substitution_closes_at,'policy'=>$s->substitution_policy,'refund'=>$s->no_refund_policy,'privacy'=>$policies];
     }
@@ -417,7 +422,7 @@ class RegistrationReviewController extends Controller
                 }
                 $current=DB::table('edition_settings')->where('congress_edition_id',$e->id)->where('status','published')->first();
                 if (!$current || ($current->approval_email_enabled && !app(\App\Services\CongressDelivery::class)->ready()))
-                    throw ValidationException::withMessages(['decision'=>'Automatic approval email is enabled but delivery is not ready. Restore delivery readiness or publish a version with email disabled.']);
+                    throw ValidationException::withMessages(['decision'=>'Automatic approval email is enabled but delivery is not ready. Restore email delivery before reviewing.']);
                 if (!$free) {
                 $request->validate(['verified_reference'=>'required|string|max:255','verified_amount'=>['required','regex:/^\d{1,7}(?:\.\d{1,2})?$/D'],'verified_paid_at'=>'required|date_format:Y-m-d\TH:i']);
                 $method=DB::table('edition_payment_methods')->where('id',$c->edition_payment_method_id)->where('edition_setting_id',$r->edition_setting_id)->first();
@@ -448,7 +453,7 @@ class RegistrationReviewController extends Controller
                 'review_reason'=>$v['reason'],'approved_at'=>$decision==='approved'?$now:null,'updated_at'=>$now]);
             if ($decision==='approved') { app(\App\Services\IndividualAttendance::class)->issue($r,(int)$actor->id); if($current->approval_email_enabled)app(\App\Services\CongressDelivery::class)->ticket($r,(int)$actor->id); }
             if ($decision==='rejected' && DB::table('edition_settings')->where('congress_edition_id',$e->id)->where('status','published')->value('approval_email_enabled')) {
-                if (!app(\App\Services\CongressDelivery::class)->ready()) throw ValidationException::withMessages(['decision'=>'Email delivery is not ready. Restore email delivery or turn off decision emails before reviewing.']);
+                if (!app(\App\Services\CongressDelivery::class)->ready()) throw ValidationException::withMessages(['decision'=>'Email delivery is not ready. Restore email delivery before reviewing.']);
                 app(\App\Services\CongressDelivery::class)->registrationRejected($r,(int)$actor->id);
             }
             DB::table('audit_logs')->insert(['public_id'=>(string)Str::uuid(),'congress_edition_id'=>$e->id,'actor_user_id'=>$actor->id,

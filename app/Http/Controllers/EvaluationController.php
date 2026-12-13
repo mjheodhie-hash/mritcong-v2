@@ -11,6 +11,13 @@ use Inertia\Inertia;
 
 final class EvaluationController extends Controller
 {
+    /** Edition-specific setup is administrator-only and never changes the current edition. */
+    private function configurationEdition(Request $r, ?int $edition, bool $lock=false): ?object {
+        if($edition===null)return $this->current($lock);
+        abort_unless($r->user()->can('mritcong.admin'),403);
+        $q=DB::table('congress_editions')->where('id',$edition)->whereIn('status',['draft','published']);
+        $row=($lock?$q->lockForUpdate():$q)->first();abort_unless($row,404);return $row;
+    }
     private function current(bool $lock=false): ?object { return app(IndividualAttendance::class)->current($lock); }
     private function version(int $edition): ?object { return DB::table('evaluation_versions')->where('congress_edition_id',$edition)->where('status','published')->first(); }
     /** Competition membership adds applicable questions to one congress evaluation, never a second submission. */
@@ -40,15 +47,15 @@ final class EvaluationController extends Controller
     private function audit(Request $r,int $edition,string $action,string $subject,int $id,?string $reason): void {
         DB::table('audit_logs')->insert(['public_id'=>(string)Str::uuid(),'congress_edition_id'=>$edition,'actor_user_id'=>$r->user()->id,'actor_type'=>'personnel','actor_role'=>$r->user()->account_type,'module'=>'evaluation','action'=>$action,'subject_type'=>$subject,'subject_id'=>(string)$id,'result'=>'success','reason'=>$reason,'occurred_at'=>now()]);
     }
-    public function index(Request $r) {
-        $e=$this->current();$this->staff($r,$e,'evaluation.view');$v=$e?$this->version($e->id):null;
+    public function index(Request $r, ?int $edition=null) {
+        $e=$this->configurationEdition($r,$edition);$this->staff($r,$e,'evaluation.view');$v=$e?$this->version($e->id):null;
         $settings=$e?DB::table('edition_settings')->where('congress_edition_id',$e->id)->where('status','published')->first():null;
         $filters=\App\Services\ManagementList::filters($r,['submitted','not_submitted']);
         $questions=$v?DB::table('evaluation_questions')->where('evaluation_version_id',$v->id)->orderBy('sort_order')->get(['id','prompt','question_type','configuration','is_required']):[];
-        $rows=$e?\App\Services\ManagementList::apply(DB::table('attendance_records as a')->join('participants as p','p.id','=','a.participant_id')->join('registrations as r','r.id','=','a.registration_id')
+        $rows=$e&&$edition===null?\App\Services\ManagementList::apply(DB::table('attendance_records as a')->join('participants as p','p.id','=','a.participant_id')->join('registrations as r','r.id','=','a.registration_id')
             ->where('a.congress_edition_id',$e->id)->whereNull('a.voided_at')->where('r.status','approved')->where('p.status','active')->whereColumn('p.occupant_version','a.occupant_version')
             ->select(['p.id','p.full_name','p.email','r.reference_code'])->selectSub(DB::table('attendee_identities as ai')->whereColumn('ai.participant_id','p.id')->whereColumn('ai.occupant_version','p.occupant_version')->select('ai.attendee_code'),'attendee_code')->selectSub(DB::table('participant_revisions as pr')->whereColumn('pr.participant_id','p.id')->selectRaw('coalesce(max(pr.revision_number),0)'),'revision_number')->selectSub(DB::table('evaluation_submissions as s')->whereColumn('s.participant_id','p.id')->whereColumn('s.occupant_version','p.occupant_version')->whereNull('s.voided_at')->select('s.submitted_at')->limit(1),'submitted_at')->orderBy('p.id'),$filters,['p.full_name','r.reference_code'],'p.full_name','p.id',function($q,$s){$sub=DB::table('evaluation_submissions as es')->whereColumn('es.participant_id','p.id')->whereColumn('es.occupant_version','p.occupant_version')->whereNull('es.voided_at');$s==='submitted'?$q->whereExists($sub):$q->whereNotExists($sub);})->paginate(25)->withQueryString():null;
-        return Inertia::render('admin/evaluation',['edition'=>$e?->title,'version'=>$v?->version,'title'=>$v?->title,'instructions'=>$v?->instructions,'questions'=>$questions,'rows'=>$rows,'listFilters'=>$filters,'open'=>$e?$this->open($e):false,'shareUrl'=>$e?rtrim(config('app.url'),'/').'/evaluation':null,'evaluationOpensAt'=>$settings?->evaluation_opens_at?CarbonImmutable::parse($settings->evaluation_opens_at)->setTimezone('Asia/Manila')->toIso8601String():null,'evaluationClosesAt'=>$settings?->evaluation_closes_at?CarbonImmutable::parse($settings->evaluation_closes_at)->setTimezone('Asia/Manila')->toIso8601String():null,'admin'=>$r->user()->can('mritcong.admin'),'canCorrectEmail'=>$e&&($r->user()->can('mritcong.admin')||$r->user()->can('mritcong.registration.manage',$e->id)),'csrf'=>csrf_token()]);
+        return Inertia::render('admin/evaluation',['configurationBase'=>$edition!==null?'/admin/congress-editions/'.$edition.'/evaluation':null,'edition'=>$e?->title,'editionId'=>$e?->id,'version'=>$v?->version,'title'=>$v?->title,'instructions'=>$v?->instructions,'questions'=>$questions,'rows'=>$rows,'listFilters'=>$filters,'open'=>$e?$this->open($e):false,'shareUrl'=>$e&&$edition===null?rtrim(config('app.url'),'/').'/evaluation':null,'evaluationOpensAt'=>$settings?->evaluation_opens_at?CarbonImmutable::parse($settings->evaluation_opens_at)->setTimezone('Asia/Manila')->toIso8601String():null,'evaluationClosesAt'=>$settings?->evaluation_closes_at?CarbonImmutable::parse($settings->evaluation_closes_at)->setTimezone('Asia/Manila')->toIso8601String():null,'admin'=>$r->user()->can('mritcong.admin'),'canCorrectEmail'=>$edition===null&&$e&&($r->user()->can('mritcong.admin')||$r->user()->can('mritcong.registration.manage',$e->id)),'csrf'=>csrf_token()]);
     }
     /** Share only the public evaluation URL, never an attendee token or private route. */
     public function shareQr(Request $r) {
@@ -121,19 +128,60 @@ final class EvaluationController extends Controller
         abort_if($r->routeIs('attendee-status.export'),404);
         return Inertia::render('admin/attendee-status',['edition'=>$e?->title,'rows'=>$rows,'summary'=>$summary,'listFilters'=>$filters,'kind'=>$kind,'statuses'=>$statuses,'schools'=>$schools,'school'=>$school,'role'=>$role,'perPage'=>$perPage,'sortBy'=>$sortBy,'canRetryTicket'=>(bool)($e && $r->user()->can('mritcong.registration.manage',$e->id)),'canAddAttendee'=>(bool)($e&&$r->user()->can('mritcong.registration.manage',$e->id)&&DB::table('edition_settings')->where('congress_edition_id',$e->id)->where('status','published')->where('internal_participant_enabled',true)->exists())]);
     }
-    public function publish(Request $r) {
-        $v=$r->validate(['title'=>'required|string|max:200','instructions'=>'nullable|string|max:4000','questions'=>'required|array|min:1|max:30','questions.*.prompt'=>'required|string|max:500','questions.*.type'=>'required|in:scale,long_text,single_choice,multiple_choice,short_text','questions.*.required'=>'sometimes|boolean','questions.*.audience'=>'sometimes|required|in:all,individual,bulk,competition','questions.*.options'=>'nullable|array|max:20','questions.*.options.*'=>'required|string|max:250','expected_version'=>'required|integer|min:0','confirmed'=>'accepted']);
-        foreach($v['questions'] as &$q){if(in_array($q['type'],['single_choice','multiple_choice'],true)){ $q['options']=array_values(array_map('trim',$q['options']??[])); abort_unless(count($q['options'])>=2 && count(array_unique($q['options']))===count($q['options']) && !in_array('',$q['options'],true),422,'Enter at least two different answer choices.'); }} unset($q);
+    public function publish(Request $r, ?int $edition=null) {
+        $v=$r->validate(['title'=>'required|string|max:200','instructions'=>'nullable|string|max:4000','questions'=>'required|array|min:1|max:30','questions.*.prompt'=>'required|string|max:500','questions.*.type'=>'required|in:scale,matrix,long_text,single_choice,multiple_choice,short_text','questions.*.required'=>'sometimes|boolean','questions.*.audience'=>'sometimes|required|in:all,individual,bulk,competition','questions.*.options'=>'nullable|array|max:20','questions.*.options.*'=>'required|string|max:250','questions.*.min_length'=>'nullable|integer|min:0|max:2000','questions.*.max_length'=>'nullable|integer|min:1|max:2000','questions.*.min_choices'=>'nullable|integer|min:1|max:20','questions.*.max_choices'=>'nullable|integer|min:1|max:20','questions.*.answer_format'=>'nullable|in:text,number,date,email','questions.*.min_value'=>'nullable|string|max:30','questions.*.max_value'=>'nullable|string|max:30','questions.*.matrix_rows'=>'nullable|array|min:2|max:10','questions.*.matrix_rows.*'=>'required|string|max:250','questions.*.section_title'=>'nullable|string|max:120','questions.*.help_text'=>'nullable|string|max:500','questions.*.scale_labels'=>'nullable|array|min:2|max:10','questions.*.scale_labels.*'=>'required|string|max:100','expected_version'=>'required|integer|min:0','confirmed'=>'accepted']);
+        foreach($v['questions'] as &$q){
+            $q['configuration']=['audience'=>$q['audience']??'all'];
+            foreach(['section_title','help_text'] as $field) if(isset($q[$field])&&trim($q[$field])!=='') $q['configuration'][$field]=trim($q[$field]);
+            if(in_array($q['type'],['single_choice','multiple_choice'],true)){
+                $q['options']=array_values(array_map('trim',$q['options']??[]));
+                abort_unless(count($q['options'])>=2 && count(array_unique($q['options']))===count($q['options']) && !in_array('',$q['options'],true),422,'Enter at least two different answer choices.');
+                $q['configuration']['options']=$q['options'];
+                if($q['type']==='multiple_choice'){
+                    $min=(int)($q['min_choices']??1);$max=(int)($q['max_choices']??count($q['options']));
+                    abort_unless($min<=$max&&$max<=count($q['options']),422,'Choice limits must fit the number of answer choices.');
+                    $q['configuration']+=['min_choices'=>$min,'max_choices'=>$max];
+                }
+            }elseif(in_array($q['type'],['scale','matrix'],true)){
+                $labels=array_values(array_map('trim',$q['scale_labels']??['Poor','Fair','Satisfactory','Very Satisfactory','Excellent']));
+                abort_unless(count($labels)>=2&&count($labels)<=10&&!in_array('',$labels,true)&&count(array_unique($labels))===count($labels),422,'Enter two to ten different scale labels.');
+                $q['configuration']+=['min'=>1,'max'=>count($labels),'labels'=>$labels];
+                if($q['type']==='matrix'){
+                    $rows=$q['matrix_rows']??[];
+                    abort_unless(\App\Services\EvaluationMatrix::validRows($rows),422,'Enter two to ten different rating statements.');
+                    $q['configuration']['matrix_rows']=array_map('trim',$rows);
+                    $q['type']='scale'; // Existing database type; versioned configuration identifies a matrix.
+                }
+            }else{
+                $limit=$q['type']==='short_text'?255:2000;
+                $min=(int)($q['min_length']??0);$max=(int)($q['max_length']??$limit);
+                abort_unless($min<=$max&&$max<=$limit,422,'Text length limits must fit the answer type.');
+                $q['configuration']+=['min_length'=>$min,'max_length'=>$max];
+                if($q['type']==='short_text'){
+                    $format=$q['answer_format']??'text';
+                    $q['configuration']['answer_format']=$format;
+                    if(in_array($format,['date','number'],true)){
+                        $minValue=$q['min_value']??null;$maxValue=$q['max_value']??null;
+                        foreach([$minValue,$maxValue] as $bound){
+                            abort_if($bound!==null&&!($format==='date'?\App\Services\EvaluationTextAnswer::validDate($bound):\App\Services\EvaluationTextAnswer::validNumber($bound)),422,'Enter valid answer limits.');
+                        }
+                        abort_if($minValue!==null&&$maxValue!==null&&($format==='date'?strcmp($minValue,$maxValue)>0:\App\Services\EvaluationTextAnswer::compareNumbers($minValue,$maxValue)>0),422,'Minimum answer must not exceed maximum answer.');
+                        $q['configuration']+=array_filter(['min_value'=>$minValue,'max_value'=>$maxValue],fn($value)=>$value!==null);
+                    }
+                }
+
+            }
+        }unset($q);
         foreach(['individual','bulk'] as $kind){
             abort_unless(collect($v['questions'])->contains(fn($q)=>in_array($q['audience']??'all',['all',$kind],true)),422,'Include at least one question for both individual and bulk attendees.');
         }
-        DB::transaction(function()use($r,$v){
-            $this->lockActor($r);abort_unless($r->user()->can('mritcong.admin'),403);$e=$this->current(true);abort_unless($e,409);
+        DB::transaction(function()use($r,$v,$edition){
+            $this->lockActor($r);abort_unless($r->user()->can('mritcong.admin'),403);$e=$this->configurationEdition($r,$edition,true);abort_unless($e,409);
             $old=$this->version($e->id);abort_unless((int)($old?->version??0)===(int)$v['expected_version'],409,'Questionnaire changed. Reload.');
             $next=(int)DB::table('evaluation_versions')->where('congress_edition_id',$e->id)->max('version')+1;
             if($old)DB::table('evaluation_versions')->where('id',$old->id)->update(['status'=>'retired','retired_at'=>now(),'updated_at'=>now()]);
             $id=DB::table('evaluation_versions')->insertGetId(['congress_edition_id'=>$e->id,'version'=>$next,'title'=>$v['title'],'instructions'=>$v['instructions']??null,'status'=>'published','created_by'=>$r->user()->id,'published_by'=>$r->user()->id,'published_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);
-            foreach($v['questions'] as $i=>$q)DB::table('evaluation_questions')->insert(['evaluation_version_id'=>$id,'question_key'=>'q'.($i+1),'prompt'=>$q['prompt'],'question_type'=>$q['type'],'is_required'=>(bool)($q['required']??true),'configuration'=>json_encode(['audience'=>$q['audience']??'all']+($q['type']==='scale'?['min'=>1,'max'=>5]:(in_array($q['type'],['single_choice','multiple_choice'],true)?['options'=>$q['options']]:['max_length'=>$q['type']==='short_text'?255:2000])),JSON_THROW_ON_ERROR),'sort_order'=>$i,'created_at'=>now(),'updated_at'=>now()]);
+            foreach($v['questions'] as $i=>$q)DB::table('evaluation_questions')->insert(['evaluation_version_id'=>$id,'question_key'=>'q'.($i+1),'prompt'=>$q['prompt'],'question_type'=>$q['type'],'is_required'=>(bool)($q['required']??true),'configuration'=>json_encode($q['configuration'],JSON_THROW_ON_ERROR),'sort_order'=>$i,'created_at'=>now(),'updated_at'=>now()]);
             $this->audit($r,$e->id,'evaluation.publish','evaluation_version',$id,null);
         });\App\Services\WorkspaceNotice::success('Evaluation questionnaire published.');
         return back(303);
@@ -217,18 +265,24 @@ final class EvaluationController extends Controller
             abort_unless(array_diff(array_keys($provided),$questions->pluck('id')->all())===[],422,'Answer only questions shown in your evaluation.');
             foreach($questions as $q){
                 $answer=$provided[$q->id]??null;$cfg=json_decode($q->configuration??'{}',true);$options=$cfg['options']??[];
+                if($q->question_type==='scale'&&isset($cfg['matrix_rows'])){
+                    $ratings=\App\Services\EvaluationMatrix::normalize($answer,count($cfg['matrix_rows']),(int)($cfg['max']??5),(bool)$q->is_required);
+                    abort_if($ratings===null,422,'Choose one listed rating for every statement, or leave an optional grid entirely blank.');
+                    if($ratings!==[])$answers[$q->id]=$ratings;
+                    continue;
+                }
                 $blank=$answer===null||(is_string($answer)&&trim($answer)==='')||($q->question_type==='multiple_choice'&&$answer===[]);
                 if($blank){abort_if($q->is_required,422,'Answer every required question.');continue;}
                 if($q->question_type==='multiple_choice'){
-                    abort_unless(is_array($answer)&&array_is_list($answer)&&count($answer)>0&&count($answer)<=count($options),422,'Choose at least one listed answer.');
+                    abort_unless(is_array($answer)&&array_is_list($answer)&&count($answer)>=max(1,(int)($cfg['min_choices']??1))&&count($answer)<=min(count($options),(int)($cfg['max_choices']??count($options))),422,'Choose the required number of listed answers.');
                     foreach($answer as $choice) abort_unless(is_string($choice)&&in_array($choice,$options,true),422,'Choose only listed answers.');
                     abort_unless(count(array_unique($answer))===count($answer),422,'Choose each answer only once.');
                 }else{
                     abort_unless(is_string($answer)&&trim($answer)!==''&&mb_strlen($answer)<=2000,422,'Answer every question.');
-                    if($q->question_type==='scale'){abort_unless(in_array($answer,['1','2','3','4','5'],true),422,'Choose a rating from 1 to 5.');$answer=(int)$answer;}
+                    if($q->question_type==='scale'){$max=min(10,(int)($cfg['max']??5));abort_unless(preg_match('/^(?:[1-9]|10)$/D',$answer)&&(int)$answer<=$max,422,'Choose a listed rating.');$answer=(int)$answer;}
                     elseif($q->question_type==='single_choice')abort_unless(in_array($answer,$options,true),422,'Choose a listed answer.');
-                    elseif($q->question_type==='short_text')abort_unless(mb_strlen($answer)<=255,422,'Use 255 characters or fewer.');
-                    else abort_unless($q->question_type==='long_text',422,'Unsupported question type.');
+                    elseif(in_array($q->question_type,['short_text','long_text'],true)){$limit=$q->question_type==='short_text'?255:2000;$length=mb_strlen(trim($answer));abort_unless($length>=(int)($cfg['min_length']??0)&&$length<=min($limit,(int)($cfg['max_length']??$limit)),422,'Answer length is outside the allowed range.');abort_unless(\App\Services\EvaluationTextAnswer::valid($answer,$cfg),422,'Enter a valid answer within the allowed format or range.');}
+                    else abort(422,'Unsupported question type.');
                 }$answers[$q->id]=$answer;
             }
             // The authenticated evaluation access identifies the actual attendee, not the editable printed name.

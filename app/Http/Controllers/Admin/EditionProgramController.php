@@ -52,6 +52,7 @@ class EditionProgramController extends Controller
         abort_if($request->filled('version') && !$selected, 404);
         $assigned = $this->assignments($selected)->keyBy('institution_id');
         return Inertia::render('admin/edition-program', [
+            'initialSection' => $request->query('section')==='schedule'?'schedule':'institutions',
             'edition' => ['id' => $event->id, 'title' => $event->title, 'status' => $event->status, 'congress_date' => $event->congress_date],
             'selectedVersion' => $selected?->version, 'selectedStatus' => $selected?->status->value,
             'versions' => $rows->map(fn ($s) => ['version' => $s->version, 'status' => $s->status->value])->values(),

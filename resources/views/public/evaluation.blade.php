@@ -41,22 +41,38 @@ Your certificate is not available yet. Contact the registration committee if you
  Enter a personal delivery email to receive your certificate by email.
 @endif
  If you choose another address, you must verify it after submitting the evaluation. Your registered email will not change. You can also download your PDF when available while signed in to this evaluation.</p><label for="certificate_delivery_email">Preferred delivery email</label><input type="email" id="certificate_delivery_email" name="certificate_delivery_email" maxlength="254" value="{{ old('certificate_delivery_email') }}" placeholder="e.g. juan@example.com"><label for="certificate_delivery_email_confirmation">Confirm preferred delivery email</label><input type="email" id="certificate_delivery_email_confirmation" name="certificate_delivery_email_confirmation" maxlength="254" placeholder="Re-enter your preferred email"></fieldset>
-@foreach($questions as $q)<fieldset><legend>{{ $loop->iteration }}. {{ $q->prompt }} {{ $q->is_required ? "(Required)" : "(Optional)" }}</legend>
-@if($q->question_type==='scale')<p>1 = Poor, 2 = Fair, 3 = Satisfactory, 4 = Very Satisfactory, 5 = Excellent</p><div class="scale">
-@for($i=1;$i<=5;$i++)<label><input type="radio" name="answers[{{ $q->id }}]" value="{{ $i }}" @if($q->is_required) required @endif> {{ $i }}</label>
+@php($previousSection=null)
+@foreach($questions as $q)
+@php($config=json_decode($q->configuration??'{}',true))
+@php($section=$config['section_title']??null)
+@if($section && $section!==$previousSection)<h2>{{ $section }}</h2>@endif
+@php($previousSection=$section)
+<fieldset><legend>{{ $loop->iteration }}. {{ $q->prompt }} {{ $q->is_required ? "(Required)" : "(Optional)" }}</legend>
+@if(!empty($config['help_text']))<p>{{ $config['help_text'] }}</p>@endif
+@if($q->question_type==='scale' && isset($config['matrix_rows']))
+<p>{{ $q->is_required?'Choose one rating per statement.':'Answer every statement if you choose to respond, or skip the entire grid.' }}</p>
+<div style="overflow-x:auto" role="region" aria-label="Rating grid" tabindex="0"><table style="width:100%;border-collapse:collapse;text-align:center"><thead><tr><th scope="col" style="text-align:left">Statement</th>@foreach($config['labels'] as $label)<th scope="col" style="padding:8px">{{ $label }}</th>@endforeach @unless($q->is_required)<th scope="col">Skip</th>@endunless</tr></thead><tbody>
+@foreach($config['matrix_rows'] as $rowIndex=>$statement)<tr><th scope="row" style="text-align:left;padding:8px">{{ $statement }}</th>@foreach($config['labels'] as $column=>$label)<td style="padding:8px"><input type="radio" name="answers[{{ $q->id }}][{{ $rowIndex }}]" value="{{ $column+1 }}" aria-label="{{ $statement }}: {{ $label }}" @if($q->is_required) required @endif @checked((string)old('answers.'.$q->id.'.'.$rowIndex)===(string)($column+1))></td>@endforeach @unless($q->is_required)<td><input type="radio" name="answers[{{ $q->id }}][{{ $rowIndex }}]" value="" aria-label="Skip: {{ $statement }}" @checked(old('answers.'.$q->id.'.'.$rowIndex)===null || old('answers.'.$q->id.'.'.$rowIndex)==='')></td>@endunless</tr>@endforeach
+</tbody></table></div>
+@elseif($q->question_type==='scale')<div class="scale">
+@for($i=1;$i<=min(10,(int)($config['max']??5));$i++)<label><input type="radio" name="answers[{{ $q->id }}]" value="{{ $i }}" @if($q->is_required) required @endif> {{ $i }} – {{ $config['labels'][$i-1]??(['Poor','Fair','Satisfactory','Very Satisfactory','Excellent'][$i-1]??'') }}</label>
 @endfor
 </div>
 @elseif(in_array($q->question_type,['single_choice','multiple_choice'],true))
-@php($choices=json_decode($q->configuration,true)['options']??[])
+@php($choices=$config['options']??[])
+@if($q->question_type==='multiple_choice')<p>Choose {{ $config['min_choices']??1 }} to {{ $config['max_choices']??count($choices) }} answers if responding.</p>@endif
 @foreach($choices as $choice)<label><input type="{{ $q->question_type==='single_choice'?'radio':'checkbox' }}" name="answers[{{ $q->id }}]{{ $q->question_type==='multiple_choice'?'[]':'' }}" value="{{ $choice }}"
 @if($q->question_type==='single_choice' && $q->is_required) required
 @endif
 > {{ $choice }}</label>
 @endforeach
 
-@elseif($q->question_type==='short_text')<input name="answers[{{ $q->id }}]" @if($q->is_required) required @endif maxlength="255" placeholder="Enter your answer">
+@elseif($q->question_type==='short_text')
+@php($format=$config['answer_format']??'text')
+<input name="answers[{{ $q->id }}]" type="{{ $format==='date'?'date':($format==='email'?'email':($format==='number'?'number':'text')) }}" @if($q->is_required) required @endif @if($format==='number') step="0.000001" @endif @if(in_array($format,['number','date'],true)) @if(isset($config['min_value'])) min="{{ $config['min_value'] }}" @endif @if(isset($config['max_value'])) max="{{ $config['max_value'] }}" @endif @else minlength="{{ $config['min_length']??0 }}" maxlength="{{ $config['max_length']??255 }}" @endif placeholder="Enter your answer" value="{{ old('answers.'.$q->id) }}">
+@if(in_array($format,['number','date'],true) && (isset($config['min_value'])||isset($config['max_value'])))<p>Allowed range: {{ $config['min_value']??'No minimum' }} to {{ $config['max_value']??'No maximum' }}.</p>@endif
 @else
-<textarea name="answers[{{ $q->id }}]" @if($q->is_required) required @endif maxlength="2000" rows="4" placeholder="Share your feedback"></textarea>
+<textarea name="answers[{{ $q->id }}]" @if($q->is_required) required @endif minlength="{{ $config['min_length']??0 }}" maxlength="{{ $config['max_length']??2000 }}" rows="4" placeholder="Share your feedback"></textarea>
 @endif
 </fieldset>
 @endforeach
