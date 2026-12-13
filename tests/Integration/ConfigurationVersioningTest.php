@@ -160,8 +160,8 @@ final class ConfigurationVersioningTest extends IntegrationTestCase
         $id=$this->createDraft();
         $content='TEST ONLY public rules covering registration, refunds and replacements.';
         DB::table('privacy_policies')->insert(['audience'=>'participant','version'=>1,'title'=>\App\Services\RegistrationPrivacy::TITLE,'content'=>$content,'content_hash'=>hash('sha256',$content),'status'=>'published','created_by'=>$this->admin->id,'published_by'=>$this->admin->id,'published_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);
-        $this->saveSettings($id,['compact_registration'=>true,'regular_fee'=>'0.00','early_bird_fee'=>'','early_bird_starts_at'=>'2035-01-11T10:00','early_bird_ends_at'=>'','promo_paid_slots'=>'','promo_free_slots'=>'','maximum_bulk_size'=>'3','individual_closes_at'=>'2035-01-20T23:59','bulk_closes_at'=>'2035-01-20T23:59']);
-        $this->assertDatabaseHas('edition_settings',['congress_edition_id'=>$id,'status'=>'draft','maximum_bulk_size'=>null,'early_bird_starts_at'=>null,'promo_basis'=>'total_slots','roster_max_rows'=>500,'supporting_document_max_bytes'=>5242880,'registration_terms'=>$content,'no_refund_policy'=>$content,'substitution_policy'=>$content,'individual_substitution_enabled'=>true,'bulk_substitution_enabled'=>true,'payment_resubmission_enabled'=>true,'certificate_generation_enabled'=>true,'certificate_delivery_enabled'=>true,'approval_email_enabled'=>true]);
+        $this->saveSettings($id,['compact_registration'=>true,'regular_fee'=>'0.00','early_bird_fee'=>'','early_bird_starts_at'=>'2035-01-11T10:00','early_bird_ends_at'=>'','promo_paid_slots'=>'','promo_free_slots'=>'','minimum_bulk_size'=>'12','maximum_bulk_size'=>'3','substitution_closes_at'=>'2035-01-11T11:00','individual_closes_at'=>'2035-01-20T23:59','bulk_closes_at'=>'2035-01-20T23:59']);
+        $this->assertDatabaseHas('edition_settings',['congress_edition_id'=>$id,'status'=>'draft','minimum_bulk_size'=>2,'maximum_bulk_size'=>null,'substitution_closes_at'=>null,'early_bird_starts_at'=>null,'promo_basis'=>'total_slots','roster_max_rows'=>500,'supporting_document_max_bytes'=>5242880,'registration_terms'=>$content,'no_refund_policy'=>$content,'substitution_policy'=>$content,'individual_substitution_enabled'=>true,'bulk_substitution_enabled'=>true,'payment_resubmission_enabled'=>true,'certificate_generation_enabled'=>true,'certificate_delivery_enabled'=>true,'approval_email_enabled'=>true]);
         $this->publishSettings($id);
         $this->assertDatabaseHas('congress_editions',['id'=>$id,'status'=>'draft','is_current'=>false]);
         $this->get(self::URL.'/'.$id.'/evaluation',['X-Inertia'=>'true','X-Inertia-Version'=>(string)app(\App\Http\Middleware\HandleInertiaRequests::class)->version(request())])->assertOk()->assertJsonPath('props.configurationBase',self::URL.'/'.$id.'/evaluation');
@@ -170,6 +170,34 @@ final class ConfigurationVersioningTest extends IntegrationTestCase
         $question=DB::table('evaluation_questions')->join('evaluation_versions','evaluation_versions.id','=','evaluation_questions.evaluation_version_id')->where('evaluation_versions.congress_edition_id',$id)->where('question_type','scale')->select('evaluation_questions.configuration')->sole();
         self::assertSame(3,json_decode($question->configuration,true)['max']);
         $this->get(self::URL.'/'.$id.'/certificates',['X-Inertia'=>'true','X-Inertia-Version'=>(string)app(\App\Http\Middleware\HandleInertiaRequests::class)->version(request())])->assertOk()->assertJsonPath('props.configurationBase',self::URL.'/'.$id.'/certificates');
+    }
+
+    public function test_automatic_settings_allow_documented_staff_actions_after_public_deadlines(): void
+    {
+        $this->actingAs($this->admin);
+        $id=$this->createDraft();
+        $content='TEST ONLY public rules for registration and approved replacements.';
+        DB::table('privacy_policies')->insert(['audience'=>'participant','version'=>1,'title'=>\App\Services\RegistrationPrivacy::TITLE,'content'=>$content,'content_hash'=>hash('sha256',$content),'status'=>'published','created_by'=>$this->admin->id,'published_by'=>$this->admin->id,'published_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);
+        $this->saveSettings($id,['compact_registration'=>true,'regular_fee'=>'0.00','early_bird_fee'=>'','early_bird_ends_at'=>'','promo_paid_slots'=>'','promo_free_slots'=>'','individual_closes_at'=>'2035-01-20T09:00','bulk_closes_at'=>'2035-01-20T09:00']);
+        $this->publishSettings($id);
+        $this->postJson(self::URL.'/'.$id.'/publish',['revision'=>$this->revision($id),'confirmed'=>true])->assertRedirect(self::URL);
+        $committee=$this->personnel('committee');$this->acknowledge($committee);
+        DB::table('edition_memberships')->insert(['user_id'=>$committee->id,'congress_edition_id'=>$id,'committee_role'=>'registration_committee','is_active'=>true,'assigned_by'=>$this->admin->id,'activated_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);
+        $this->travelTo(Carbon::parse('2035-01-20 10:00','Asia/Manila'));
+        $this->establishCommitteeSession($committee);
+        $service=app(\App\Services\IndividualRegistration::class);
+        foreach(['individual','bulk'] as $kind){
+            self::assertNull($service->configuration(false,$kind));
+            $config=$service->configuration(false,$kind,$committee);self::assertNotNull($config);
+            self::assertContains('organizer_authorized_addition',$service->internalCategories($config));
+        }
+        $headers=['X-Inertia'=>'true','X-Inertia-Version'=>(string)app(\App\Http\Middleware\HandleInertiaRequests::class)->version(request())];
+        $context=$this->get('/manage/registrations',$headers)->assertOk()->json('props.substitution');
+        self::assertIsArray($context);self::assertNull($context['cutoff']);self::assertTrue($context['individual']);self::assertTrue($context['bulk']);
+        $this->travelTo(Carbon::parse('2035-01-21 00:00','Asia/Manila'));
+        $this->establishCommitteeSession($committee);
+        self::assertNull($service->configuration(false,'individual',$committee));
+        $this->get('/manage/registrations',$headers)->assertOk()->assertJsonPath('props.substitution',null);
     }
 
     public function test_published_artwork_preview_is_private_and_checks_integrity(): void

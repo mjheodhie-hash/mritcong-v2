@@ -82,6 +82,8 @@ final class BulkRoster
             $members[]=['full_name'=>$name,'email'=>$email,'contact_number'=>$phone,'role'=>$role,'role_detail'=>$detail?:null]+$fields;
             if(count($members)>$max)self::fail("Roster exceeds $max participants.");
         }
+        if(count($members)===0)self::fail('The roster has no attendees. Add the attendee details and upload again.');
+        if(count($members)===1 && (int)$c['s']->minimum_bulk_size>=2)self::fail('Only one attendee was found. Please use Individual Registration instead.');
         if(count($members)<(int)$c['s']->minimum_bulk_size)self::fail('Roster does not meet the minimum group size.');return $members;
     }
     public static function parseBytes(string $bytes,array $c,?array $mapping=null,string $format='csv',?int $worksheet=null,bool $requireEmails=true,bool $structured=true): array {
@@ -112,6 +114,8 @@ final class BulkRoster
             if(!in_array($role,['student','faculty','professional','other','unknown'],true)) {if(isset($columns['year_level_or_role'])){$detail=$r['year_level_or_role'];$role='unknown';}else self::fail("Row $line: invalid participant role.");}
             $members[]=['full_name'=>$name,'email'=>$email?:null,'contact_number'=>$phone?:null,'role'=>$role,'role_detail'=>$detail];if(count($members)>$max)self::fail("Roster exceeds $max participants.");
         }
+        if(count($members)===0)self::fail('The roster has no attendees. Add the attendee details and upload again.');
+        if(count($members)===1 && (int)$c['s']->minimum_bulk_size>=2)self::fail('Only one attendee was found. Please use Individual Registration instead.');
         if(count($members)<(int)$c['s']->minimum_bulk_size)self::fail('Roster does not meet the minimum group size.');return $members;
     }
     public static function assertAvailableEmails(array $members,int $edition): void {

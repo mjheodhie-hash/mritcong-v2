@@ -282,7 +282,7 @@ final class IndividualRegistrationTest extends IntegrationTestCase
         $this->postJson($url,$this->details())->assertUnprocessable()->assertJsonValidationErrors('registration');
         $this->postJson($url.'/acknowledge',['revision'=>$c['revision'],'privacy'=>true,'terms'=>true,'refund'=>true])->assertRedirect($url);
         $session=$this->app['session']->driver();$ticket=$session->get(IndividualRegistration::TICKET.'.internal.'.$committee);self::assertIsArray($ticket);$this->withCookie($session->getName(),$session->getId())->withCredentials();
-        $data=$this->details(['ticket_key'=>$ticket['key'],'internal_category'=>'prior_arrangement','internal_reason'=>'TEST ONLY documented prior arrangement','evidence_confirmed'=>'1','acknowledged_at'=>now()->setTimezone('Asia/Manila')->subMinute()->format('Y-m-d\TH:i')]);
+        $data=$this->details(['ticket_key'=>$ticket['key'],'internal_category'=>'organizer_authorized_addition','internal_reason'=>'TEST ONLY documented organizer approval','evidence_confirmed'=>'1','acknowledged_at'=>now()->setTimezone('Asia/Manila')->subMinute()->format('Y-m-d\TH:i')]);
         $evidence=fn()=>UploadedFile::fake()->createWithContent('signed.pdf',"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n");
         $this->post($url,$data+['receipt'=>$this->receipt()],['Accept'=>'application/json'])->assertUnprocessable()->assertJsonValidationErrors('evidence');
         $this->post($url,array_replace($data,['internal_category'=>'walk_in'])+['receipt'=>$this->receipt(),'evidence'=>$evidence()],['Accept'=>'application/json'])->assertUnprocessable()->assertJsonValidationErrors('internal_category');

@@ -262,3 +262,13 @@
     .mrit-scroll-region table { min-width: max-content; }
     .mrit-scroll-region :is(th,td) { max-width: 20rem; overflow-wrap: anywhere; }
 }
+
+/* Focused management editors and aligned, touch-friendly actions. */
+.mrit-editor-workspace label { min-width: 0; }
+.mrit-editor-workspace label > :is(input:not([type=checkbox]):not([type=radio]), textarea, select) { margin-top: .375rem; }
+.mrit-editor-workspace :is(input,textarea,select) { max-width:100%; }
+.mrit-editor-actions { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:.75rem; border-top:1px solid var(--border); padding-top:1rem; }
+.mrit-editor-actions > [role=alert], .mrit-editor-actions > p { flex-basis:100%; }
+.mrit-editor-actions > button { min-height:44px; }
+.mrit-task-dialog [data-slot=dialog-header] { text-align:left; padding-inline-end:2.5rem; padding-bottom:.75rem; border-bottom:1px solid var(--border); }
+@media(max-width:640px) { .mrit-editor-actions { align-items:stretch; flex-direction:column; } .mrit-editor-actions > button { width:100%; } }

@@ -57,7 +57,7 @@ class RegistrationReviewController extends Controller
         $canReview=$e && ($request->user()->can('mritcong.registration.manage',$e->id)||$request->user()->can('mritcong.finance.reconcile',$e->id));
         return Inertia::render('admin/registration-review',[
             'edition'=>$e?->title,'rows'=>$rows,'search'=>$search,'status'=>$status,'kind'=>$kind,'sort'=>$sort,'payment'=>$payment,'institution'=>$institution,'institutions'=>$e?DB::table('registrations')->where('congress_edition_id',$e->id)->groupBy('institution_id')->selectRaw('institution_id as id,min(institution_name_snapshot) as name')->orderBy('name')->get():[],'canReview'=>(bool)$canReview,'canCorrect'=>(bool)($e && $request->user()->can('mritcong.registration.manage',$e->id)),
-            'internalAvailable'=>(bool)($e && $request->user()->can('mritcong.registration.manage',$e->id) && DB::table('edition_settings')->where('congress_edition_id',$e->id)->where('status','published')->where(fn($q)=>$q->where('automatic_registration',true)->orWhere('internal_participant_enabled',true))->exists()),
+            'internalAvailable'=>(bool)($e && $e->congress_date && $e->congress_date>=now('Asia/Manila')->toDateString() && $request->user()->can('mritcong.registration.manage',$e->id) && DB::table('edition_settings')->where('congress_edition_id',$e->id)->where('status','published')->where(fn($q)=>$q->where('automatic_registration',true)->orWhere('internal_participant_enabled',true))->exists()),
             'substitution'=>$e && $request->user()->can('mritcong.registration.manage',$e->id)?$this->substitutionContext($e):null,
         ]);
     }
@@ -243,7 +243,10 @@ class RegistrationReviewController extends Controller
     private function substitutionContext(object $e): ?array
     {
         $s=DB::table('edition_settings')->where('congress_edition_id',$e->id)->where('status','published')->first();
-        if(!$e->congress_date || !$s || !($s->bulk_substitution_enabled || $s->individual_substitution_enabled) || !$s->substitution_closes_at || blank($s->substitution_policy) || blank($s->no_refund_policy) || now()->gte(\Carbon\CarbonImmutable::parse($s->substitution_closes_at)) || now('Asia/Manila')->toDateString()>$e->congress_date)return null;
+        if(!$e->congress_date || !$s || !($s->bulk_substitution_enabled || $s->individual_substitution_enabled) || blank($s->substitution_policy) || blank($s->no_refund_policy) || now('Asia/Manila')->toDateString()>$e->congress_date)return null;
+        $automatic=(json_decode($s->email_options??'{}',true)['automatic_readiness']??false)===true;
+        if(!$automatic && (!$s->substitution_closes_at || now()->gte(\Carbon\CarbonImmutable::parse($s->substitution_closes_at))))return null;
+        if($automatic)$s->substitution_closes_at=null;
         $policies=[];
         foreach(['participant','representative'] as $audience){
             $p=app(\App\Services\RegistrationPrivacy::class)->resolve($e->id,$audience);
@@ -251,7 +254,7 @@ class RegistrationReviewController extends Controller
             if(!$p)return null;
             $policies[$audience]=['id'=>$p->id,'hash'=>$p->content_hash,'content'=>$p->content];
         }
-        if((json_decode($s->email_options??'{}',true)['automatic_readiness']??false)===true){
+        if($automatic){
             $notice=app(\App\Services\RegistrationPrivacy::class)->unified();
             if(!app(\App\Services\RegistrationPrivacy::class)->valid($notice))return null;
             $s->substitution_policy=$notice->content;$s->no_refund_policy=$notice->content;

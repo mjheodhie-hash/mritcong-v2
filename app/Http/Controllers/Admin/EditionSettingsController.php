@@ -120,7 +120,7 @@ class EditionSettingsController extends Controller
             }
             $request->merge([
                 'automatic_registration' => true, 'automatic_pricing' => true,
-                'early_bird_starts_at' => null, 'maximum_bulk_size' => null,
+                'early_bird_starts_at' => null, 'minimum_bulk_size' => 2, 'maximum_bulk_size' => null,
                 'promo_basis' => 'total_slots', 'roster_max_rows' => 500,
                 'roster_max_bytes' => 2097152, 'receipt_max_bytes' => 5242880,
                 'supporting_document_max_bytes' => 5242880, 'image_max_bytes' => 5242880,
@@ -130,7 +130,7 @@ class EditionSettingsController extends Controller
                 'payment_resubmission_enabled' => true,
                 'evaluation_enabled' => true, 'certificate_generation_enabled' => true,
                 'certificate_delivery_enabled' => true, 'approval_email_enabled' => true,
-                'substitution_closes_at' => $request->input('substitution_closes_at') ?: $request->input('individual_closes_at'),
+                'substitution_closes_at' => null,
             ]);
         }
         $rules = ['revision' => ['required', 'string', 'size:64'],
@@ -277,8 +277,8 @@ class EditionSettingsController extends Controller
             if (($draft->public_competition_enabled || $draft->internal_competition_enabled) && DB::table('competition_versions')->where('congress_edition_id',$edition)->where('status','published')->where('fee_centavos','>',0)->exists() && \App\Services\PaymentMethods::available((int)$draft->id)->isEmpty()) {
                 throw ValidationException::withMessages(['confirmed'=>'Paid competition registration requires an active payment method with instructions.']);
             }
-            if (($draft->bulk_substitution_enabled || $draft->individual_substitution_enabled) && (!$draft->substitution_closes_at || blank($draft->substitution_policy) || blank($draft->no_refund_policy))) {
-                throw ValidationException::withMessages(['confirmed'=>'Attendee replacements require a cutoff, substitution policy and refund policy.']);
+            if (($draft->bulk_substitution_enabled || $draft->individual_substitution_enabled) && ((!(($draft->email_options['automatic_readiness'] ?? false) === true) && !$draft->substitution_closes_at) || blank($draft->substitution_policy) || blank($draft->no_refund_policy))) {
+                throw ValidationException::withMessages(['confirmed'=>'Attendee replacements require the applicable published rules. Older settings also require their original cutoff.']);
             }
             // Automatic workflows remain subject to their own runtime prerequisites.
             // Saving registration configuration must not depend on a current edition or active mail.

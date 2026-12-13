@@ -1,3 +1,4 @@
+import WorkspaceBack from '@/components/workspace-back';
 import TaskDialog from '@/components/task-dialog';
 import { Head, Link, useForm } from '@inertiajs/react';
 import { useState } from 'react';
@@ -56,7 +57,7 @@ export default function EditionPaymentMethods(props: Props) {
     const method = typeof editing === 'number' ? methods.find(m => m.id === editing) : null;
     const url = `${base}/${edition.id}/payment-methods`;
     return <><Head title="Payment Methods"/><main className="min-h-full space-y-5 bg-background p-4 text-brand-deep md:p-7">
-        <Link href={`${base}/${edition.id}/settings`} className="text-sm mrit-workspace-action">Back to Edition Settings</Link>
+        <WorkspaceBack href={`${base}/${edition.id}/settings`}/>
         <header><p className="text-xs font-semibold uppercase tracking-widest text-[#1C8C02]">Edition configuration</p><h1 className="text-2xl font-bold">Payment Methods</h1><p className="text-sm text-muted-foreground">{edition.title} · {edition.status}</p></header>
         <section className={panel}><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-semibold">{selectedVersion === null ? 'No settings version' : `Settings version ${selectedVersion} · ${selectedStatus}`}</h2><p className="text-sm text-muted-foreground">Manual payment configuration only. No payments or emails are processed here.</p></div>{editable && <button className={primary} onClick={() => setEditing('new')}>Add payment method</button>}</div>
         {versions.length > 0 && <details><summary className="cursor-pointer text-sm text-muted-foreground">Settings history</summary><div className="mt-3 flex flex-wrap gap-2">{versions.map(v => <Link key={v.version} href={`${url}?version=${v.version}`} className={secondary} onClick={() => {setEditing(null);setPreviewId(null);}}>Version {v.version} · {v.status}</Link>)}</div></details>}

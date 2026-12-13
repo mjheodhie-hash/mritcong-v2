@@ -180,6 +180,7 @@ final class BulkRegistrationTest extends IntegrationTestCase
         foreach([
             ["full_name,email,contact_number\nTEST ONLY One,one@example.invalid,09123456789\n",'ROLE is required'],
             [$header."TEST ONLY One,,Student,09123456789\n","TEST ONLY One's email must be filled"],
+            [$header."TEST ONLY One,one@example.invalid,Student,09123456789\n",'Please use Individual Registration instead.'],
             [$header."TEST ONLY One,one@example.invalid,,09123456789\n","TEST ONLY One's role must be filled"],
             [$header."TEST ONLY One,one@example.invalid,Student,\n","TEST ONLY One's contact number must be filled"],
             [$header.",one@example.invalid,Student,09123456789\n",'Full name is required'],
@@ -522,7 +523,7 @@ final class BulkRegistrationTest extends IntegrationTestCase
         $evidence=fn()=>UploadedFile::fake()->createWithContent('signed.pdf',"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n");
         $preview=$this->post($url.'/preview',['ticket_key'=>$ticket['key'],'roster'=>$file()],['Accept'=>'application/json'])->assertOk()->assertJsonCount($excel?2:31,'members')->assertJsonPath('quote.free',$excel?0:1)->json();
         $amount=$excel?'1000.00':'15000.00';
-        $data=$this->details(['full_name'=>'TEST ONLY Representative','ticket_key'=>$ticket['key'],'payment_reference'=>'INTERNALBULK001','payment_amount'=>$amount,'roster_hash'=>$preview['hash'],'roster_preview_key'=>$preview['preview_key'],'authority'=>true,'internal_category'=>'prior_arrangement','internal_reason'=>'TEST ONLY verified authorization and agreements','evidence_confirmed'=>'1','acknowledged_at'=>now()->setTimezone('Asia/Manila')->subMinute()->format('Y-m-d\TH:i')]);
+        $data=$this->details(['full_name'=>'TEST ONLY Representative','ticket_key'=>$ticket['key'],'payment_reference'=>'INTERNALBULK001','payment_amount'=>$amount,'roster_hash'=>$preview['hash'],'roster_preview_key'=>$preview['preview_key'],'authority'=>true,'internal_category'=>$excel?'prior_arrangement':'organizer_authorized_addition','internal_reason'=>'TEST ONLY verified authorization and agreements','evidence_confirmed'=>'1','acknowledged_at'=>now()->setTimezone('Asia/Manila')->subMinute()->format('Y-m-d\TH:i')]);
         $uploads=fn()=>['roster'=>$file(),'receipt'=>$this->receipt(),'evidence'=>$evidence()];
         $this->post($url,array_replace($data,['internal_category'=>'walk_in'])+$uploads(),['Accept'=>'application/json'])->assertUnprocessable()->assertJsonValidationErrors('internal_category');
         $this->post($url,$data+['roster'=>$file(),'receipt'=>$this->receipt()],['Accept'=>'application/json'])->assertUnprocessable()->assertJsonValidationErrors('evidence');

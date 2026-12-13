@@ -86,7 +86,7 @@ final class IndividualRegistration
 
     public function internalCategories(array $c): array
     {
-        return ['prior_arrangement','timely_payment','technical_failure'];
+        return ['prior_arrangement','timely_payment','technical_failure','organizer_authorized_addition'];
     }
 
     public function ticket(array $c): array
@@ -147,7 +147,7 @@ final class IndividualRegistration
                 if($extra)$metadata['custom_answers']=$extra;
                 $evidenceBytes=null; $ackTime=null;
                 if ($actor) {
-                    if (!$evidence || !in_array($data['internal_category']??null,$this->internalCategories($c),true) || mb_strlen(trim($data['internal_reason']??''))<10 || !($data['evidence_confirmed']??false)) $this->fail('Verified prior authorization and signed agreements are required.');
+                    if (!$evidence || !in_array($data['internal_category']??null,$this->internalCategories($c),true) || mb_strlen(trim($data['internal_reason']??''))<10 || !($data['evidence_confirmed']??false)) $this->fail('Documented organizer authorization and signed agreements are required.');
                     $ackTime=CarbonImmutable::createFromFormat('!Y-m-d\TH:i',$data['acknowledged_at'],'Asia/Manila')->utc();
                     if (($roster && $ackTime->lt(CarbonImmutable::parse($c['representative']->published_at)->startOfMinute())) || $ackTime->gt(now()) || $ackTime->lt(CarbonImmutable::parse($s->published_at)->startOfMinute()) || $ackTime->lt(CarbonImmutable::parse($c['privacy']->published_at)->startOfMinute())) $this->fail('Acknowledgment must be for the current published agreements and cannot be in the future.','acknowledged_at');
                     $evidenceBytes=file_get_contents($evidence->getRealPath());
