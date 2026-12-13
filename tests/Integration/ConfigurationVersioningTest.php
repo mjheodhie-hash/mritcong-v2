@@ -142,6 +142,18 @@ final class ConfigurationVersioningTest extends IntegrationTestCase
         $this->putJson(self::URL.'/'.$id.'/settings', array_replace($page['values'], ['revision' => $page['revision']], $overrides))->assertRedirect(self::URL.'/'.$id.'/settings')->assertSessionHas('workspace_notice.message', 'Congress settings saved as a draft.');
     }
 
+    public function test_automatic_pricing_derives_offers_from_fields(): void
+    {
+        $this->actingAs($this->admin);
+        $id=$this->createDraft();
+        $this->saveSettings($id,['automatic_pricing'=>true,'regular_fee'=>'500.00','early_bird_fee'=>'450.00','early_bird_ends_at'=>'2035-01-19T09:00','promo_paid_slots'=>'30','promo_free_slots'=>'1','promo_basis'=>'total_slots','early_bird_enabled'=>false,'bulk_promo_enabled'=>false,'early_bird_bulk_promo_stackable'=>false]);
+        $this->assertDatabaseHas('edition_settings',['congress_edition_id'=>$id,'status'=>'draft','early_bird_enabled'=>true,'bulk_promo_enabled'=>true,'early_bird_bulk_promo_stackable'=>true]);
+        $page=$this->settings($id);
+        $this->putJson(self::URL.'/'.$id.'/settings',array_replace($page['values'],['revision'=>$page['revision'],'automatic_pricing'=>true,'promo_free_slots'=>'']))->assertUnprocessable()->assertJsonValidationErrors('promo_paid_slots');
+        $this->saveSettings($id,['automatic_pricing'=>true,'early_bird_fee'=>'','early_bird_starts_at'=>'','early_bird_ends_at'=>'','promo_paid_slots'=>'','promo_free_slots'=>'']);
+        $this->assertDatabaseHas('edition_settings',['congress_edition_id'=>$id,'status'=>'draft','early_bird_enabled'=>false,'bulk_promo_enabled'=>false,'early_bird_bulk_promo_stackable'=>false]);
+    }
+
     private function publishSettings(int $id): void
     {
         $this->postJson(self::URL.'/'.$id.'/settings/publish', ['revision'=>$this->settings($id)['revision'],'confirmed'=>true])->assertRedirect(self::URL.'/'.$id.'/settings')->assertSessionHas('workspace_notice.message', 'Congress settings published.');
@@ -419,11 +431,11 @@ final class ConfigurationVersioningTest extends IntegrationTestCase
             'public_competition_enabled'=>true]);
         $this->postJson(self::URL.'/'.$id.'/settings/publish',$this->confirm($this->settings($id)))->assertUnprocessable()->assertJsonValidationErrors('confirmed');
         $this->saveSettings($id,['public_competition_enabled'=>false,'public_bulk_enabled'=>true,'bulk_opens_at'=>'2035-01-20T09:00','bulk_closes_at'=>'2035-01-20T10:00']);
-        $this->saveSettings($id,['bulk_substitution_enabled'=>true]);
+        $this->saveSettings($id,['bulk_substitution_enabled'=>true,'individual_substitution_enabled'=>true,'payment_resubmission_enabled'=>true]);
         $this->postJson(self::URL.'/'.$id.'/settings/publish',$this->confirm($this->settings($id)))->assertUnprocessable()->assertJsonValidationErrors('confirmed');
         $this->saveSettings($id,['substitution_closes_at'=>'2035-01-20T09:30','substitution_policy'=>'TEST ONLY replacements','internal_participant_enabled'=>true,'walk_in_enabled'=>true]);
         $this->publishSettings($id);
-        $this->assertDatabaseHas('edition_settings',['congress_edition_id'=>$id,'status'=>'published','public_individual_enabled'=>true,'public_bulk_enabled'=>true,'bulk_substitution_enabled'=>true,'internal_participant_enabled'=>true,'walk_in_enabled'=>true]);
+        $this->assertDatabaseHas('edition_settings',['congress_edition_id'=>$id,'status'=>'published','public_individual_enabled'=>true,'public_bulk_enabled'=>true,'bulk_substitution_enabled'=>true,'individual_substitution_enabled'=>true,'payment_resubmission_enabled'=>true,'internal_participant_enabled'=>true,'walk_in_enabled'=>false]);
     }
 
     public function test_deadline_based_settings_remove_registration_switches(): void

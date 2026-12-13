@@ -17,6 +17,7 @@ final class BrevoTransport extends AbstractTransport
         #[\SensitiveParameter] private readonly string $key,
         private readonly string $sender,
         private readonly ?\Closure $recipientGuard = null,
+        private readonly ?\Closure $budgetGuard = null,
     ) {
         parent::__construct();
     }
@@ -78,6 +79,11 @@ final class BrevoTransport extends AbstractTransport
             $total += strlen($bytes);
             if ($bytes === '' || $total > 8 * 1024 * 1024) throw new TransportException('Brevo attachment size is unsupported.');
             $payload['attachment'][] = ['name' => $name, 'content' => base64_encode($bytes)];
+        }
+        if ($this->budgetGuard !== null) {
+            try { $reserved=($this->budgetGuard)(); }
+            catch (\Throwable) { $reserved=false; }
+            if (!$reserved) throw new BrevoBudgetBlocked('Email send budget unavailable or exhausted. No provider request was made.');
         }
         try {
             $response = $this->http->withHeaders(['api-key' => $this->key])->acceptJson()->asJson()

@@ -26,7 +26,7 @@ function ServerControls({filters,statuses,total,extra,filterLabel}:{filters:List
  const path=usePage().url.split('?')[0];
  const go=(next:ListFilters)=>{setBusy(true);router.get(path,{...extra,...next},{preserveScroll:true,onFinish:()=>setBusy(false)});};
  const cls='mt-1 w-full rounded-lg border border-input bg-card px-3 py-2 text-sm text-foreground';
- return <form className="my-3 space-y-2 rounded-xl border bg-muted/30 p-3" onSubmit={e=>{e.preventDefault();go(draft);}}><fieldset disabled={busy} className="grid min-w-0 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+ return <form aria-busy={busy} className="my-3 space-y-2 rounded-xl border bg-muted/30 p-3" onSubmit={e=>{e.preventDefault();go(draft);}}><fieldset disabled={busy} className="grid min-w-0 gap-2 sm:grid-cols-2 lg:grid-cols-4">
  <label className="text-xs font-medium sm:col-span-2">Search all records<input type="search" maxLength={150} className={cls} placeholder="e.g. Name or reference" value={draft.list_search} onChange={e=>setDraft(d=>({...d,list_search:e.target.value}))}/></label>
  <label className="text-xs font-medium">{filterLabel}<select className={cls} value={draft.list_status} onChange={e=>setDraft(d=>({...d,list_status:e.target.value}))}><option value="">All</option>{statuses.map(s=><option key={s} value={s}>{s.replaceAll('_',' ').replace(/^./,c=>c.toUpperCase())}</option>)}</select></label>
  <label className="text-xs font-medium">Sort by name<select className={cls} value={draft.list_sort} onChange={e=>setDraft(d=>({...d,list_sort:e.target.value}))}><option value="original">Original order</option><option value="asc">A–Z</option><option value="desc">Z–A</option></select></label></fieldset>

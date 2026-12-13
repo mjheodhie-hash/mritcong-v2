@@ -82,6 +82,8 @@ final class SendCommitteeInvitation implements ShouldQueue
                     }
                 }
             }
+        } catch (\App\Mail\BrevoBudgetBlocked) {
+            $status = 'cancelled'; $code = 'brevo_budget_blocked';
         } catch (Throwable) {
             // A provider can accept a message before the connection fails. Never automatically send another token on ambiguity.
             $status = 'uncertain'; $code = DeliveryTransport::provider().'_outcome_unknown';

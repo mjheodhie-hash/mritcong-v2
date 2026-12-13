@@ -32,4 +32,5 @@ Route::prefix('track-registration')->controller(\App\Http\Controllers\Registrati
     Route::post('/request','requestCode')->middleware('throttle:5,1,tracking-request:')->block(10,10);
     Route::post('/verify','verifyCode')->middleware('throttle:10,1,tracking-verify:')->block(10,10);
     Route::post('/restart','restart')->middleware('throttle:10,1,tracking-restart:')->block(10,10);
+    Route::post('/payment','resubmitPayment')->middleware('throttle:5,1,tracking-payment:')->block(10,10);
 });

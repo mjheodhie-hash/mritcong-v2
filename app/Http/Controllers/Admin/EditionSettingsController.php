@@ -21,10 +21,6 @@ class EditionSettingsController extends Controller
         'evaluation_enabled', 'certificate_generation_enabled',
         'certificate_delivery_enabled', 'approval_email_enabled',
     ];
-    private const UNAVAILABLE = [
-        'individual_substitution_enabled',
-        'payment_resubmission_enabled',
-    ];
     private const PERIODS = ['individual', 'bulk', 'competition', 'early_bird', 'evaluation'];
     private const POLICIES = ['registration_terms', 'no_refund_policy', 'substitution_policy'];
     private const NUMBERS = ['minimum_bulk_size', 'maximum_bulk_size', 'promo_paid_slots', 'promo_free_slots', 'roster_max_rows'];
@@ -44,7 +40,7 @@ class EditionSettingsController extends Controller
     {
         $data = [];
         foreach (self::SWITCHES as $key) {
-            $data[$key] = (bool) ($row?->$key ?? false);
+            $data[$key] = $key === 'walk_in_enabled' ? false : (bool) ($row?->$key ?? false);
         }
         foreach (['regular_fee', 'early_bird_fee'] as $key) {
             $cents = $row?->{$key.'_centavos'};
@@ -117,9 +113,10 @@ class EditionSettingsController extends Controller
         $rules = ['revision' => ['required', 'string', 'size:64'],
             'regular_fee' => ['nullable', 'regex:/^\d{1,7}(?:\.\d{1,2})?$/D'], 'early_bird_fee' => ['nullable', 'regex:/^\d{1,7}(?:\.\d{1,2})?$/D'],
             'promo_basis' => ['required', 'in:paying_slots,total_slots'],
-            'automatic_registration' => ['sometimes', 'accepted']];
+            'automatic_registration' => ['sometimes', 'accepted'],
+            'automatic_pricing' => ['sometimes', 'accepted']];
         foreach (self::SWITCHES as $key) $rules[$key] = ['required', 'boolean'];
-        foreach (self::NUMBERS as $key) $rules[$key] = [$key === 'maximum_bulk_size' ? 'nullable' : 'required', 'integer', 'min:'.(in_array($key, ['minimum_bulk_size', 'maximum_bulk_size', 'roster_max_rows']) ? '2' : '1'), 'max:10000'];
+        foreach (self::NUMBERS as $key) $rules[$key] = [($key === 'maximum_bulk_size' || ($request->boolean('automatic_pricing') && in_array($key, ['promo_paid_slots','promo_free_slots'],true))) ? 'nullable' : 'required', 'integer', 'min:'.(in_array($key, ['minimum_bulk_size', 'maximum_bulk_size', 'roster_max_rows']) ? '2' : '1'), 'max:10000'];
         foreach (self::LIMITS as $key) $rules[$key] = ['required', 'integer', 'between:1024,52428800'];
         foreach (self::POLICIES as $key) $rules[$key] = ['nullable', 'string', 'max:20000'];
         foreach (['attendance_enabled','attendance_opens_at','attendance_closes_at'] as $key) $rules[$key] = ['prohibited'];
@@ -146,8 +143,21 @@ class EditionSettingsController extends Controller
             $out['competition_closes_at'] = null;
             $out['internal_participant_enabled'] = true;
             $out['internal_competition_enabled'] = true;
-            $out['walk_in_enabled'] = false;
         }
+        // New editor uses optional fee/period and threshold/free-slot fields, not switches.
+        // Existing published settings and historical registration fee snapshots are untouched.
+        if ($request->boolean('automatic_pricing')) {
+            $out['early_bird_enabled'] = $out['early_bird_fee_centavos'] !== null || $out['early_bird_starts_at'] !== null || $out['early_bird_ends_at'] !== null;
+            $out['bulk_promo_enabled'] = $out['promo_paid_slots'] !== null || $out['promo_free_slots'] !== null;
+            if ($out['bulk_promo_enabled'] && ($out['promo_paid_slots'] === null || $out['promo_free_slots'] === null)) {
+                throw ValidationException::withMessages(['promo_paid_slots'=>'Enter both the group threshold and free slots, or leave both blank.']);
+            }
+            $out['promo_paid_slots'] ??= 30;
+            $out['promo_free_slots'] ??= 1;
+            $out['early_bird_bulk_promo_stackable'] = $out['early_bird_enabled'] && $out['bulk_promo_enabled'];
+        }
+        // Retain the database column for historical settings only.
+        $out['walk_in_enabled'] = false;
         $errors = [];
         if ($out['minimum_bulk_size'] > $out['roster_max_rows'] || ($out['maximum_bulk_size'] !== null && ($out['maximum_bulk_size'] < $out['minimum_bulk_size'] || $out['maximum_bulk_size'] > $out['roster_max_rows']))) $errors['maximum_bulk_size'] = 'Bulk sizes must be ordered and within the roster row limit.';
         if ($out['promo_basis'] === 'total_slots' && $out['promo_free_slots'] >= $out['promo_paid_slots']) $errors['promo_free_slots'] = 'Free slots must be fewer than the total slot threshold.';
@@ -157,7 +167,6 @@ class EditionSettingsController extends Controller
             $end = $p.($p === 'early_bird' ? '_ends_at' : '_closes_at');
             if ($out[$start] && $out[$end] && $out[$end]->lt($out[$start])) $errors[$end] = 'Closing time cannot precede opening time.';
         }
-        if ($out['walk_in_enabled'] && !$out['internal_participant_enabled']) $errors['walk_in_enabled'] = 'Walk-ins require internal participant registration.';
         if ($out['certificate_delivery_enabled'] && !$out['certificate_generation_enabled']) $errors['certificate_delivery_enabled'] = 'Delivery requires certificate generation.';
         if ($out['early_bird_bulk_promo_stackable'] && (!$out['early_bird_enabled'] || !$out['bulk_promo_enabled'])) $errors['early_bird_bulk_promo_stackable'] = 'Enable both early bird and bulk promotion first.';
         if ($errors) throw ValidationException::withMessages($errors);
@@ -214,10 +223,7 @@ class EditionSettingsController extends Controller
             [$event, $rows] = $this->locked($request, $edition);
             $draft = $rows->first(fn ($r) => $r->status->value === 'draft');
             abort_unless($draft, 409, 'Save a draft first.');
-            foreach (self::UNAVAILABLE as $key) {
-                if ($draft->$key) throw ValidationException::withMessages(['confirmed' => 'Turn off features that are not yet available before publishing.']);
-            }
-            if ($draft->walk_in_enabled && !$draft->internal_participant_enabled) throw ValidationException::withMessages(['confirmed'=>'Walk-ins require internal participant registration.']);
+            if ($draft->walk_in_enabled) throw ValidationException::withMessages(['confirmed'=>'Save the settings again before publishing. Walk-in registration is not allowed.']);
             if ($draft->internal_participant_enabled && ($draft->minimum_bulk_size>500 || $draft->regular_fee_centavos === null || blank($draft->registration_terms) || blank($draft->no_refund_policy))) {
                 throw ValidationException::withMessages(['confirmed'=>'Internal registration requires a configured fee (0 for free), registration terms and refund policy.']);
             }
@@ -241,8 +247,8 @@ class EditionSettingsController extends Controller
             if (($draft->public_competition_enabled || $draft->internal_competition_enabled) && DB::table('competition_versions')->where('congress_edition_id',$edition)->where('status','published')->where('fee_centavos','>',0)->exists() && \App\Services\PaymentMethods::available((int)$draft->id)->isEmpty()) {
                 throw ValidationException::withMessages(['confirmed'=>'Paid competition registration requires an active payment method with instructions.']);
             }
-            if ($draft->bulk_substitution_enabled && (!$draft->substitution_closes_at || blank($draft->substitution_policy) || blank($draft->no_refund_policy))) {
-                throw ValidationException::withMessages(['confirmed'=>'Bulk substitutions require a cutoff, substitution policy and refund policy.']);
+            if (($draft->bulk_substitution_enabled || $draft->individual_substitution_enabled) && (!$draft->substitution_closes_at || blank($draft->substitution_policy) || blank($draft->no_refund_policy))) {
+                throw ValidationException::withMessages(['confirmed'=>'Attendee replacements require a cutoff, substitution policy and refund policy.']);
             }
             if ($draft->evaluation_enabled && (!$draft->evaluation_opens_at || !$draft->evaluation_closes_at || $draft->evaluation_opens_at >= $draft->evaluation_closes_at || !DB::table('evaluation_versions')->where('congress_edition_id',$edition)->where('status','published')->exists())) {
                 throw ValidationException::withMessages(['confirmed'=>'Evaluation needs a published questionnaire and valid opening and closing times.']);

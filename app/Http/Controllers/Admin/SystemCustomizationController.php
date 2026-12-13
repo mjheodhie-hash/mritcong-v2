@@ -67,9 +67,9 @@ final class SystemCustomizationController extends Controller
     {
         $v=$request->validate(['kind'=>['required',\Illuminate\Validation\Rule::in(['branding',...array_keys(SystemCustomization::TEMPLATES)])],'scope'=>'required|in:global,edition',
             'edition_id'=>'nullable|integer','base_version'=>'required|integer|min:0',
-            'colors'=>'required_if:kind,branding|array','subject'=>'required_unless:kind,branding|nullable|string|max:150','body'=>'nullable|string|max:80000','sender'=>'nullable|string|max:150','email_color'=>'nullable|string|max:7','email_header'=>'nullable|string|max:150','email_footer'=>'nullable|string|max:150','email_logo'=>'nullable|file|mimes:png,jpg,jpeg|max:512','remove_logo'=>'sometimes|boolean',
-            'system_logo'=>'nullable|file|mimes:png,jpg,jpeg|max:512','remove_system_logo'=>'sometimes|boolean',
-            'system_banner'=>'nullable|file|mimes:png,jpg,jpeg|max:2048','remove_system_banner'=>'sometimes|boolean',
+            'colors'=>'required_if:kind,branding|array','subject'=>'required_unless:kind,branding|nullable|string|max:150','body'=>'nullable|string|max:80000','sender'=>'nullable|string|max:150','email_color'=>'nullable|string|max:7','email_header'=>'nullable|string|max:150','email_footer'=>'nullable|string|max:150','email_logo'=>'nullable|file|max:512','remove_logo'=>'sometimes|boolean',
+            'system_logo'=>'nullable|file|max:512','remove_system_logo'=>'sometimes|boolean',
+            'system_banner'=>'nullable|file|max:2048','remove_system_banner'=>'sometimes|boolean',
             'update_organizers'=>'sometimes|boolean','organizers'=>'nullable|array|max:12','organizers.*'=>'required|string|max:150','organizer_contact'=>'nullable|array:organization,person,phone,email,website','organizer_contact.organization'=>'required_with:organizer_contact|string|max:150','organizer_contact.person'=>'required_with:organizer_contact|string|max:150','organizer_contact.phone'=>['required_with:organizer_contact','string','max:40','regex:/^[+0-9(). -]{7,40}$/D'],'organizer_contact.email'=>'required_with:organizer_contact|email:rfc|max:254','organizer_contact.website'=>['required_with:organizer_contact','url:https','max:500']]);
         $branding=$v['kind']==='branding';
         $systemMedia=[];
@@ -81,7 +81,7 @@ final class SystemCustomizationController extends Controller
                 try {
                     $bytes=file_get_contents($request->file($field)->getRealPath());
                     $systemMedia[$kind]=$kind==='logo'?EmailTemplateContent::normalizeLogo($bytes):SystemCustomization::normalizeBanner($bytes);
-                } catch (\Throwable) { throw ValidationException::withMessages([$field=>$kind==='logo'?'Use a PNG or JPEG up to 512 × 512 pixels and 512 KB (optimized PNG up to 96 KB).':'Use a PNG or JPEG, 320–1600 pixels wide, 100–900 pixels high, up to 2 MB (optimized JPEG up to 300 KB).']); }
+                } catch (\Throwable) { throw ValidationException::withMessages([$field=>$kind==='logo'?'Use a JPEG, PNG, GIF, BMP, WebP or AVIF up to 512 × 512 pixels and 512 KB (optimized PNG up to 96 KB).':'Use a JPEG, PNG, GIF, BMP, WebP or AVIF, 320–1600 pixels wide, 100–900 pixels high, up to 2 MB (optimized JPEG up to 300 KB).']); }
             }
         }
         if ($branding && (array_key_exists('organizers',$v) || !empty($v['update_organizers']))) {
@@ -95,7 +95,7 @@ final class SystemCustomizationController extends Controller
         if ($request->hasFile('email_logo')) {
             if ($branding || $remove || !isset($v['sender'])) throw ValidationException::withMessages(['email_logo'=>'Select either upload or remove on an email template.']);
             try { $logo=EmailTemplateContent::normalizeLogo(file_get_contents($request->file('email_logo')->getRealPath())); }
-            catch (\Throwable) { throw ValidationException::withMessages(['email_logo'=>'Upload a PNG or JPEG up to 512 by 512 pixels and 512 KB, with an optimized PNG size up to 96 KB.']); }
+            catch (\Throwable) { throw ValidationException::withMessages(['email_logo'=>'Upload a JPEG, PNG, GIF, BMP, WebP or AVIF up to 512 by 512 pixels and 512 KB, with an optimized PNG size up to 96 KB.']); }
         }
         if ($remove && ($branding || !isset($v['sender']))) throw ValidationException::withMessages(['email_logo'=>'Remove a logo from an email template only.']);
         if ($branding) $data=array_intersect_key(SystemCustomization::palette($v['colors']),SystemCustomization::COLORS);

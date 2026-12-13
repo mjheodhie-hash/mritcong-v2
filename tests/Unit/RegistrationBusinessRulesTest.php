@@ -73,3 +73,65 @@ test('question snapshots retain the original label and normalized answer', funct
     $questions=RegistrationQuestions::normalize([['label'=>'  Program interest ','scope'=>'individual','type'=>'short_text','required'=>true]]);
     expect(RegistrationQuestions::snapshot($questions,['q0'=>'  Robotics ']))->toBe([['label'=>'Program interest','type'=>'short_text','answer'=>'Robotics']]);
 });
+
+test('TSV imports the same roster columns and preserves leading zero in phone number', function () {
+    $context=['s'=>(object)['roster_max_bytes'=>1048576,'roster_max_rows'=>500,'minimum_bulk_size'=>1,'maximum_bulk_size'=>500]];
+    $tsv="FULL NAME\tACTIVE EMAIL ADDRESS\tROLE\tACTIVE MOBILE NUMBER\nSample Attendee\tattendee@example.invalid\tfaculty\t09123456789\n";
+    $rows=BulkRoster::parseBytes($tsv,$context,null,'tsv');
+    expect($rows)->toHaveCount(1)->and($rows[0]['contact_number'])->toBe('09123456789')->and($rows[0]['email'])->toBe('attendee@example.invalid');
+});
+
+test('plain ODS imports the same roster columns with text values', function () {
+    $context=['s'=>(object)['roster_max_bytes'=>1048576,'roster_max_rows'=>500,'minimum_bulk_size'=>1,'maximum_bulk_size'=>500]];
+    $tmp=tempnam(sys_get_temp_dir(),'mrit-unit-ods-');
+    try {
+        $zip=new ZipArchive();expect($zip->open($tmp,ZipArchive::CREATE|ZipArchive::OVERWRITE))->toBeTrue();
+        $zip->addFromString('mimetype','application/vnd.oasis.opendocument.spreadsheet');
+        $zip->addFromString('META-INF/manifest.xml','<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0"/>');
+        $rows='';foreach([BulkRoster::TEMPLATE_COLUMNS,['Sample Attendee','attendee@example.invalid','faculty','09123456789']] as $row){$rows.='<t:table-row>';foreach($row as $value)$rows.='<t:table-cell o:value-type="string"><text:p>'.htmlspecialchars($value,ENT_XML1).'</text:p></t:table-cell>';$rows.='</t:table-row>';}
+        $zip->addFromString('content.xml','<o:document-content xmlns:o="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:t="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><o:body><o:spreadsheet><t:table t:name="Participants">'.$rows.'</t:table></o:spreadsheet></o:body></o:document-content>');
+        $zip->close();$members=BulkRoster::parseBytes(file_get_contents($tmp),$context,null,'ods');
+        expect($members)->toHaveCount(1)->and($members[0]['contact_number'])->toBe('09123456789');
+    }finally{@unlink($tmp);}
+});
+
+test('raster upload types are identified from actual decoded bytes', function () {
+    $image=imagecreatetruecolor(64,64);
+    try {
+        $formats=[['imagepng','image/png','png'],['imagejpeg','image/jpeg','jpg'],['imagegif','image/gif','gif'],['imagebmp','image/bmp','bmp']];
+        if(gd_info()['WebP Support']??false)$formats[]=['imagewebp','image/webp','webp'];
+        if(gd_info()['AVIF Support']??false)$formats[]=['imageavif','image/avif','avif'];
+        foreach($formats as [$encoder,$mime,$ext]){
+            ob_start();try{$ok=$encoder($image);$bytes=ob_get_contents();}finally{ob_end_clean();}
+            expect($ok)->toBeTrue()->and(\App\Services\RasterUploads::identify($bytes))->toBe([$mime,$ext]);
+            expect(str_starts_with(\App\Services\RasterUploads::preview($bytes),"\x89PNG\r\n\x1a\n"))->toBeTrue();
+        }
+    }finally{unset($image);}
+});
+
+
+test('combined early bird and bulk discount uses the reduced fee for every paid slot', function () {
+    expect(BulkRoster::quote(unitPricing(fee:45000,early:true,stack:true),30))->toBe(['fee'=>45000,'free'=>1,'due'=>1305000,'early'=>true]);
+});
+
+test('without stacking the lower eligible bulk total wins over a small early-bird reduction', function () {
+    expect(BulkRoster::quote(unitPricing(fee:49900,early:true),30))->toBe(['fee'=>50000,'free'=>1,'due'=>1450000,'early'=>false]);
+});
+
+test('regional CSV and Unicode tab exports preserve roster values', function () {
+    $context=['s'=>(object)['roster_max_bytes'=>1048576,'roster_max_rows'=>500,'minimum_bulk_size'=>1,'maximum_bulk_size'=>500]];
+    $header=BulkRoster::TEMPLATE_COLUMNS;$data=['Sample Attendee','attendee@example.invalid','faculty','09123456789'];
+    $csv=implode(';',$header)."\n".implode(';',$data)."\n";
+    $tab=implode("\t",$header)."\n".implode("\t",$data)."\n";
+    foreach([[$csv,'csv'],["\xff\xfe".iconv('UTF-8','UTF-16LE',$tab),'txt'],["\xfe\xff".iconv('UTF-8','UTF-16BE',$tab),'tsv']] as [$bytes,$format]){
+        $rows=BulkRoster::parseBytes($bytes,$context,null,$format);
+        expect($rows)->toHaveCount(1)->and($rows[0]['contact_number'])->toBe('09123456789');
+    }
+});
+
+test('extended image detection rejects arbitrary SVG and video brands', function () {
+    expect(\App\Services\ExtendedRaster::format("II\x2a\x00"))->toBe(['TIFF','image/tiff','tif'])
+        ->and(\App\Services\ExtendedRaster::format(pack('N',20).'ftypheic'.pack('N',0).'mif1'))->toBe(['HEIC','image/heic','heic'])
+        ->and(\App\Services\ExtendedRaster::format(pack('N',20).'ftypmp42'.pack('N',0).'mp42'))->toBeNull()
+        ->and(\App\Services\ExtendedRaster::format('<svg/>'))->toBeNull();
+});

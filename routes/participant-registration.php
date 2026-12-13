@@ -84,7 +84,9 @@ Route::post('/evaluation/delivery/verify',[\App\Http\Controllers\EvaluationContr
 Route::post('/evaluation/submit',[\App\Http\Controllers\EvaluationController::class,'submit'])->middleware('throttle:10,1,evaluation-submit:');
 Route::middleware(['auth','verified','can:mritcong.workspace'])->group(function(){
     Route::get('/manage/evaluation',[\App\Http\Controllers\EvaluationController::class,'index'])->name('evaluation.index');
+    Route::get('/manage/evaluation/share-qr',[\App\Http\Controllers\EvaluationController::class,'shareQr'])->middleware('throttle:30,1,evaluation-share-qr:')->name('evaluation.share-qr');
     Route::get('/manage/attendee-status/export',[\App\Http\Controllers\EvaluationController::class,'attendeeStatus'])->middleware('throttle:15,1,attendee-status-export:')->name('attendee-status.export');
+    Route::post('/manage/attendees/{participant}/correct-email',[\App\Http\Controllers\EvaluationController::class,'correctEmail'])->whereNumber('participant')->middleware('throttle:15,1,evaluation-correct-email:');
     Route::post('/manage/attendees/{participant}/correct-profile',[RegistrationReviewController::class,'correctApprovedProfile'])->whereNumber('participant')->middleware('throttle:20,1,attendee-correction:');
     Route::post('/manage/attendees/{participant}/issue-personal-ticket',[RegistrationReviewController::class,'issueMissingPersonalTicket'])->whereNumber('participant')->middleware('throttle:20,1,personal-ticket-issue:');
     Route::post('/manage/attendees/{participant}/ticket-email',[RegistrationReviewController::class,'retryTicketEmail'])->whereNumber('participant')->middleware('throttle:10,1,ticket-email:');

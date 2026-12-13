@@ -56,12 +56,12 @@ class PublicHomeController extends Controller
             ->orderBy('v.title')->get(['v.title','v.format','v.mechanics','v.venue'])->values() : collect();
         $policies = collect();
         $privacy = app(\App\Services\RegistrationPrivacy::class);
-        $unified = (!$edition || $current) ? $privacy->unified() : null;
+        $unified = $privacy->unified();
         if ($unified) {
             if ($privacy->valid($unified)) $policies->push(['audience'=>'registration','title'=>$unified->title,'version'=>(int)$unified->version,'content'=>$unified->content]);
         } elseif ($edition) {
             foreach (['participant','representative'] as $audience) {
-                $policy = $current ? $privacy->resolve($edition->id,$audience) : DB::table('privacy_policies')->where('audience',$audience)->where('status','published')->where('congress_edition_id',$edition->id)->orderByDesc('version')->first();
+                $policy = $current ? $privacy->resolve($edition->id,$audience) : DB::table('privacy_policies')->where('audience',$audience)->where('status','published')->where('title','!=',\App\Services\RegistrationPrivacy::LEGACY_COMBINED_TITLE)->where('congress_edition_id',$edition->id)->orderByDesc('version')->first();
                 if ($privacy->valid($policy)) $policies->push(['audience'=>$audience,'title'=>$policy->title,'version'=>(int)$policy->version,'content'=>$policy->content]);
             }
         }

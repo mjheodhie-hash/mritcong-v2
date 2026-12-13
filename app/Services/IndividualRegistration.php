@@ -53,7 +53,8 @@ final class IndividualRegistration
         if ($fee > 0 && $methods->isEmpty()) return null;
         $revision = hash('sha256',json_encode([$edition->id,$s->id,$privacy->id,$privacy->content_hash,
             hash('sha256',$s->registration_terms),hash('sha256',$s->no_refund_policy),$fee,$early,$kind,$representative?->id,$representative?->content_hash],JSON_THROW_ON_ERROR));
-        $walkIn=(bool)($actor && !$s->automatic_registration && $s->walk_in_enabled && $edition->congress_date === $now->toDateString());
+        // Historical settings may still contain the old flag. Never allow new walk-ins.
+        $walkIn=false;
         if ($actor) $revision=hash('sha256',$revision.':internal:'.$actor->id.':'.(int)$walkIn);
         return compact('edition','s','privacy','fee','early','methods','institutions','revision','kind','representative','walkIn','questions');
     }
@@ -79,7 +80,7 @@ final class IndividualRegistration
 
     public function internalCategories(array $c): array
     {
-        return $c['walkIn'] ? ['prior_arrangement','timely_payment','technical_failure','walk_in'] : ['prior_arrangement','timely_payment','technical_failure'];
+        return ['prior_arrangement','timely_payment','technical_failure'];
     }
 
     public function ticket(array $c): array
@@ -128,7 +129,8 @@ final class IndividualRegistration
                 $c = $this->configuration(true,$kind,$actor);
                 if (!$c || !$this->validTicket($ticket,$c)) $this->fail('Registration or the agreement changed. Please start again.');
                 $e = $c['edition']; $s = $c['s']; $fee = $c['fee'];
-                $source=$actor ? (($data['internal_category']??null)==='walk_in'?'walk_in':'internal') : 'public';
+                $source=$actor ? 'internal' : 'public';
+                if ($actor && ($data['internal_category']??null)==='walk_in') $this->fail('Walk-in registration is not allowed.','internal_category');
                 $existing = DB::table('registrations')->where('public_id',$ticket['key'])->first();
                 if ($existing) {
                     if ($existing->source !== $source || ($actor && (int)$existing->encoded_by !== (int)$actor->id)) $this->fail('Registration request does not match its original source.');
@@ -141,7 +143,6 @@ final class IndividualRegistration
                 if ($actor) {
                     if (!$evidence || !in_array($data['internal_category']??null,$this->internalCategories($c),true) || mb_strlen(trim($data['internal_reason']??''))<10 || !($data['evidence_confirmed']??false)) $this->fail('Verified prior authorization and signed agreements are required.');
                     $ackTime=CarbonImmutable::createFromFormat('!Y-m-d\TH:i',$data['acknowledged_at'],'Asia/Manila')->utc();
-                    if ($source==='walk_in' && $ackTime->setTimezone('Asia/Manila')->toDateString()!==now('Asia/Manila')->toDateString()) $this->fail('Walk-in acknowledgment must be recorded on the current congress date.','acknowledged_at');
                     if (($roster && $ackTime->lt(CarbonImmutable::parse($c['representative']->published_at)->startOfMinute())) || $ackTime->gt(now()) || $ackTime->lt(CarbonImmutable::parse($s->published_at)->startOfMinute()) || $ackTime->lt(CarbonImmutable::parse($c['privacy']->published_at)->startOfMinute())) $this->fail('Acknowledgment must be for the current published agreements and cannot be in the future.','acknowledged_at');
                     $evidenceBytes=file_get_contents($evidence->getRealPath());
                     if ($evidenceBytes===false || !$evidence->getSize() || $evidence->getSize()>min((int)$s->supporting_document_max_bytes,5*1024*1024) || $evidence->getMimeType()!=='application/pdf' || !str_starts_with($evidenceBytes,'%PDF-') || !str_contains(substr($evidenceBytes,-2048),'%%EOF')) $this->fail('Upload a valid signed PDF evidence document within the configured limit.','evidence');
@@ -190,15 +191,7 @@ final class IndividualRegistration
                         $this->fail('Upload a valid PDF.','receipt');
                     $ext='pdf';
                 } else {
-                    $info=@getimagesizefromstring($bytes);
-                    if (!$info || !in_array($info[2],[IMAGETYPE_PNG,IMAGETYPE_JPEG],true)
-                        || !in_array($mime,['image/png','image/jpeg'],true)
-                        || $info[0]*$info[1]>16000000 || !function_exists('imagecreatefromstring'))
-                        $this->fail('Upload a valid PNG or JPEG image.','receipt');
-                    $image=@imagecreatefromstring($bytes);
-                    if (!$image) $this->fail('The image could not be opened.','receipt');
-                    imagedestroy($image);
-                    $ext=$info[2]===IMAGETYPE_PNG?'png':'jpg';
+                    [$mime,$ext]=RasterUploads::identify($bytes);
                 }
                 // New forms show the calculated fee rather than asking for an amount.
                 // This remains a pending claim, not a verified payment transaction.
@@ -235,7 +228,7 @@ final class IndividualRegistration
                 if ($roster) {
                     $rosterBytes=file_get_contents($roster->getRealPath());$rosterPath='registration-rosters/'.Str::uuid().'.'.$format;
                     if (!Storage::disk('local')->put($rosterPath,$rosterBytes)) $this->fail('Roster storage failed.','roster');
-                    DB::table('registration_files')->insert(['public_id'=>(string)Str::uuid(),'registration_id'=>$id,'kind'=>'roster','disk'=>'local','storage_path'=>$rosterPath,'original_name'=>Str::limit(basename($roster->getClientOriginalName()),200,''),'mime_type'=>$format==='xlsx'?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'text/csv','size_bytes'=>strlen($rosterBytes),'sha256'=>hash('sha256',$rosterBytes),'uploaded_by'=>$actor?->id,'uploaded_at'=>$now]);
+                    DB::table('registration_files')->insert(['public_id'=>(string)Str::uuid(),'registration_id'=>$id,'kind'=>'roster','disk'=>'local','storage_path'=>$rosterPath,'original_name'=>Str::limit(basename($roster->getClientOriginalName()),200,''),'mime_type'=>match($format){'xlsx'=>'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','ods'=>'application/vnd.oasis.opendocument.spreadsheet','tsv','txt'=>'text/tab-separated-values',default=>'text/csv'},'size_bytes'=>strlen($rosterBytes),'sha256'=>hash('sha256',$rosterBytes),'uploaded_by'=>$actor?->id,'uploaded_at'=>$now]);
                 }
                 if ($due > 0) {
                 $path='registration-receipts/'.Str::uuid().'.'.$ext;

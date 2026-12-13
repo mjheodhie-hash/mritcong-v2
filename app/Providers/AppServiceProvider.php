@@ -33,6 +33,7 @@ class AppServiceProvider extends ServiceProvider
         Mail::extend('brevo', fn (array $config) => new BrevoTransport(
             app(Factory::class), (string) ($config['key'] ?? ''), (string) config('mail.from.address'),
             QaMailPolicy::enforced() ? static fn (string $recipient): bool => QaMailPolicy::current()->allowsRecipient($recipient) : null,
+            app()->isProduction() ? static fn (): bool => \App\Services\BrevoSendBudget::operational()->reserve(time()) : null,
         ));
     }
 

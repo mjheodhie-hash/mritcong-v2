@@ -64,6 +64,34 @@ final class PublicHomeTest extends IntegrationTestCase
         $this->get('http://unknown.example.invalid/')->assertNotFound();
     }
 
+    public function test_same_domain_login_remains_available_and_public_props_are_private(): void
+    {
+        config(['mritcong-access.public_host'=>'','mritcong-access.personnel_host'=>'']);
+        $this->get('/login')->assertOk()->assertHeader('X-Robots-Tag','noindex, nofollow');
+        $admin = $this->admin();
+        $content='TEST ONLY separate personnel notice';
+        DB::table('privacy_policies')->insert(['audience'=>'personnel','version'=>1,'title'=>'Personnel Privacy Policy','content'=>$content,'content_hash'=>hash('sha256',$content),'status'=>'published','created_by'=>$admin,'published_by'=>$admin,'published_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);
+        $privacy=app(\App\Services\PersonnelPrivacy::class);
+        self::assertTrue($privacy->record($admin,$privacy->ticket($privacy->current())));
+        $this->actingAs(\App\Models\User::findOrFail($admin));
+        $page = $this->page();
+        self::assertNull($page['auth']['user']);
+        self::assertNull($page['workspace']);
+        self::assertNull($page['workspaceNotice']);
+    }
+
+    public function test_legacy_combined_notice_never_leaks_personnel_content_to_public(): void
+    {
+        $admin = $this->admin();
+        $edition = $this->edition(101, 'published', true);
+        foreach ([['participant', \App\Services\RegistrationPrivacy::LEGACY_COMBINED_TITLE, 'TEST ONLY combined content'], ['personnel', 'Personnel Privacy Policy', 'TEST ONLY private content']] as [$audience, $title, $content]) {
+            DB::table('privacy_policies')->insert(['audience'=>$audience,'version'=>1,'title'=>$title,'content'=>$content,'content_hash'=>hash('sha256',$content),'status'=>'published','created_by'=>$admin,'published_by'=>$admin,'published_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);
+        }
+        self::assertSame([], $this->page()['publicPolicies']);
+        self::assertNull(app(\App\Services\RegistrationPrivacy::class)->resolve($edition,'participant'));
+        self::assertSame('TEST ONLY private content', app(\App\Services\PersonnelPrivacy::class)->current()->content);
+    }
+
     public function test_empty_or_draft_only_database_does_not_announce_a_congress(): void
     {
         $this->edition(101,'draft');

@@ -65,8 +65,10 @@ final class EmailTemplateContent
     /** Decode a small raster upload, strip metadata and re-encode as PNG. */
     public static function normalizeLogo(string $bytes): string
     {
+        if(strlen($bytes)>524288)throw new \InvalidArgumentException('Image exceeds the file size limit.');
+        try {$bytes=RasterUploads::normalizedInput($bytes,'logo');}catch(\Illuminate\Validation\ValidationException $e){throw new \InvalidArgumentException($e->getMessage());}
         $size=@getimagesizefromstring($bytes);
-        if (strlen($bytes)>524288 || !$size || !in_array($size[2],[IMAGETYPE_PNG,IMAGETYPE_JPEG],true) || min($size[0],$size[1])<1 || max($size[0],$size[1])>512) throw new InvalidArgumentException('Use a PNG or JPEG, at most 512 by 512 pixels and 512 KB.');
+        if (!$size || !RasterUploads::supports($size[2]) || min($size[0],$size[1])<1 || max($size[0],$size[1])>512) throw new InvalidArgumentException('Use a JPEG, PNG, GIF, BMP, WebP, AVIF, TIFF or HEIC/HEIF, at most 512 by 512 pixels and 512 KB.');
         $image=@imagecreatefromstring($bytes);
         if (!$image) throw new InvalidArgumentException('Invalid image.');
         if (!imageistruecolor($image) && !imagepalettetotruecolor($image)) throw new InvalidArgumentException('Invalid image palette.');

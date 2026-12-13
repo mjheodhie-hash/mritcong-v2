@@ -13,7 +13,7 @@ final class SeparatePersonnelHost
         $public = strtolower(trim((string) config('mritcong-access.public_host')));
         $staff = strtolower(trim((string) config('mritcong-access.personnel_host')));
         // Legacy/local compatibility until a separate protected hostname is provisioned.
-        if ($public === '' && $staff === '') return $next($request);
+        if ($public === '' && $staff === '') return $this->protectInternalResponse($request, $next($request));
         abort_unless($public !== '' && $staff !== '' && $public !== $staff
             && filter_var($public, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME)
             && filter_var($staff, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME), 503);
@@ -39,6 +39,15 @@ final class SeparatePersonnelHost
             // Never send authenticated personnel identity/workspace props to the public host.
             $request->attributes->set('mritcong.public_host', true);
         }
-        return $next($request);
+        return $this->protectInternalResponse($request, $next($request));
+    }
+
+    private function protectInternalResponse(Request $request, Response $response): Response
+    {
+        if ($request->is('login', 'logout', 'forgot-password', 'reset-password*', 'two-factor*', 'verify-email*', 'email/verification*', 'confirm-password*', 'user/*', 'personnel/*', 'admin/*', 'manage/*', 'dashboard', 'settings/*')) {
+            $response->headers->set('X-Robots-Tag', 'noindex, nofollow');
+            $response->headers->set('Cache-Control', 'private, no-store');
+        }
+        return $response;
     }
 }

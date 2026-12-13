@@ -62,7 +62,7 @@ class EditionPaymentMethodController extends Controller
             'account_name' => ['nullable','string','max:255'], 'account_number' => ['nullable','string','max:255'],
             'instructions' => ['nullable','string','max:10000'], 'is_active' => ['required','boolean'],
             'sort_order' => ['required','integer','between:0,10000'],
-            'qr' => ['nullable','file','mimes:png,jpg,jpeg','max:5120','dimensions:min_width=64,min_height=64,max_width=2048,max_height=2048'],
+            'qr' => ['nullable','file','max:5120'],
             'remove_qr' => ['required','boolean'],
         ]);
     }
@@ -72,16 +72,17 @@ class EditionPaymentMethodController extends Controller
         if (!extension_loaded('gd')) throw ValidationException::withMessages(['qr' => 'The PHP GD extension must be enabled before uploading QR images.']);
         $file = $request->file('qr');
         $bytes = file_get_contents($file->getRealPath());
+        if(is_string($bytes))$bytes=\App\Services\RasterUploads::normalizedInput($bytes,'qr');
         $info = $bytes === false ? false : @getimagesizefromstring($bytes);
-        if (!$info || !in_array($info[2], [IMAGETYPE_PNG, IMAGETYPE_JPEG], true) || $info[0] < 64 || $info[1] < 64 || $info[0] > 2048 || $info[1] > 2048) {
-            throw ValidationException::withMessages(['qr' => 'Upload a valid PNG or JPEG QR image (64–2048 pixels per side).']);
+        if (!$info || !\App\Services\RasterUploads::supports($info[2]) || $info[0] < 64 || $info[1] < 64 || $info[0] > 2048 || $info[1] > 2048) {
+            throw ValidationException::withMessages(['qr' => 'Upload a valid JPEG, PNG, GIF, BMP, WebP, AVIF, TIFF or HEIC/HEIF QR image (64–2048 pixels per side).']);
         }
         $image = @imagecreatefromstring($bytes);
         if ($image === false) throw ValidationException::withMessages(['qr' => 'The image could not be decoded.']);
         imagealphablending($image, false);
         imagesavealpha($image, true);
         ob_start();
-        try { $ok = imagepng($image); } finally { $png = ob_get_clean(); imagedestroy($image); }
+        try { $ok = imagepng($image); } finally { $png = ob_get_clean(); unset($image); }
         if (!$ok || !$png || strlen($png) > 16777216) throw ValidationException::withMessages(['qr' => 'The normalized image could not be prepared.']);
         $path = 'payment-qr/'.Str::uuid().'.png';
         if (!Storage::disk('local')->put($path, $png)) throw ValidationException::withMessages(['qr' => 'Private QR storage failed. No method was saved.']);

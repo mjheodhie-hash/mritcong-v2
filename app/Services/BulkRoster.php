@@ -10,19 +10,19 @@ final class BulkRoster
     private const FIELDS = ['full_name','first_name','middle_initial','last_name','suffix','participant_role','year_level_or_role','email','contact_number'];
     private static function bytes(UploadedFile $file,array $c): string {
         $size=$file->getSize();
-        if(!$size||$size>min((int)$c['s']->roster_max_bytes,1048576)||!in_array(strtolower($file->getClientOriginalExtension()),['csv','xlsx'],true))self::fail('Upload a UTF-8 CSV or XLSX file, maximum 1 MB.');
+        if(!$size||$size>min((int)$c['s']->roster_max_bytes,1048576)||!in_array(strtolower($file->getClientOriginalExtension()),['csv','tsv','txt','xlsx','ods'],true))self::fail('Upload a CSV, TSV, tab-delimited TXT, XLSX or ODS file, maximum 1 MB.');
         $bytes=file_get_contents($file->getRealPath());if($bytes===false)self::fail('Roster could not be read.');return $bytes;
     }
     public static function parse(UploadedFile $file,array $c,?array $mapping=null,?int $worksheet=null): array {
         return self::parseBytes(self::bytes($file,$c),$c,$mapping,strtolower($file->getClientOriginalExtension()),$worksheet);
     }
-    private static function rows(string $bytes,array $c,bool $strict=false, int $strictWidth=4): array {
+    private static function rows(string $bytes,array $c,bool $strict=false, int $strictWidth=4,string $delimiter=','): array {
         if(strlen($bytes)>min((int)$c['s']->roster_max_bytes,1048576)||!mb_check_encoding($bytes,'UTF-8')||str_contains($bytes,"\0"))self::fail('Roster must be UTF-8 text, maximum 1 MB.');
         $bytes=preg_replace('/^\xEF\xBB\xBF/','',$bytes);$rows=[];$width=null;
         foreach(preg_split('/\r\n|\n|\r/',$bytes) as $i=>$line){
             if(trim($line)==='')continue;
-            if(!preg_match('/\A(?:"(?:[^"]|"")*"|[^",]*)(?:,(?:"(?:[^"]|"")*"|[^",]*))*\z/D',$line))self::fail('Malformed CSV quoting at row '.($i+1).'.');
-            $row=array_map(fn($v)=>trim((string)$v),str_getcsv($line,',','"',''));
+            if(!preg_match('/\A(?:"(?:[^"]|"")*"|[^"'.preg_quote($delimiter,'/').']*)(?:'.preg_quote($delimiter,'/').'(?:"(?:[^"]|"")*"|[^"'.preg_quote($delimiter,'/').']*))*\z/D',$line))self::fail('Malformed CSV quoting at row '.($i+1).'.');
+            $row=array_map(fn($v)=>trim((string)$v),str_getcsv($line,$delimiter,'"',''));
             if(!array_filter($row,fn($v)=>$v!==''))continue;
             if ($strict && $strictWidth===8 && $width===null) {
                 if (!array_filter(array_slice($row,0,4),fn($v)=>$v!=='')) continue;
@@ -39,9 +39,12 @@ final class BulkRoster
     }
     private static function document(string $bytes,array $c,string $format,?int $worksheet,bool $inspect,bool $strict=false, int $strictWidth=4): array {
         if(strlen($bytes)>min((int)$c['s']->roster_max_bytes,1048576))self::fail('Roster exceeds the file size limit.');
-        if($format==='csv'&&$worksheet===null)return ['rows'=>self::rows($bytes,$c,$strict,$strictWidth),'worksheets'=>[],'worksheet'=>null];
-        if($format!=='xlsx')self::fail('Invalid roster format or worksheet selection.');
-        $document=XlsxRoster::read($bytes,$worksheet,$inspect,$strict,$strictWidth);
+        if(in_array($format,['csv','tsv','txt'],true)&&$worksheet===null){
+            try {$bytes=DelimitedSpreadsheet::text($bytes);}catch(\InvalidArgumentException $e){self::fail($e->getMessage());}
+            return ['rows'=>self::rows($bytes,$c,$strict,$strictWidth,DelimitedSpreadsheet::delimiter($bytes,$format)),'worksheets'=>[],'worksheet'=>null];
+        }
+        if(!in_array($format,['xlsx','ods'],true))self::fail('Invalid roster format or worksheet selection.');
+        $document=$format==='ods'?OdsRoster::read($bytes,$worksheet,$inspect,$strict,$strictWidth):XlsxRoster::read($bytes,$worksheet,$inspect,$strict,$strictWidth);
         foreach($document['rows'] as $row)foreach($row['cells'] as $cell)if(mb_strlen($cell)>255||preg_match('/[\x00-\x1f\x7f]/u',$cell)||preg_match('/^[=@-]|^\+(?![0-9(). -]+$)/u',$cell))self::fail('Row '.$row['line'].': unsafe or overlong cell.');
         return $document;
     }

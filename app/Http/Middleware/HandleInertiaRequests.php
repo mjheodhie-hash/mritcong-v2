@@ -36,14 +36,15 @@ class HandleInertiaRequests extends Middleware
      */
     public function share(Request $request): array
     {
+        $public = $request->attributes->get('mritcong.public_host') || $request->is('/', 'register/*', 'track-registration', 'track-registration/*', 'evaluation', 'evaluation/*', 'certificate/*', 'brand/*', 'email-logo/*');
         return [
             ...parent::share($request),
             'name' => config('app.name'),
-            'workspaceNotice' => fn () => $request->attributes->get('mritcong.public_host') ? null : $request->session()->get('workspace_notice'),
+            'workspaceNotice' => fn () => $public ? null : $request->session()->get('workspace_notice'),
             'auth' => [
-                'user' => $request->attributes->get('mritcong.public_host') ? null : $request->user(),
+                'user' => $public ? null : $request->user(),
             ],
-            'workspace' => fn () => $request->attributes->get('mritcong.public_host') ? null : app(WorkspaceContext::class)->forUser($request->user()),
+            'workspace' => fn () => $public ? null : app(WorkspaceContext::class)->forUser($request->user()),
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
         ];
     }

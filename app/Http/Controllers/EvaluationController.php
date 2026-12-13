@@ -42,12 +42,21 @@ final class EvaluationController extends Controller
     }
     public function index(Request $r) {
         $e=$this->current();$this->staff($r,$e,'evaluation.view');$v=$e?$this->version($e->id):null;
+        $settings=$e?DB::table('edition_settings')->where('congress_edition_id',$e->id)->where('status','published')->first():null;
         $filters=\App\Services\ManagementList::filters($r,['submitted','not_submitted']);
         $questions=$v?DB::table('evaluation_questions')->where('evaluation_version_id',$v->id)->orderBy('sort_order')->get(['id','prompt','question_type','configuration','is_required']):[];
         $rows=$e?\App\Services\ManagementList::apply(DB::table('attendance_records as a')->join('participants as p','p.id','=','a.participant_id')->join('registrations as r','r.id','=','a.registration_id')
             ->where('a.congress_edition_id',$e->id)->whereNull('a.voided_at')->where('r.status','approved')->where('p.status','active')->whereColumn('p.occupant_version','a.occupant_version')
-            ->select(['p.id','p.full_name','p.email','r.reference_code'])->selectSub(DB::table('participant_revisions as pr')->whereColumn('pr.participant_id','p.id')->selectRaw('coalesce(max(pr.revision_number),0)'),'revision_number')->selectSub(DB::table('evaluation_submissions as s')->whereColumn('s.participant_id','p.id')->whereColumn('s.occupant_version','p.occupant_version')->whereNull('s.voided_at')->select('s.submitted_at')->limit(1),'submitted_at')->orderBy('p.id'),$filters,['p.full_name','r.reference_code'],'p.full_name','p.id',function($q,$s){$sub=DB::table('evaluation_submissions as es')->whereColumn('es.participant_id','p.id')->whereColumn('es.occupant_version','p.occupant_version')->whereNull('es.voided_at');$s==='submitted'?$q->whereExists($sub):$q->whereNotExists($sub);})->paginate(25)->withQueryString():null;
-        return Inertia::render('admin/evaluation',['edition'=>$e?->title,'version'=>$v?->version,'title'=>$v?->title,'instructions'=>$v?->instructions,'questions'=>$questions,'rows'=>$rows,'listFilters'=>$filters,'open'=>$e?$this->open($e):false,'admin'=>$r->user()->can('mritcong.admin'),'canCorrectEmail'=>$e&&($r->user()->can('mritcong.admin')||$r->user()->can('mritcong.registration.manage',$e->id)),'csrf'=>csrf_token()]);
+            ->select(['p.id','p.full_name','p.email','r.reference_code'])->selectSub(DB::table('attendee_identities as ai')->whereColumn('ai.participant_id','p.id')->whereColumn('ai.occupant_version','p.occupant_version')->select('ai.attendee_code'),'attendee_code')->selectSub(DB::table('participant_revisions as pr')->whereColumn('pr.participant_id','p.id')->selectRaw('coalesce(max(pr.revision_number),0)'),'revision_number')->selectSub(DB::table('evaluation_submissions as s')->whereColumn('s.participant_id','p.id')->whereColumn('s.occupant_version','p.occupant_version')->whereNull('s.voided_at')->select('s.submitted_at')->limit(1),'submitted_at')->orderBy('p.id'),$filters,['p.full_name','r.reference_code'],'p.full_name','p.id',function($q,$s){$sub=DB::table('evaluation_submissions as es')->whereColumn('es.participant_id','p.id')->whereColumn('es.occupant_version','p.occupant_version')->whereNull('es.voided_at');$s==='submitted'?$q->whereExists($sub):$q->whereNotExists($sub);})->paginate(25)->withQueryString():null;
+        return Inertia::render('admin/evaluation',['edition'=>$e?->title,'version'=>$v?->version,'title'=>$v?->title,'instructions'=>$v?->instructions,'questions'=>$questions,'rows'=>$rows,'listFilters'=>$filters,'open'=>$e?$this->open($e):false,'shareUrl'=>$e?rtrim(config('app.url'),'/').'/evaluation':null,'evaluationOpensAt'=>$settings?->evaluation_opens_at?CarbonImmutable::parse($settings->evaluation_opens_at)->setTimezone('Asia/Manila')->toIso8601String():null,'evaluationClosesAt'=>$settings?->evaluation_closes_at?CarbonImmutable::parse($settings->evaluation_closes_at)->setTimezone('Asia/Manila')->toIso8601String():null,'admin'=>$r->user()->can('mritcong.admin'),'canCorrectEmail'=>$e&&($r->user()->can('mritcong.admin')||$r->user()->can('mritcong.registration.manage',$e->id)),'csrf'=>csrf_token()]);
+    }
+    /** Share only the public evaluation URL, never an attendee token or private route. */
+    public function shareQr(Request $r) {
+        $e=$this->current();$this->staff($r,$e,'evaluation.view');abort_unless($e,404);
+        $url=rtrim(config('app.url'),'/').'/evaluation';
+        $renderer=new \BaconQrCode\Renderer\GDLibRenderer(420,4);
+        $png=(new \BaconQrCode\Writer($renderer))->writeString($url);
+        return $this->noStore(response($png,200,['Content-Type'=>'image/png','X-Content-Type-Options'=>'nosniff','Content-Disposition'=>'inline; filename="evaluation-qr.png"']));
     }
     public function attendeeStatus(Request $r) {
         $e=$this->current();$this->staff($r,$e,'evaluation.view');
@@ -129,29 +138,48 @@ final class EvaluationController extends Controller
         });\App\Services\WorkspaceNotice::success('Evaluation questionnaire published.');
         return back(303);
     }
-    // Historical records may be missing a roster email. Preserve evidence and slot identity.
+    /** Same-person email correction, before or after entry. Never change occupant identity. */
     public function correctEmail(Request $r,int $participant) {
-        $v=$r->validate(['email'=>'required|string|email:rfc|max:254|confirmed','expected_revision'=>'required|integer|min:0','reason'=>'required|string|max:1000','confirmed'=>'required|accepted']);
+        $v=$r->validate(['email'=>'required|string|email:rfc|max:254|confirmed','expected_revision'=>'required|integer|min:0','reason'=>'required|string|min:10|max:1000','confirmed'=>'required|accepted']);
         $email=\App\Services\RegistrationEmailVerification::normalize($v['email']);
-        abort_unless(filter_var($email,FILTER_VALIDATE_EMAIL)&&trim($v['reason'])!=='',422,'Provide a valid email and verified evidence reference.');
+        abort_unless(filter_var($email,FILTER_VALIDATE_EMAIL)&&mb_strlen(trim($v['reason']))>=10,422,'Provide a valid email and verified identity evidence reference.');
         DB::transaction(function()use($r,$participant,$v,$email){
             $this->lockActor($r);$e=$this->current(true);abort_unless($e&&($r->user()->can('mritcong.admin')||$r->user()->can('mritcong.registration.manage',$e->id)),403);
-            $p=DB::table('participants')->where('id',$participant)->where('status','active')->lockForUpdate()->first();abort_unless($p,404);
-            $reg=DB::table('registrations')->where('id',$p->registration_id)->where('congress_edition_id',$e->id)->where('status','approved')->first();abort_unless($reg,404);
-            abort_unless(DB::table('attendance_records')->where('participant_id',$p->id)->where('congress_edition_id',$e->id)->where('occupant_version',$p->occupant_version)->whereNull('voided_at')->exists(),409,'Record attendance first.');
-            abort_if(DB::table('evaluation_submissions')->where('participant_id',$p->id)->exists()||DB::table('certificates')->where('participant_id',$p->id)->exists(),409,'This record has evaluation or certificate history. Use the authorized certificate delivery process.');
-            abort_if(DB::table('email_messages')->where('participant_id',$p->id)->whereIn('status',['pending','retry_wait','sending','uncertain'])->exists(),409,'Resolve outstanding personal email delivery first.');
+            $reg=DB::table('registrations')->where('congress_edition_id',$e->id)->where('status','approved')->whereIn('id',DB::table('participants')->where('id',$participant)->select('registration_id'))->lockForUpdate()->first();abort_unless($reg,404);
+            $p=DB::table('participants')->where('id',$participant)->where('registration_id',$reg->id)->where('status','active')->lockForUpdate()->first();abort_unless($p,404);
+            abort_if(DB::table('evaluation_submissions')->where('participant_id',$p->id)->exists()||DB::table('certificates')->where('participant_id',$p->id)->exists()||DB::table('competition_members')->where('participant_id',$p->id)->whereNull('removed_at')->exists(),409,'This attendee has linked evaluation, certificate or competition records. Request separate review.');
+            abort_if(DB::table('email_messages')->where('registration_id',$reg->id)->where(fn($q)=>$q->where('participant_id',$p->id)->orWhere(fn($q)=>$q->whereNull('participant_id')->where('recipient_type','individual')))->whereIn('status',['pending','retry_wait','sending','uncertain'])->exists(),409,'Resolve outstanding personal email delivery first.');
             $revision=(int)DB::table('participant_revisions')->where('participant_id',$p->id)->max('revision_number');
             abort_unless($revision===(int)$v['expected_revision'],409,'Attendee details changed. Reload the page.');
             abort_if($email===\App\Services\RegistrationEmailVerification::normalize((string)$p->email),422,'Enter a different email.');
             abort_if(DB::table('participants as p')->join('registrations as r','r.id','=','p.registration_id')->where('r.congress_edition_id',$e->id)->whereIn('r.status',['pending','on_hold','approved'])->where('p.status','active')->where('p.id','<>',$p->id)->whereRaw('lower(btrim(p.email)) = ?',[$email])->exists(),422,'This email is already used by another attendee.');
-            $before=['full_name'=>$p->full_name,'email'=>$p->email?strtolower($p->email):null,'contact_number'=>$p->contact_number,'role'=>$p->role,'role_detail'=>$p->role_detail];$after=array_replace($before,['email'=>$email]);
-            DB::table('participant_revisions')->insert(['participant_id'=>$p->id,'registration_id'=>$reg->id,'revision_number'=>$revision+1,'kind'=>'correction','previous_occupant_version'=>$p->occupant_version,'new_occupant_version'=>$p->occupant_version,'before_values'=>json_encode($before,JSON_THROW_ON_ERROR),'after_values'=>json_encode($after,JSON_THROW_ON_ERROR),'reason'=>trim($v['reason']),'changed_by'=>$r->user()->id,'occurred_at'=>now()]);
-            DB::table('participant_access_credentials')->where('participant_id',$p->id)->whereNull('revoked_at')->update(['revoked_at'=>now(),'revoked_by'=>$r->user()->id,'revocation_reason'=>'Verified email correction']);
-            DB::table('participants')->where('id',$p->id)->update(['email'=>$email,'updated_at'=>now()]);
+            $identity=DB::table('attendee_identities')->where('participant_id',$p->id)->where('occupant_version',$p->occupant_version)->first();
+            $policy=app(\App\Services\RegistrationPrivacy::class)->resolve((int)$e->id,'participant');
+            abort_unless($identity && $policy,409,'A current attendee ID and published privacy notice are required.');
+            // Unlike a batch reference, the attendee ID binds the inbox proof to one exact occupant.
+            $policyRevision=hash('sha256',implode('|',['tracking',$e->id,$policy->id,$policy->content_hash]));
+            $proofRevision=hash('sha256',$policyRevision.'|'.$identity->attendee_code.'|'.$email);
+            $proof=DB::table('registration_email_verifications')->where('congress_edition_id',$e->id)->where('kind','tracking')->where('email',$email)->where('revision',$proofRevision)->where('tracking_policy_id',$policy->id)->whereNotNull('tracking_acknowledged_at')->where('verified_at','>=',now()->subMinutes(10))->where('verified_at','>=',$p->updated_at)->where('verified_at','<=',now())->orderByDesc('verified_at')->lockForUpdate()->first();
+            if(!$proof || DB::table('participant_revisions')->where('participant_id',$p->id)->where('reason','like','%Verified tracking proof: '.$proof->ticket_key.'%')->exists())throw \Illuminate\Validation\ValidationException::withMessages(['email'=>'Ask the same attendee to verify the new email with their attendee ID on Track registration within the last 10 minutes.']);
+            $before=['full_name'=>$p->full_name,'email'=>$p->email?strtolower($p->email):null,'contact_number'=>$p->contact_number,'role'=>$p->role,'role_detail'=>$p->role_detail]+array_filter(['education_level'=>$p->education_level,'program'=>$p->program,'year_level'=>$p->year_level],fn($value)=>$value!==null);
+            $after=array_replace($before,['email'=>$email]);$now=now();
+            DB::table('participant_revisions')->insert(['participant_id'=>$p->id,'registration_id'=>$reg->id,'revision_number'=>$revision+1,'kind'=>'correction','previous_occupant_version'=>$p->occupant_version,'new_occupant_version'=>$p->occupant_version,'before_values'=>json_encode($before,JSON_THROW_ON_ERROR),'after_values'=>json_encode($after,JSON_THROW_ON_ERROR),'reason'=>trim($v['reason'])."\nVerified tracking proof: ".$proof->ticket_key,'changed_by'=>$r->user()->id,'occurred_at'=>$now]);
+            DB::table('participant_access_credentials')->where('participant_id',$p->id)->whereNull('revoked_at')->update(['revoked_at'=>$now,'revoked_by'=>$r->user()->id,'revocation_reason'=>'Verified email correction']);
+            DB::table('participants')->where('id',$p->id)->update(['email'=>$email,'updated_at'=>$now]);
+            if($reg->kind==='individual')DB::table('registrations')->where('id',$reg->id)->update(['contact_email'=>$email,'updated_at'=>$now]);
+            // A personal QR may already have reached the wrong inbox. Rotate it without changing the attendee ID.
+            $old=DB::table('qr_credentials')->where('registration_id',$reg->id)->where('participant_id',$p->id)->where('occupant_version',$p->occupant_version)->whereNull('revoked_at')->lockForUpdate()->first();
+            if($old){
+                DB::table('qr_credentials')->where('id',$old->id)->update(['revoked_at'=>$now,'revoked_by'=>$r->user()->id,'revocation_reason'=>'Verified email correction']);
+                if(!$old->expires_at || CarbonImmutable::parse($old->expires_at)->gt($now)){
+                    $newId=app(IndividualAttendance::class)->issuePersonal($reg,DB::table('participants')->where('id',$p->id)->sole(),(int)$r->user()->id);
+                    if($old->expires_at)DB::table('qr_credentials')->where('id',$newId)->update(['expires_at'=>$old->expires_at]);
+                }
+            }
+            // No automatic mail. Staff can explicitly send the current QR through Attendee Registry.
             $this->audit($r,$e->id,'evaluation.attendee_email_corrected','participant',$p->id,'Verified evidence recorded in restricted participant history.');
-        });
-        \App\Services\WorkspaceNotice::success('Attendee email corrected. Ask the attendee to verify their own email.');return back(303);
+        },3);
+        \App\Services\WorkspaceNotice::success('Email corrected. The attendee ID and attendance were kept. Review the current QR and send it separately if eligible.');return back(303);
     }
     public function issue(Request $r,int $participant) { abort(410,'Use the shared evaluation page and verify your email.'); }
     private function eligibility(Request $r,object $e): ?array { return \App\Services\EvaluationEmailAccess::eligibility($r,$e); }

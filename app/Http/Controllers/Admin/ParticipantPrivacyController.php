@@ -33,7 +33,7 @@ class ParticipantPrivacyController extends Controller
 
     public function publish(Request $request)
     {
-        $v=$request->validate(['audience'=>'required|in:unified,registration,personnel','content'=>'required|string|max:20000',
+        $v=$request->validate(['audience'=>'required|in:registration,personnel','content'=>'required|string|max:20000',
             'base_version'=>'required|integer|min:0','operation'=>'sometimes|in:draft,publish','draft_hash'=>'nullable|string|size:64']);
         $content=trim(str_replace(["\r\n","\r"],"\n",$v['content']));
         $savingDraft=($v['operation']??'publish')==='draft';
@@ -48,13 +48,9 @@ class ParticipantPrivacyController extends Controller
             // Serialize with registration submissions. Existing acknowledgment records remain immutable.
             DB::table('congress_editions')->where('is_current',true)->lockForUpdate()->get();
             DB::statement('LOCK TABLE privacy_policies IN SHARE ROW EXCLUSIVE MODE');
-            $unified=$v['audience']==='unified';
-            if (!$unified && app(RegistrationPrivacy::class)->allAudiences()) {
-                throw ValidationException::withMessages(['content'=>'Edit the unified MRITCONG Privacy Notice instead.']);
-            }
-            $registration=$unified||$v['audience']==='registration';
+            $registration=$v['audience']==='registration';
             $audience=$registration?'participant':'personnel';
-            $title=$unified?RegistrationPrivacy::ALL_AUDIENCES_TITLE:($registration?RegistrationPrivacy::TITLE:'Personnel Privacy Policy');
+            $title=$registration?RegistrationPrivacy::TITLE:'Personnel Privacy Policy';
             $scope=$this->scope($audience);
             $last=(clone $scope)->orderByDesc('version')->first();
             $latest=(int)($last->version??0);
@@ -68,7 +64,6 @@ class ParticipantPrivacyController extends Controller
             if (!$savingDraft) {
                 (clone $scope)->where('status','published')->update(['status'=>'retired','retired_at'=>$now,'updated_at'=>$now]);
                 if($registration) $this->scope('representative')->where('status','published')->update(['status'=>'retired','retired_at'=>$now,'updated_at'=>$now]);
-                if($unified) $this->scope('personnel')->where('status','published')->update(['status'=>'retired','retired_at'=>$now,'updated_at'=>$now]);
                 $values+=['status'=>'published','published_by'=>$admin->id,'published_at'=>$now];
             } else {
                 $values+=['status'=>'draft'];
@@ -84,7 +79,7 @@ class ParticipantPrivacyController extends Controller
                 'result'=>'success','metadata'=>json_encode(['category'=>$v['audience'],'version'=>$version,'content_hash'=>$hash],JSON_THROW_ON_ERROR),'occurred_at'=>$now]);
         },3);
         // A new personnel version requires the publishing admin to acknowledge it too.
-        if (!$savingDraft && in_array($v['audience'],['personnel','unified'],true)) return $request->header('X-Inertia') ? Inertia::location(route('personnel.privacy.show')) : redirect()->route('personnel.privacy.show',[],303);
+        if (!$savingDraft && $v['audience']==='personnel') return $request->header('X-Inertia') ? Inertia::location(route('personnel.privacy.show')) : redirect()->route('personnel.privacy.show',[],303);
         \App\Services\WorkspaceNotice::success($savingDraft ? 'Privacy policy draft saved.' : 'Privacy policy published.');
         return back(303);
     }

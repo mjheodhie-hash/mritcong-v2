@@ -123,6 +123,13 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         $mail=DB::table('email_messages')->sole();
         self::assertSame('registration_rejected',$mail->kind);self::assertSame($r->contact_email,$mail->recipient_email);
         $this->assertDatabaseCount('qr_credentials',0);$this->assertDatabaseCount('payment_transactions',0);
+        $deferred=(new \App\Jobs\SendCongressDelivery($mail->id))->withFakeQueueInteractions();
+        $deferred->handle(app(\App\Services\CongressDelivery::class),new \App\Services\BrevoDeliveryDelay(static fn()=>false));
+        $deferred->assertReleased(900);
+        $this->assertDatabaseHas('email_messages',['id'=>$mail->id,'status'=>'pending','attempt_count'=>0,'last_error_code'=>'brevo_budget_deferred']);
+        self::assertSame($mail->payload_ciphertext,DB::table('email_messages')->where('id',$mail->id)->value('payload_ciphertext'));
+        $this->assertDatabaseCount('email_delivery_attempts',0);
+        self::assertCount(0,$http->recorded());
         $job=new \App\Jobs\SendCongressDelivery($mail->id);$job->handle(app(\App\Services\CongressDelivery::class));$job->handle(app(\App\Services\CongressDelivery::class));
         self::assertCount(1,$http->recorded());$payload=$http->recorded()[0][0]->data();
         self::assertSame($r->contact_email,$payload['to'][0]['email']);self::assertStringContainsString($r->reference_code,$payload['textContent']);
@@ -288,6 +295,14 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         $this->get('/manage/attendance?list_search='.urlencode($r->reference_code).'&list_status=keyboard_scanner&list_sort=asc')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',1)->where('rows.data.0.reference_code',$r->reference_code));
         $this->get('/manage/evaluation?list_status=not_submitted&list_sort=desc')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',1));
         $this->get('/manage/evaluation?list_status=submitted')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',0));
+        $this->get('/manage/evaluation')->assertOk()->assertInertia(fn($page)=>$page->where('shareUrl','https://mritcong.example.com/evaluation'));
+        $qrResponse=$this->get('/manage/evaluation/share-qr')->assertOk()->assertHeader('Content-Type','image/png');
+        self::assertSame("\x89PNG\r\n\x1a\n",substr($qrResponse->getContent(),0,8));
+        $originalDeadline=DB::table('edition_settings')->where('id',$this->setting)->value('evaluation_closes_at');
+        $deadline=now()->addHour();
+        DB::table('edition_settings')->where('id',$this->setting)->update(['evaluation_closes_at'=>$deadline]);
+        $this->get('/manage/evaluation')->assertOk()->assertInertia(fn($page)=>$page->where('evaluationClosesAt',$deadline->setTimezone('Asia/Manila')->toIso8601String()));
+        DB::table('edition_settings')->where('id',$this->setting)->update(['evaluation_closes_at'=>$originalDeadline]);
         $this->get('/manage/attendee-status?list_status=evaluation_pending&kind=individual')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',1)->where('rows.data.0.id',$p->id)->where('summary.present',1));
         $this->get('/manage/attendee-status?kind=bulk')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',0));
         $this->get('/manage/attendee-status?list_status=invalid')->assertUnprocessable();

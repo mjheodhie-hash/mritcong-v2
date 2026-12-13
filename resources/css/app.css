@@ -248,3 +248,17 @@
 @media (prefers-reduced-motion:no-preference) { .mrit-congress-hero::after { animation:mrit-orb 9s ease-in-out infinite alternate; } }
 @keyframes mrit-orb { to { transform:translate(-1.5rem,1rem) scale(1.12); } }
 @media (max-width:640px) { .mrit-view-tabs { width:100%; } .mrit-view-tabs button { flex:1 1 auto; min-height:44px; } }
+
+/* Final accessibility and narrow-screen safeguards. */
+.mrit-scroll-region { max-width: 100%; min-width: 0; overscroll-behavior-inline: contain; }
+.mrit-scroll-region:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.mrit-task-dialog :is(form,fieldset,label) { min-width: 0; }
+.mrit-task-dialog :is(input,select,textarea) { max-width: 100%; }
+.mrit-task-dialog [data-slot=dialog-header] { padding-inline-end: 1.25rem; }
+:is(.mrit-public,.mrit-workspace,.mrit-task-dialog) input[type=file] { max-width: 100%; min-width: 0; font-size: .875rem; }
+@media (max-width: 640px) {
+    .mrit-task-dialog { padding: 1rem; }
+    :is(.mrit-public,.mrit-workspace,.mrit-task-dialog) :is(input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=hidden]),select,textarea) { font-size: 1rem; }
+    .mrit-scroll-region table { min-width: max-content; }
+    .mrit-scroll-region :is(th,td) { max-width: 20rem; overflow-wrap: anywhere; }
+}

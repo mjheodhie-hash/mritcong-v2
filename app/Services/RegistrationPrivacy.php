@@ -8,19 +8,12 @@ use Illuminate\Support\Facades\DB;
 final class RegistrationPrivacy
 {
     public const TITLE = 'Registration Privacy Policy';
-    public const ALL_AUDIENCES_TITLE = 'MRITCONG Privacy Notice';
-
-    public function allAudiences(bool $lock = false): ?object
-    {
-        $query = DB::table('privacy_policies')->whereNull('congress_edition_id')
-            ->where('audience', 'participant')->where('title', self::ALL_AUDIENCES_TITLE)
-            ->where('status', 'published');
-        return ($lock ? $query->lockForUpdate() : $query)->first();
-    }
+    // Previously published combined records remain in history, but must not be served to the public.
+    public const LEGACY_COMBINED_TITLE = 'MRITCONG Privacy Notice';
 
     public function unified(): ?object
     {
-        return $this->allAudiences() ?? DB::table('privacy_policies')->whereNull('congress_edition_id')
+        return DB::table('privacy_policies')->whereNull('congress_edition_id')
             ->where('audience', 'participant')->where('title', self::TITLE)
             ->where('status', 'published')->first();
     }
@@ -29,9 +22,11 @@ final class RegistrationPrivacy
     {
         // Until explicit publication, existing approved notices continue to apply.
         // After publication no edition-specific legacy notice overrides the unified policy.
+        if (!in_array($legacyAudience, ['participant', 'representative'], true)) return null;
         $policy = $this->unified();
         if (!$policy) {
-            $q = DB::table('privacy_policies')->where('audience', $legacyAudience)->where('status', 'published');
+            $q = DB::table('privacy_policies')->where('audience', $legacyAudience)->where('status', 'published')
+                ->where('title', '!=', self::LEGACY_COMBINED_TITLE);
             $policy = (clone $q)->where('congress_edition_id', $edition)->first()
                 ?? $q->whereNull('congress_edition_id')->first();
         }

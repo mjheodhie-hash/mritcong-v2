@@ -65,7 +65,7 @@ class RegistrationReviewController extends Controller
     public function roster(Request $request,int $registration)
     {
         $e=$this->edition($request);abort_unless($e,404);
-        $r=DB::table('registrations')->where('id',$registration)->where('congress_edition_id',$e->id)->where('kind','bulk')->first();abort_unless($r,404);
+        $r=DB::table('registrations')->where('id',$registration)->where('congress_edition_id',$e->id)->whereIn('kind',['individual','bulk'])->first();abort_unless($r,404);
         $members=DB::table('participants')->where('registration_id',$r->id)->orderBy('slot_number')->get(['id','occupant_version','full_name','email','contact_number','role','role_detail','fee_class','status',DB::raw('(SELECT ai.attendee_code FROM attendee_identities ai WHERE ai.participant_id=participants.id AND ai.occupant_version=participants.occupant_version) AS attendee_code'),DB::raw('(SELECT COALESCE(MAX(revision_number),0) FROM participant_revisions pr WHERE pr.participant_id=participants.id) AS revision_number')]);
         return response()->json($members)->header('Cache-Control','private, no-store')->header('X-Roster-Review-Version',$this->rosterVersion($members));
     }
@@ -98,7 +98,7 @@ class RegistrationReviewController extends Controller
     private function verifiedRoster(object $r): \Illuminate\Support\Collection
     {
         $f=DB::table('registration_files')->where('registration_id',$r->id)->where('kind','roster')->sole();
-        if($f->disk!=='local'||!preg_match('/\Aregistration-rosters\/[a-f0-9-]{36}\.(csv|xlsx)\z/D',$f->storage_path)||!Storage::disk('local')->exists($f->storage_path))$this->rosterError('Original roster is missing.');
+        if($f->disk!=='local'||!preg_match('/\Aregistration-rosters\/[a-f0-9-]{36}\.(csv|tsv|txt|xlsx|ods)\z/D',$f->storage_path)||!Storage::disk('local')->exists($f->storage_path))$this->rosterError('Original roster is missing.');
         $bytes=Storage::disk('local')->get($f->storage_path);
         if(!hash_equals($f->sha256,hash('sha256',$bytes)))$this->rosterError('Original roster failed integrity verification.');
         $setting=\App\Models\EditionSetting::findOrFail($r->edition_setting_id);
@@ -239,19 +239,20 @@ class RegistrationReviewController extends Controller
         return back(303);
     }
 
-    // Staff-mediated bulk substitution. The permanent slot and fee never change.
+    // Staff-mediated attendee substitution. The permanent slot and fee never change.
     private function substitutionContext(object $e): ?array
     {
         $s=DB::table('edition_settings')->where('congress_edition_id',$e->id)->where('status','published')->first();
-        if(!$e->congress_date || !$s || !$s->bulk_substitution_enabled || !$s->substitution_closes_at || blank($s->substitution_policy) || blank($s->no_refund_policy) || now()->gte(\Carbon\CarbonImmutable::parse($s->substitution_closes_at)) || now('Asia/Manila')->toDateString()>$e->congress_date)return null;
+        if(!$e->congress_date || !$s || !($s->bulk_substitution_enabled || $s->individual_substitution_enabled) || !$s->substitution_closes_at || blank($s->substitution_policy) || blank($s->no_refund_policy) || now()->gte(\Carbon\CarbonImmutable::parse($s->substitution_closes_at)) || now('Asia/Manila')->toDateString()>$e->congress_date)return null;
         $policies=[];
         foreach(['participant','representative'] as $audience){
             $p=app(\App\Services\RegistrationPrivacy::class)->resolve($e->id,$audience);
+            if(!$p && $audience==='representative' && !$s->bulk_substitution_enabled) { $policies[$audience]=$policies['participant']; continue; }
             if(!$p)return null;
             $policies[$audience]=['id'=>$p->id,'hash'=>$p->content_hash,'content'=>$p->content];
         }
-        $revision=hash('sha256',json_encode([$s->id,$s->substitution_policy,$s->no_refund_policy,$policies],JSON_THROW_ON_ERROR));
-        return ['revision'=>$revision,'setting_id'=>$s->id,'cutoff'=>$s->substitution_closes_at,'policy'=>$s->substitution_policy,'refund'=>$s->no_refund_policy,'privacy'=>$policies];
+        $revision=hash('sha256',json_encode([$s->id,$s->individual_substitution_enabled,$s->bulk_substitution_enabled,$s->substitution_closes_at,$s->substitution_policy,$s->no_refund_policy,$policies],JSON_THROW_ON_ERROR));
+        return ['individual'=>(bool)$s->individual_substitution_enabled,'bulk'=>(bool)$s->bulk_substitution_enabled,'revision'=>$revision,'setting_id'=>$s->id,'cutoff'=>$s->substitution_closes_at,'policy'=>$s->substitution_policy,'refund'=>$s->no_refund_policy,'privacy'=>$policies];
     }
 
     public function substitute(Request $request,int $registration)
@@ -263,8 +264,10 @@ class RegistrationReviewController extends Controller
             $c=$this->substitutionContext($e);
             if(!$c || !hash_equals($c['revision'],$v['policy_revision']))$this->rosterError('Substitution is closed or the current policies changed. Reload and verify the current policies.');
             foreach(['reason','authority_evidence','privacy_evidence'] as $field)if(trim($v[$field])==='')$this->rosterError('Document the reason, representative authorization and privacy/policy acknowledgment evidence.');
-            $r=DB::table('registrations')->where('id',$registration)->where('congress_edition_id',$e->id)->where('kind','bulk')->lockForUpdate()->first();abort_unless($r,404);
-            if($r->status!=='approved'||!$r->representative_is_authorized)$this->rosterError('Only approved, authorized bulk registrations can be substituted.');
+            $r=DB::table('registrations')->where('id',$registration)->where('congress_edition_id',$e->id)->whereIn('kind',['individual','bulk'])->lockForUpdate()->first();abort_unless($r,404);
+            $individual=$r->kind==='individual';
+            if($r->status!=='approved'||!$c[$r->kind]||(!$individual&&!$r->representative_is_authorized))$this->rosterError('Replacement is not available for this registration.');
+            if($individual && (count($v['replacements'])!==1 || $r->source!=='public' || !empty(json_decode($r->additional_fields??'{}',true)['custom_answers'])))$this->rosterError('Only one public individual attendee without custom registration answers can be replaced here.');
             $members=DB::table('participants')->where('registration_id',$r->id)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
             $ids=array_column($v['replacements'],'id');$plans=[];$names=[];
             // Do not introduce a repeated name, even when another selected slot is being replaced.
@@ -275,34 +278,50 @@ class RegistrationReviewController extends Controller
                 $revision=(int)DB::table('participant_revisions')->where('participant_id',$p->id)->max('revision_number');
                 if($revision!==(int)$item['revision'])$this->rosterError('A selected slot has a newer revision. Reload the roster.');
                 if(DB::table('snack_claims')->where('participant_id',$p->id)->exists() || DB::table('attendance_records')->where('participant_id',$p->id)->whereNull('voided_at')->exists() || DB::table('evaluation_submissions')->where('participant_id',$p->id)->exists() || DB::table('certificates')->where('participant_id',$p->id)->exists() || DB::table('competition_members')->where('participant_id',$p->id)->whereNull('removed_at')->exists())$this->rosterError('A selected slot has attendance, snack, evaluation, certificate or competition history requiring separate review. No replacements were applied.');
-                if(DB::table('email_messages')->where('participant_id',$p->id)->whereIn('status',['pending','retry_wait','sending','uncertain'])->exists())$this->rosterError('Resolve outstanding personal email delivery before replacing this attendee.');
+                if(DB::table('email_messages')->where(fn($q)=>$q->where('participant_id',$p->id)->orWhere(fn($q)=>$q->where('registration_id',$r->id)->whereNull('participant_id')->where('recipient_type','individual')))->whereIn('status',['pending','retry_wait','sending','uncertain'])->exists())$this->rosterError('Resolve outstanding personal email delivery before replacing this attendee.');
                 if(!empty($p->additional_fields))$this->rosterError('Custom participant data requires separate review.');
                 $name=trim($item['full_name']);$email=isset($item['email'])?mb_strtolower(trim($item['email'])):null;$phone=$item['contact_number']??null;$normalized=IndividualRegistration::normalize($name);
                 if($name===''||preg_match('/^[=+@-]|[\x00-\x1f\x7f]/u',$name)||($email&&preg_match('/^[=+@-]/',$email))||($phone&&strlen(preg_replace('/\D/','',$phone))<7)||in_array($normalized,$names,true))$this->rosterError('Enter a distinct new attendee with valid details. Same-person corrections and repeated names require separate review.');
                 if($email&&DB::table('participants')->where('registration_id',$r->id)->where('status','active')->whereRaw('lower(email) = ?',[$email])->exists())$this->rosterError('Replacement email already belongs to an existing roster record.');
                 foreach($plans as $plan)if($email&&$plan['after']['email']===$email)$this->rosterError('Replacement emails must be distinct when provided.');
                 $this->ensureNoExternalDuplicate($r,$name,$email);$names[]=$normalized;
+                $proof=null;
+                if($individual){
+                    // The new holder must complete the existing public tracking OTP using this exact original reference.
+                    // Bind it to the current participant notice, email, edition and a fresh verification after the last revision.
+                    $policy=$c['privacy']['participant'];
+                    $policyRevision=hash('sha256',implode('|',['tracking',$e->id,$policy['id'],$policy['hash']]));
+                    $proofRevision=hash('sha256',$policyRevision.'|'.$r->reference_code.'|'.$email);
+                    $proof=DB::table('registration_email_verifications')->where('congress_edition_id',$e->id)->where('kind','tracking')->where('email',$email)->where('revision',$proofRevision)->where('tracking_policy_id',$policy['id'])->where('verified_at','>=',now()->subMinutes(10))->where('verified_at','>=',$p->updated_at)->where('verified_at','<=',now())->orderByDesc('verified_at')->first();
+                    if(!$proof || DB::table('participant_revisions')->where('participant_id',$p->id)->where('reason','like','%Verified tracking proof: '.$proof->ticket_key.'%')->exists())$this->rosterError('Ask the new attendee to verify their own email using the original registration reference on Track registration within the last 10 minutes. A no-match result before replacement is normal.');
+                }
                 $detail=trim((string)($item['role_detail']??''));
                 $education=\App\Services\ParticipantDetails::normalize(array_replace($item,['role'=>$p->role,'role_detail'=>$detail]),true,'roster','Replacement '.$name.': ');
                 $before=$this->memberValues($p);$after=array_replace($before,['full_name'=>$name,'email'=>$email,'contact_number'=>$phone,'role_detail'=>$detail?:null],$education);
-                $plans[]=['p'=>$p,'revision'=>$revision,'before'=>$before,'after'=>$after,'normalized'=>$normalized];
+                $plans[]=['p'=>$p,'revision'=>$revision,'before'=>$before,'after'=>$after,'normalized'=>$normalized,'proof'=>$proof];
             }
             $batch=(string)Str::uuid();$now=now();
             foreach($plans as $plan){
                 $p=$plan['p'];$next=(int)$p->occupant_version+1;
                 DB::table('participant_access_credentials')->where('participant_id',$p->id)->whereNull('revoked_at')->update(['revoked_at'=>$now,'revoked_by'=>$actor->id,'revocation_reason'=>'Attendee substitution']);
-                DB::table('participant_revisions')->insert(['participant_id'=>$p->id,'registration_id'=>$r->id,'revision_number'=>$plan['revision']+1,'kind'=>'replacement','previous_occupant_version'=>$p->occupant_version,'new_occupant_version'=>$next,'before_values'=>json_encode($plan['before'],JSON_THROW_ON_ERROR),'after_values'=>json_encode($plan['after'],JSON_THROW_ON_ERROR),'reason'=>trim($v['reason'])."\nAuthority evidence: ".trim($v['authority_evidence'])."\nPrivacy and policy evidence: ".trim($v['privacy_evidence']),'changed_by'=>$actor->id,'batch_id'=>$batch,'occurred_at'=>$now]);
+                DB::table('participant_revisions')->insert(['participant_id'=>$p->id,'registration_id'=>$r->id,'revision_number'=>$plan['revision']+1,'kind'=>'replacement','previous_occupant_version'=>$p->occupant_version,'new_occupant_version'=>$next,'before_values'=>json_encode($plan['before'],JSON_THROW_ON_ERROR),'after_values'=>json_encode($plan['after'],JSON_THROW_ON_ERROR),'reason'=>trim($v['reason'])."\nAuthority evidence: ".trim($v['authority_evidence'])."\nPrivacy and policy evidence: ".trim($v['privacy_evidence']).($individual?"\nVerified tracking proof: ".$plan['proof']->ticket_key:''),'changed_by'=>$actor->id,'batch_id'=>$batch,'occurred_at'=>$now]);
                 DB::table('participants')->where('id',$p->id)->update($plan['after']+['normalized_name'=>$plan['normalized'],'occupant_version'=>$next,'updated_at'=>$now]);
                 DB::table('qr_credentials')->where('participant_id',$p->id)->whereNull('revoked_at')->update(['revoked_at'=>$now,'revoked_by'=>$actor->id,'revocation_reason'=>'Attendee replacement']);
                 $member=DB::table('participants')->where('id',$p->id)->sole();
                 $attendance=app(\App\Services\IndividualAttendance::class);
-                $attendance->refreshGroupMemberCode($r,(int)$p->id,(int)$actor->id);
-                $attendance->issuePersonal($r,$member,(int)$actor->id);
-                if(DB::table('edition_settings')->where('congress_edition_id',$e->id)->where('status','published')->value('approval_email_enabled')){
-                    app(\App\Services\CongressDelivery::class)->personalTicket($r,$member,(int)$actor->id);
+                if($individual){
+                    // Change the registration contact and occupant atomically; retain immutable original verification and payment history.
+                    DB::table('registrations')->where('id',$r->id)->update(['contact_name'=>$member->full_name,'contact_email'=>$member->email,'contact_number'=>$member->contact_number,'updated_at'=>$now]);
+                    $r=DB::table('registrations')->where('id',$r->id)->sole();
+                    $attendance->issue($r,(int)$actor->id);
+                    if(app(\App\Services\CongressDelivery::class)->ready() && DB::table('edition_settings')->where('congress_edition_id',$e->id)->where('status','published')->value('approval_email_enabled'))app(\App\Services\CongressDelivery::class)->ticket($r,(int)$actor->id);
+                }else{
+                    $attendance->refreshGroupMemberCode($r,(int)$p->id,(int)$actor->id);
+                    $attendance->issuePersonal($r,$member,(int)$actor->id);
+                    if(DB::table('edition_settings')->where('congress_edition_id',$e->id)->where('status','published')->value('approval_email_enabled'))app(\App\Services\CongressDelivery::class)->personalTicket($r,$member,(int)$actor->id);
                 }
             }
-            DB::table('audit_logs')->insert(['public_id'=>(string)Str::uuid(),'congress_edition_id'=>$e->id,'actor_user_id'=>$actor->id,'actor_type'=>'personnel','actor_role'=>$actor->account_type,'module'=>'registration','action'=>'participant.batch_replaced','subject_type'=>'registration','subject_id'=>(string)$r->id,'result'=>'success','reason'=>'Verified substitution evidence recorded in restricted participant history.','metadata'=>json_encode(['batch_id'=>$batch,'participant_ids'=>$ids,'setting_id'=>$c['setting_id'],'policy_revision'=>$c['revision'],'participant_notice_id'=>$c['privacy']['participant']['id'],'representative_notice_id'=>$c['privacy']['representative']['id']],JSON_THROW_ON_ERROR),'occurred_at'=>$now]);
+            DB::table('audit_logs')->insert(['public_id'=>(string)Str::uuid(),'congress_edition_id'=>$e->id,'actor_user_id'=>$actor->id,'actor_type'=>'personnel','actor_role'=>$actor->account_type,'module'=>'registration','action'=>$individual?'participant.individual_replaced':'participant.batch_replaced','subject_type'=>'registration','subject_id'=>(string)$r->id,'result'=>'success','reason'=>'Verified substitution evidence recorded in restricted participant history.','metadata'=>json_encode(['batch_id'=>$batch,'participant_ids'=>$ids,'setting_id'=>$c['setting_id'],'policy_revision'=>$c['revision'],'participant_notice_id'=>$c['privacy']['participant']['id'],'representative_notice_id'=>$c['privacy']['representative']['id']],JSON_THROW_ON_ERROR),'occurred_at'=>$now]);
         },3);
         \App\Services\WorkspaceNotice::success('Attendee replacement saved.');
         return back(303);
@@ -322,7 +341,7 @@ class RegistrationReviewController extends Controller
     {
         $e=$this->edition($request);abort_unless($e,404);
         $f=DB::table('registration_files as f')->join('registrations as r','r.id','=','f.registration_id')->where('r.congress_edition_id',$e->id)->where('r.id',$registration)->where('f.kind','roster')->first(['f.storage_path','f.disk','f.sha256']);
-        abort_unless($f&&$f->disk==='local'&&preg_match('/\Aregistration-rosters\/[a-f0-9-]{36}\.(csv|xlsx)\z/D',$f->storage_path)&&Storage::disk('local')->exists($f->storage_path),404);
+        abort_unless($f&&$f->disk==='local'&&preg_match('/\Aregistration-rosters\/[a-f0-9-]{36}\.(csv|tsv|txt|xlsx|ods)\z/D',$f->storage_path)&&Storage::disk('local')->exists($f->storage_path),404);
         return Storage::disk('local')->download($f->storage_path,'original-roster.'.pathinfo($f->storage_path,PATHINFO_EXTENSION),['Content-Type'=>'application/octet-stream','Cache-Control'=>'private, no-store','X-Content-Type-Options'=>'nosniff']);
     }
 
@@ -333,9 +352,9 @@ class RegistrationReviewController extends Controller
         $row=DB::table('registration_files as f')->join('registrations as r','r.id','=','f.registration_id')
             ->where('r.congress_edition_id',$e->id)->where('r.id',$registration)->where('f.id',$file)
             ->whereIn('f.kind',['receipt','internal_evidence'])->first(['f.kind','f.disk','f.storage_path','f.mime_type','f.sha256']);
-        abort_unless($row && $row->disk==='local' && preg_match($row->kind==='internal_evidence'?'/\Aregistration-internal-evidence\/[a-f0-9-]{36}\.pdf\z/D':'/\Aregistration-receipts\/[a-f0-9-]{36}\.(pdf|png|jpg)\z/D',$row->storage_path)
+        abort_unless($row && $row->disk==='local' && preg_match($row->kind==='internal_evidence'?'/\Aregistration-internal-evidence\/[a-f0-9-]{36}\.pdf\z/D':'/\Aregistration-receipts\/[a-f0-9-]{36}\.(pdf|png|jpg|gif|bmp|webp|avif|tif|heic)\z/D',$row->storage_path)
             && Storage::disk('local')->exists($row->storage_path),404);
-        if($request->boolean('preview') && $row->kind==='receipt' && in_array($row->mime_type,['image/png','image/jpeg','application/pdf'],true)) {
+        if($request->boolean('preview') && $row->kind==='receipt' && in_array($row->mime_type,['image/png','image/jpeg','image/gif','image/bmp','image/webp','image/avif','image/tiff','image/heic','application/pdf'],true)) {
             $bytes=Storage::disk('local')->get($row->storage_path);
             abort_unless(is_string($bytes) && hash_equals($row->sha256,hash('sha256',$bytes)),409);
             $mime=$row->mime_type;
@@ -343,6 +362,7 @@ class RegistrationReviewController extends Controller
                 try {$bytes=\App\Services\CertificatePdf::pdfArtwork($bytes);$mime='image/jpeg';}
                 catch(\InvalidArgumentException $ex){abort(422,'PDF preview unavailable. Download the original receipt.');}
             }
+            if(!in_array($mime,['image/png','image/jpeg'],true)){ $bytes=\App\Services\RasterUploads::preview($bytes);$mime='image/png'; }
             return response($bytes,200,['Content-Type'=>$mime,'Cache-Control'=>'private, no-store','X-Content-Type-Options'=>'nosniff','Content-Disposition'=>'inline','Content-Security-Policy'=>"default-src 'none'; sandbox"]);
         }
         return Storage::disk('local')->download($row->storage_path,($row->kind==='internal_evidence'?'signed-evidence.':'receipt.').pathinfo($row->storage_path,PATHINFO_EXTENSION),

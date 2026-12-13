@@ -30,23 +30,24 @@ final class CertificateController extends Controller
     private function preparedArtwork(Request $r): string {
         $art=file_get_contents($r->file('artwork')->getRealPath());if(!is_string($art)) abort(422,'Artwork could not be read.');
         if(str_starts_with($art,'%PDF-')) {try{$art=CertificatePdf::pdfArtwork($art);}catch(\InvalidArgumentException $ex){throw \Illuminate\Validation\ValidationException::withMessages(['artwork'=>$ex->getMessage()]);}}
-        $size=@getimagesizefromstring($art);abort_unless($size&&in_array($size[2],[IMAGETYPE_JPEG,IMAGETYPE_PNG],true)&&$size[0]>=1440&&$size[0]<=4000&&abs($size[0]/$size[1]-16/9)<0.005,422,'Upload a single-page 16:9 PDF or a high-resolution 16:9 PNG/JPEG image.');
-        if($size[2]===IMAGETYPE_PNG){
-            $source=@imagecreatefromstring($art);abort_unless($source,422,'PNG artwork could not be decoded.');
-            $canvas=imagecreatetruecolor($size[0],$size[1]);abort_unless($canvas,422,'PNG artwork could not be prepared.');
+        $art=\App\Services\RasterUploads::normalizedInput($art,'artwork');
+        $size=@getimagesizefromstring($art);abort_unless($size&&\App\Services\RasterUploads::supports($size[2])&&$size[1]>0&&$size[0]>=1440&&$size[0]<=4000&&abs($size[0]/$size[1]-16/9)<0.005,422,'Upload a single-page 16:9 PDF or a high-resolution 16:9 JPEG, PNG, GIF, BMP, WebP, AVIF, TIFF or HEIC/HEIF image.');
+        if($size[2]!==IMAGETYPE_JPEG){
+            $source=@imagecreatefromstring($art);abort_unless($source,422,'Image artwork could not be decoded.');
+            $canvas=imagecreatetruecolor($size[0],$size[1]);abort_unless($canvas,422,'Image artwork could not be prepared.');
             imagefill($canvas,0,0,imagecolorallocate($canvas,255,255,255));imagecopy($canvas,$source,0,0,0,0,$size[0],$size[1]);
-            ob_start();try{$ok=imagejpeg($canvas,null,95);$converted=ob_get_contents();}finally{ob_end_clean();imagedestroy($source);imagedestroy($canvas);}
+            ob_start();try{$ok=imagejpeg($canvas,null,95);$converted=ob_get_contents();}finally{ob_end_clean();unset($source);unset($canvas);}
             abort_unless($ok&&is_string($converted)&&strlen($converted)<=8388608,422,'Artwork conversion failed or exceeds 8 MB.');$art=$converted;
-        }else{abort_unless(($size['channels']??0)===3,422,'Use RGB JPEG or PNG artwork.');}
+        }else{abort_unless(($size['channels']??0)===3,422,'Use RGB JPEG or another supported image.');$source=\App\Services\RasterUploads::decode($art,'artwork');unset($source);}
         return $art;
     }
     public function previewArtwork(Request $r) {
         abort_unless($r->user()->can('mritcong.admin')&&$this->current(),403);
-        $r->validate(['artwork'=>'required|file|mimes:pdf,png,jpg,jpeg|max:8192']);
+        $r->validate(['artwork'=>'required|file|max:8192']);
         return $this->noStore(response($this->preparedArtwork($r),200,['Content-Type'=>'image/jpeg','X-Content-Type-Options'=>'nosniff']));
     }
     public function publish(Request $r) {
-        $v=$r->validate(['title'=>'required|string|max:200','artwork'=>'required|file|mimes:pdf,png,jpg,jpeg|max:8192','expected_version'=>'required|integer|min:0','confirmed'=>'accepted','name_center_x'=>'sometimes|required|integer','name_baseline_y'=>'sometimes|required|integer','name_max_width'=>'sometimes|required|integer','name_font_size'=>'sometimes|required|integer','name_color'=>'sometimes|required|string']);
+        $v=$r->validate(['title'=>'required|string|max:200','artwork'=>'required|file|max:8192','expected_version'=>'required|integer|min:0','confirmed'=>'accepted','name_center_x'=>'sometimes|required|integer','name_baseline_y'=>'sometimes|required|integer','name_max_width'=>'sometimes|required|integer','name_font_size'=>'sometimes|required|integer','name_color'=>'sometimes|required|string']);
         try{$layout=CertificatePdf::layout($v);}catch(\InvalidArgumentException $ex){throw \Illuminate\Validation\ValidationException::withMessages(['name_center_x'=>$ex->getMessage()]);}
         $art=$this->preparedArtwork($r);
         $path='certificate-artwork/'.Str::uuid().'.jpg';$disk=Storage::disk('local');

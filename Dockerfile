@@ -4,8 +4,8 @@ FROM php:8.5-apache
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates git unzip libpq-dev libicu-dev libzip-dev libpng-dev \
-    libjpeg62-turbo-dev libfreetype6-dev apache2-utils util-linux poppler-utils \
-    && docker-php-ext-configure gd --with-freetype --with-jpeg \
+    libjpeg62-turbo-dev libfreetype6-dev libwebp-dev libavif-dev apache2-utils util-linux poppler-utils imagemagick libheif-plugin-libde265 \
+    && docker-php-ext-configure gd --with-freetype --with-jpeg --with-webp --with-avif \
     && docker-php-ext-install -j"$(nproc)" pdo_pgsql intl zip gd pcntl \
     && a2enmod rewrite headers remoteip \
     && rm -rf /var/lib/apt/lists/*
@@ -24,6 +24,9 @@ COPY public ./public
 COPY resources ./resources
 COPY routes ./routes
 COPY deploy ./deploy
+RUN test -x /usr/bin/magick \
+    && /usr/bin/magick -list format | grep -E "^[[:space:]]*HEIC[[:space:]]+HEIC[[:space:]]+r" \
+    && php deploy/verify-image-codecs.php /usr/bin/magick
 RUN mkdir -p storage/app/private storage/app/public storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs bootstrap/cache \
     && COMPOSER_ALLOW_SUPERUSER=1 composer install --no-dev --prefer-dist --no-interaction --optimize-autoloader \
     && npm ci --include=dev --include=optional \

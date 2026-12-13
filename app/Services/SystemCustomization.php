@@ -42,10 +42,12 @@ final class SystemCustomization
 
     public static function normalizeBanner(string $bytes): string
     {
+        if(strlen($bytes)>2097152)throw new \InvalidArgumentException('Image exceeds the file size limit.');
+        try {$bytes=RasterUploads::normalizedInput($bytes,'banner');}catch(\Illuminate\Validation\ValidationException $e){throw new \InvalidArgumentException($e->getMessage());}
         $size = @getimagesizefromstring($bytes);
-        if (strlen($bytes) > 2097152 || !$size || !in_array($size[2], [IMAGETYPE_PNG, IMAGETYPE_JPEG], true)
+        if (!$size || !RasterUploads::supports($size[2])
             || $size[0] < 320 || $size[1] < 100 || $size[0] > 1600 || $size[1] > 900) {
-            throw new \InvalidArgumentException('Use a PNG or JPEG banner, 320–1600 pixels wide and 100–900 pixels high, up to 2 MB.');
+            throw new \InvalidArgumentException('Use a JPEG, PNG, GIF, BMP, WebP, AVIF, TIFF or HEIC/HEIF banner, 320–1600 pixels wide and 100–900 pixels high, up to 2 MB.');
         }
         $source = @imagecreatefromstring($bytes);
         if (!$source) throw new \InvalidArgumentException('Invalid banner image.');

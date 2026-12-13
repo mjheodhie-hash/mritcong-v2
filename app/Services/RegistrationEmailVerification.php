@@ -45,6 +45,10 @@ final class RegistrationEmailVerification
         $email=self::normalize($email);
         if(!filter_var($email,FILTER_VALIDATE_EMAIL))throw ValidationException::withMessages(['email'=>'Enter a valid email address.']);
         if(!self::allowed($edition,$email,now()))throw ValidationException::withMessages(['email'=>'Email verification is currently unavailable for this address. Contact the organizer if you need help.']);
+        if(app()->isProduction()) {
+            try {$available=BrevoSendBudget::operational()->available(time());}catch(\Throwable){$available=false;}
+            if(!$available)throw ValidationException::withMessages(['email'=>'The email sending limit has been reached or email is temporarily unavailable. Please try again later or contact the organizer.']);
+        }
         DB::transaction(function()use($ticket,$edition,$kind,$email){
             $e=DB::table('congress_editions')->where('id',$edition->id)->lockForUpdate()->first();
             abort_unless($e && $e->status==='published' && $e->is_current && self::allowed($e,$email,now()),409,'Email verification is currently unavailable.');

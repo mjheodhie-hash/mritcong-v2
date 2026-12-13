@@ -10,6 +10,8 @@ fail(){ printf '%s\n' "Startup blocked: $1" >&2; exit 1; }
 mail_queue=''
 if [[ -n "${MRITCONG_MAIL_NOT_BEFORE:-}" || -n "${BREVO_API_KEY:-}" ]]; then
     [[ -n "${BREVO_API_KEY:-}" && -n "${MRITCONG_MAIL_NOT_BEFORE:-}" ]] || fail 'Brevo requires a key and UTC cutover boundary.'
+    budget_limit="${MRITCONG_BREVO_DAILY_ATTEMPT_LIMIT:-300}"
+    [[ "$budget_limit" =~ ^[1-9][0-9]{0,2}$ ]] && (( budget_limit <= 300 )) || fail 'Set the Brevo rolling request limit to 1-300.'
     mail_queue='mritcong-mail'
 fi
 [[ -n "${APP_KEY:-}" && -n "${DB_PASSWORD:-}" ]] || fail 'Missing required application or database secret.'

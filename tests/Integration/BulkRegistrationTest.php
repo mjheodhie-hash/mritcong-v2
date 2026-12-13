@@ -22,6 +22,14 @@ final class BulkRegistrationTest extends IntegrationTestCase
     private int $setting;
     private int $institution;
     private int $method;
+    public function test_upload_formats_reject_disguised_active_content_and_formula_rosters(): void
+    {
+        try { \App\Services\RasterUploads::identify('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'); $this->fail('SVG must not be accepted as a raster.'); }
+        catch (ValidationException $e) { $this->assertArrayHasKey('receipt',$e->errors()); }
+        $context=['s'=>(object)['roster_max_bytes'=>1048576,'roster_max_rows'=>500,'minimum_bulk_size'=>1,'maximum_bulk_size'=>500]];
+        try { \App\Services\BulkRoster::parseBytes("FULL NAME\tACTIVE EMAIL ADDRESS\tROLE\tACTIVE MOBILE NUMBER\n=1+1\tattendee@example.invalid\tfaculty\t09123456789",$context,null,'tsv'); $this->fail('Formula-like cells must be rejected.'); }
+        catch (ValidationException $e) { $this->assertArrayHasKey('roster',$e->errors()); }
+    }
     protected function setUp(): void
     {
         parent::setUp();
@@ -485,7 +493,7 @@ final class BulkRegistrationTest extends IntegrationTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\DataProvider('rosterFormats')]
-    public function test_internal_bulk_encoding_and_walk_in_require_policy_and_evidence(bool $excel): void
+    public function test_internal_bulk_encoding_requires_evidence_and_rejects_walk_ins(bool $excel): void
     {
         $url='/manage/registrations/internal-bulk';
         $service=app(IndividualRegistration::class);
@@ -503,7 +511,7 @@ final class BulkRegistrationTest extends IntegrationTestCase
         if($excel)$this->travel(1)->days();
         else $this->travel(4)->hours();
         $this->adminBrowser($committee);
-        $c=$service->configuration(false,'bulk',$actor);self::assertNotNull($c);self::assertSame($excel,$c['walkIn']);
+        $c=$service->configuration(false,'bulk',$actor);self::assertNotNull($c);self::assertFalse($c['walkIn']);
         self::assertNull($service->configuration(false,'bulk'));
         $agreements=['revision'=>$c['revision'],'privacy'=>true,'participant_notice'=>true,'terms'=>true,'refund'=>true,'authority'=>true];
         $this->postJson('/register/bulk/acknowledge',$agreements)->assertUnprocessable();
@@ -514,15 +522,14 @@ final class BulkRegistrationTest extends IntegrationTestCase
         $evidence=fn()=>UploadedFile::fake()->createWithContent('signed.pdf',"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n");
         $preview=$this->post($url.'/preview',['ticket_key'=>$ticket['key'],'roster'=>$file()],['Accept'=>'application/json'])->assertOk()->assertJsonCount($excel?2:31,'members')->assertJsonPath('quote.free',$excel?0:1)->json();
         $amount=$excel?'1000.00':'15000.00';
-        $data=$this->details(['full_name'=>'TEST ONLY Representative','ticket_key'=>$ticket['key'],'payment_reference'=>'INTERNALBULK001','payment_amount'=>$amount,'roster_hash'=>$preview['hash'],'roster_preview_key'=>$preview['preview_key'],'authority'=>true,'internal_category'=>$excel?'walk_in':'prior_arrangement','internal_reason'=>'TEST ONLY verified authorization and agreements','evidence_confirmed'=>'1','acknowledged_at'=>now()->setTimezone('Asia/Manila')->subMinute()->format('Y-m-d\TH:i')]);
+        $data=$this->details(['full_name'=>'TEST ONLY Representative','ticket_key'=>$ticket['key'],'payment_reference'=>'INTERNALBULK001','payment_amount'=>$amount,'roster_hash'=>$preview['hash'],'roster_preview_key'=>$preview['preview_key'],'authority'=>true,'internal_category'=>'prior_arrangement','internal_reason'=>'TEST ONLY verified authorization and agreements','evidence_confirmed'=>'1','acknowledged_at'=>now()->setTimezone('Asia/Manila')->subMinute()->format('Y-m-d\TH:i')]);
         $uploads=fn()=>['roster'=>$file(),'receipt'=>$this->receipt(),'evidence'=>$evidence()];
-        if(!$excel)$this->post($url,array_replace($data,['internal_category'=>'walk_in'])+$uploads(),['Accept'=>'application/json'])->assertUnprocessable()->assertJsonValidationErrors('internal_category');
-        else $this->post($url,array_replace($data,['acknowledged_at'=>now()->setTimezone('Asia/Manila')->subDay()->format('Y-m-d\TH:i')])+$uploads(),['Accept'=>'application/json'])->assertUnprocessable()->assertJsonValidationErrors('acknowledged_at');
+        $this->post($url,array_replace($data,['internal_category'=>'walk_in'])+$uploads(),['Accept'=>'application/json'])->assertUnprocessable()->assertJsonValidationErrors('internal_category');
         $this->post($url,$data+['roster'=>$file(),'receipt'=>$this->receipt()],['Accept'=>'application/json'])->assertUnprocessable()->assertJsonValidationErrors('evidence');
         $this->assertDatabaseCount('registrations',0);
         $this->post($url,$data+$uploads(),['Accept'=>'application/json'])->assertRedirect($url);
         $r=DB::table('registrations')->sole();
-        $this->assertDatabaseHas('registrations',['id'=>$r->id,'kind'=>'bulk','source'=>$excel?'walk_in':'internal','encoded_by'=>$committee,'status'=>'pending','participant_count'=>$excel?2:31,'free_slots'=>$excel?0:1]);
+        $this->assertDatabaseHas('registrations',['id'=>$r->id,'kind'=>'bulk','source'=>'internal','encoded_by'=>$committee,'status'=>'pending','participant_count'=>$excel?2:31,'free_slots'=>$excel?0:1]);
         $original=DB::table('registration_files')->where('kind','roster')->sole();self::assertSame($bytes,Storage::disk('local')->get($original->storage_path));
         $signed=DB::table('registration_files')->where('kind','internal_evidence')->sole();
         $this->assertDatabaseHas('privacy_acknowledgments',['subject_reference'=>$r->public_id,'privacy_policy_id'=>$c['representative']->id,'context'=>'internal_registration','method'=>'documented','recorded_by'=>$committee,'evidence_path'=>$signed->storage_path]);

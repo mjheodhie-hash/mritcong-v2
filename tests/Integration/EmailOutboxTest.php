@@ -212,6 +212,17 @@ final class EmailOutboxTest extends IntegrationTestCase
         $this->assertDatabaseCount('email_delivery_attempts', 1);
     }
 
+    public function test_brevo_budget_blocks_before_provider_http_request(): void
+    {
+        $http = new \Illuminate\Http\Client\Factory;
+        $http->preventStrayRequests();
+        $http->fake(['https://api.brevo.com/v3/smtp/email'=>\Illuminate\Http\Client\Factory::response(['messageId'=>'test-id'],201)]);
+        $transport=new \App\Mail\BrevoTransport($http,'TEST ONLY','sender@example.invalid',null,static fn()=>false);
+        $message=(new Email)->from('sender@example.invalid')->to('recipient@example.invalid')->subject('TEST ONLY')->text('TEST ONLY');
+        try{$transport->send($message);self::fail('Expected budget block.');}
+        catch(\App\Mail\BrevoBudgetBlocked){self::assertCount(0,$http->recorded());}
+    }
+
     public function test_brevo_invitation_uses_fake_http_and_records_provider_id_once(): void
     {
         $http = new \Illuminate\Http\Client\Factory;

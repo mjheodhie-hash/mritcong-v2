@@ -17,7 +17,8 @@ return [
     'default' => env('MAIL_MAILER', 'log'),
 
     // A one-time UTC cutover boundary prevents draining historical outbox messages.
-    'operational' => ['not_before' => env('MRITCONG_MAIL_NOT_BEFORE', '')],
+    'operational' => ['not_before' => env('MRITCONG_MAIL_NOT_BEFORE', ''),
+        'daily_attempt_limit' => env('MRITCONG_BREVO_DAILY_ATTEMPT_LIMIT', 300)],
 
     // Legacy settings are read only by isolated regression tests.
     'qa' => [],

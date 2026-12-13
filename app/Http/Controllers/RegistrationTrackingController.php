@@ -6,6 +6,8 @@ use App\Services\RegistrationEmailVerification as Verification;
 use App\Services\RegistrationPrivacy;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use App\Services\IndividualRegistration;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -52,7 +54,69 @@ final class RegistrationTrackingController extends Controller
             'edition'=>$edition,'policy'=>$policy,'revision'=>$policy?$this->policyRevision($edition,$policy):null,
             'agreed'=>(bool)$ticket,'requested'=>(bool)$requested,'verified'=>(bool)$verified,'result'=>$result,
             'reference'=>$ticket['reference']??null,
+            'paymentCorrection'=>$verified && $result ? $this->correctionClaim((int)$edition->id,$ticket['reference'],$proof->email) : null,
         ])->header('Cache-Control','private, no-store')->header('Referrer-Policy','no-referrer')->header('X-Frame-Options','DENY');
+    }
+
+    /** Only the verified registration contact, not an individual bulk member, may replace evidence. */
+    private function correctionClaim(int $edition, string $reference, string $email, bool $lock=false): ?object
+    {
+        $query=DB::table('registrations')->where('congress_edition_id',$edition)->where('reference_code',$reference)
+            ->whereRaw('lower(btrim(contact_email)) = ?',[$email])->where('source','public')
+            ->where('status','on_hold')->where('amount_due_centavos','>',0);
+        $registration=($lock?$query->lockForUpdate():$query)->first();
+        if(!$registration || DB::table('payment_allocations')->where('registration_id',$registration->id)->exists())return null;
+        $claims=DB::table('payment_claims')->where('registration_id',$registration->id)->where('status','<>','superseded');
+        $current=($lock?$claims->lockForUpdate():$claims)->get();
+        if($current->count()!==1 || $current->first()->status!=='on_hold')return null;
+        $claim=$current->first();
+        $method=DB::table('edition_payment_methods')->where('id',$claim->edition_payment_method_id)->where('edition_setting_id',$registration->edition_setting_id)->first();
+        $setting=DB::table('edition_settings')->where('id',$registration->edition_setting_id)->first();
+        if(!$method || !$setting || !DB::table('edition_settings')->where('congress_edition_id',$edition)->where('status','published')->where('payment_resubmission_enabled',true)->exists())return null;
+        return (object)['id'=>$claim->id,'registration_id'=>$registration->id,'method_id'=>$method->id,
+            'provider'=>$method->provider_name,'amount'=>$registration->amount_due_centavos,
+            'max_bytes'=>min((int)$setting->receipt_max_bytes,5*1024*1024)];
+    }
+
+    public function resubmitPayment(Request $request)
+    {
+        [$edition,$policy]=$this->context();
+        $ticket=$this->ticket($request,$edition,$policy);
+        $proof=$ticket ? Verification::proof($ticket,$edition,self::KIND) : null;
+        abort_unless($proof && isset($ticket['reference'],$ticket['verified_until']) && $ticket['verified_until']>now()->timestamp,403,'Verify your registered email first.');
+        $v=$request->validate(['claim_id'=>'required|integer|min:1','payment_reference'=>'required|string|max:255','receipt'=>'required|file|max:5120']);
+        $reference=IndividualRegistration::reference($v['payment_reference']);
+        if($reference==='' || preg_match('/[\x00-\x1f\x7f]/u',$v['payment_reference']))throw ValidationException::withMessages(['payment_reference'=>'Enter a valid payment reference.']);
+        $file=$request->file('receipt');
+        $bytes=file_get_contents($file->getRealPath());$mime=$file->getMimeType();
+        if($bytes===false || strlen($bytes)===0)throw ValidationException::withMessages(['receipt'=>'The receipt could not be read.']);
+        if($mime==='application/pdf'){
+            if(!str_starts_with($bytes,'%PDF-') || !str_contains(substr($bytes,-2048),'%%EOF'))throw ValidationException::withMessages(['receipt'=>'Upload a valid PDF.']);
+            $ext='pdf';
+        }else{
+            [$mime,$ext]=\App\Services\RasterUploads::identify($bytes);
+        }
+        $path=null;
+        try{
+            DB::transaction(function()use($request,$edition,$ticket,$proof,$v,$reference,$file,$bytes,$mime,$ext,&$path){
+                // Same edition -> registration lock order as staff payment review.
+                $lockedEdition=DB::table('congress_editions')->where('id',$edition->id)->where('status','published')->where('is_current',true)->lockForUpdate()->first();
+                abort_unless($lockedEdition,409,'The current congress changed. Start a new lookup.');
+                $policy=app(RegistrationPrivacy::class)->resolve((int)$lockedEdition->id,'participant');
+                abort_unless($this->ticket($request,$lockedEdition,$policy) && $ticket['verified_until']>now()->timestamp,409,'Your verification or privacy notice expired. Start a new lookup.');
+                $claim=$this->correctionClaim((int)$edition->id,$ticket['reference'],$proof->email,true);
+                abort_unless($claim && (int)$claim->id===(int)$v['claim_id'],409,'This payment is not available for correction. Reload your registration status.');
+                if(strlen($bytes)>$claim->max_bytes)throw ValidationException::withMessages(['receipt'=>'The receipt exceeds the allowed file size.']);
+                $now=now();$path='registration-receipts/'.Str::uuid().'.'.$ext;
+                if(!Storage::disk('local')->put($path,$bytes))throw ValidationException::withMessages(['receipt'=>'Receipt storage failed. Please try again.']);
+                $id=DB::table('registration_files')->insertGetId(['public_id'=>(string)Str::uuid(),'registration_id'=>$claim->registration_id,'kind'=>'receipt','disk'=>'local','storage_path'=>$path,'original_name'=>Str::limit(basename($file->getClientOriginalName()),200,''),'mime_type'=>$mime,'size_bytes'=>strlen($bytes),'sha256'=>hash('sha256',$bytes),'uploaded_at'=>$now]);
+                DB::table('payment_claims')->where('id',$claim->id)->update(['status'=>'superseded','updated_at'=>$now]);
+                $newId=DB::table('payment_claims')->insertGetId(['public_id'=>(string)Str::uuid(),'registration_id'=>$claim->registration_id,'edition_payment_method_id'=>$claim->method_id,'receipt_file_id'=>$id,'submitted_reference'=>$v['payment_reference'],'normalized_reference'=>$reference,'submitted_amount_centavos'=>$claim->amount,'previous_claim_id'=>$claim->id,'status'=>'pending','submitted_at'=>$now,'created_at'=>$now,'updated_at'=>$now]);
+                DB::table('registrations')->where('id',$claim->registration_id)->update(['status'=>'pending','reviewed_by'=>null,'reviewed_at'=>null,'review_reason'=>null,'updated_at'=>$now]);
+                DB::table('audit_logs')->insert(['public_id'=>(string)Str::uuid(),'congress_edition_id'=>$edition->id,'actor_type'=>'public','module'=>'registration','action'=>'payment.receipt_resubmitted','subject_type'=>'registration','subject_id'=>(string)$claim->registration_id,'result'=>'success','metadata'=>json_encode(['previous_claim_id'=>$claim->id,'new_claim_id'=>$newId,'verification_ticket_key'=>$proof->ticket_key],JSON_THROW_ON_ERROR),'occurred_at'=>$now]);
+            });
+        }catch(\Throwable $ex){if($path)Storage::disk('local')->delete($path);throw $ex;}
+        return redirect(self::PATH,303)->with('tracking_notice','Updated payment receipt submitted. The organizer will review it again.');
     }
 
     public function acknowledge(Request $request)

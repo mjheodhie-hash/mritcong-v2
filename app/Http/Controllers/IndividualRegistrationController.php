@@ -81,7 +81,7 @@ class IndividualRegistrationController extends Controller
             'institution_id'=>'required|integer|min:0','other_institution'=>'required_if:institution_id,0|nullable|string|max:255','institution_address'=>'required|string|max:500','role'=>'required|in:student,faculty,professional,other','role_detail'=>'required_if:role,other|nullable|string|max:255','education_level'=>'required_if:role,student|nullable|string|max:32','program'=>'nullable|string|max:255','year_level'=>'required_if:role,student|nullable|string|max:32',
             'payment_method_id'=>($c['fee']>0?'required':'prohibited').'|nullable|integer','payment_reference'=>($c['fee']>0?'required':'prohibited').'|nullable|string|max:255',
             'payment_amount'=>[$c['fee']>0?'sometimes':'prohibited','nullable','regex:/^\d{1,7}(?:\.\d{1,2})?$/D'],
-            'receipt'=>($c['fee']>0?'required':'prohibited').'|nullable|file|mimes:pdf,png,jpg,jpeg|max:5120']);
+            'receipt'=>($c['fee']>0?'required':'prohibited').'|nullable|file|max:5120']);
         \App\Services\ParticipantDetails::normalize($v,true);
         if(!$actor)Verification::requireEmail($ticket,$c['edition'],'individual',$v['email']);
         if (strlen(preg_replace('/\D/','',$v['contact_number'])) < 7) throw ValidationException::withMessages(['contact_number'=>'Enter a valid contact number.']);

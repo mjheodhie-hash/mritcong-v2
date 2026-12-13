@@ -35,17 +35,20 @@ final class CompetitionController extends Controller
         if($kind==='spreadsheet'){
             $bytes=file_get_contents($file->getRealPath());$ext=strtolower($file->getClientOriginalExtension());
             if(!$bytes||strlen($bytes)>min(1024*1024,(int)$s->roster_max_bytes))throw ValidationException::withMessages(['spreadsheet'=>'Spreadsheet exceeds the supported size.']);
+            if($ext==='ods') { $parsed=\App\Services\OdsRoster::read($bytes,null,true);foreach($parsed['worksheets'] as $sheet)\App\Services\OdsRoster::read($bytes,(int)$sheet['id'],true);return [$bytes,'application/vnd.oasis.opendocument.spreadsheet','ods']; }
             if($ext==='xlsx') { $parsed=\App\Services\XlsxRoster::read($bytes,null,true);foreach($parsed['worksheets'] as $sheet)\App\Services\XlsxRoster::read($bytes,(int)$sheet['id'],true);return [$bytes,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','xlsx']; }
-            if($ext!=='csv'||!in_array($file->getMimeType(),['text/plain','text/csv','application/csv'],true)||!mb_check_encoding($bytes,'UTF-8')||preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F]/',$bytes))throw ValidationException::withMessages(['spreadsheet'=>'Upload a plain UTF-8 CSV or XLSX.']);
-            $f=fopen('php://temp','w+');fwrite($f,$bytes);rewind($f);$count=0;try{while(($row=fgetcsv($f,0,',','"',''))!==false){if(++$count>501||count($row)>30)throw ValidationException::withMessages(['spreadsheet'=>'Spreadsheet exceeds 501 rows or 30 columns.']);foreach($row as $cell)if(preg_match('/^\s*[=+@-]/u',(string)$cell))throw ValidationException::withMessages(['spreadsheet'=>'Formula-like cells are not permitted.']);}}finally{fclose($f);}return [$bytes,'text/csv','csv'];
+            if(!in_array($ext,['csv','tsv','txt'],true))throw ValidationException::withMessages(['spreadsheet'=>'Upload a plain CSV, TSV, tab-delimited TXT, XLSX or ODS.']);
+            try {$text=\App\Services\DelimitedSpreadsheet::text($bytes);}catch(\InvalidArgumentException $e){throw ValidationException::withMessages(['spreadsheet'=>$e->getMessage()]);}
+            $delimiter=\App\Services\DelimitedSpreadsheet::delimiter($text,$ext);
+            $f=fopen('php://temp','w+');fwrite($f,$text);rewind($f);$count=0;try{while(($row=fgetcsv($f,0,$delimiter,'"',''))!==false){if(++$count>501||count($row)>30)throw ValidationException::withMessages(['spreadsheet'=>'Spreadsheet exceeds 501 rows or 30 columns.']);foreach($row as $cell)if(preg_match('/^\s*[=+@-]/u',(string)$cell))throw ValidationException::withMessages(['spreadsheet'=>'Formula-like cells are not permitted.']);}}finally{fclose($f);}return [$bytes,$ext==='csv'?'text/csv':'text/tab-separated-values',$ext];
         }
         $limit=$kind==='image'?(int)$s->image_max_bytes:(int)$s->supporting_document_max_bytes;
         [$bytes,$mime,$ext]=$this->receiptBytes($file,(object)['receipt_max_bytes'=>$limit]);
-        if(($kind==='image'&&!in_array($ext,['png','jpg'],true))||($kind==='evidence'&&$ext!=='pdf'))throw ValidationException::withMessages([$kind=>$kind==='image'?'Upload a valid PNG, JPG or JPEG image.':'Upload the required document as PDF.']);
+        if(($kind==='image'&&!in_array($ext,['png','jpg','gif','bmp','webp','avif','tif','heic'],true))||($kind==='evidence'&&$ext!=='pdf'))throw ValidationException::withMessages([$kind=>$kind==='image'?'Upload a valid JPEG, PNG, GIF, BMP, WebP, AVIF, TIFF or HEIC/HEIF image.':'Upload the required document as PDF.']);
         return [$bytes,$mime,$ext];
     }
     private function privateSubmissionValid(?object $f): bool {
-        if(!$f||$f->disk!=='local'||!preg_match('/\Acompetition-support\/[a-f0-9-]{36}\.(pdf|png|jpg|csv|xlsx)\z/D',$f->storage_path??'')||!Storage::disk('local')->exists($f->storage_path))return false;
+        if(!$f||$f->disk!=='local'||!preg_match('/\Acompetition-support\/[a-f0-9-]{36}\.(pdf|png|jpg|gif|bmp|webp|avif|tif|heic|csv|tsv|txt|xlsx|ods)\z/D',$f->storage_path??'')||!Storage::disk('local')->exists($f->storage_path))return false;
         return hash_equals($f->sha256,hash('sha256',Storage::disk('local')->get($f->storage_path)));
     }
     private function saveSupporting(int $id,string $kind,\Illuminate\Http\UploadedFile $file,object $s,array &$paths,?int $actor): array {
@@ -61,14 +64,14 @@ final class CompetitionController extends Controller
     }
     private function due(object $v,int $n): int { return (int)$v->fee_centavos*($v->fee_basis==='per_contestant'?$n:1); }
     private function receiptValid(?object $file): bool {
-        if(!$file||$file->kind!=='receipt'||$file->disk!=='local'||!preg_match('/\Acompetition-receipts\/[a-f0-9-]{36}\.(pdf|png|jpg)\z/D',$file->storage_path??'')||!Storage::disk('local')->exists($file->storage_path))return false;
+        if(!$file||$file->kind!=='receipt'||$file->disk!=='local'||!preg_match('/\Acompetition-receipts\/[a-f0-9-]{36}\.(pdf|png|jpg|gif|bmp|webp|avif|tif|heic)\z/D',$file->storage_path??'')||!Storage::disk('local')->exists($file->storage_path))return false;
         return hash_equals($file->sha256,hash('sha256',Storage::disk('local')->get($file->storage_path)));
     }
     private function receiptBytes(\Illuminate\Http\UploadedFile $receipt,object $s): array {
         $bytes=file_get_contents($receipt->getRealPath());$mime=$receipt->getMimeType();
         if($bytes===false||strlen($bytes)<1||strlen($bytes)>min((int)$s->receipt_max_bytes,5*1024*1024))throw ValidationException::withMessages(['receipt'=>'Receipt is too large or unreadable.']);
         if($mime==='application/pdf'&&str_starts_with($bytes,'%PDF-')&&str_contains(substr($bytes,-2048),'%%EOF'))$ext='pdf';
-        else{$info=@getimagesizefromstring($bytes);if(!$info||!in_array($info[2],[IMAGETYPE_PNG,IMAGETYPE_JPEG],true)||!in_array($mime,['image/png','image/jpeg'],true)||$info[0]*$info[1]>16000000||!function_exists('imagecreatefromstring')||!($image=@imagecreatefromstring($bytes)))throw ValidationException::withMessages(['receipt'=>'Upload a valid PDF, PNG or JPEG.']);imagedestroy($image);$ext=$info[2]===IMAGETYPE_PNG?'png':'jpg';}
+        else{[$mime,$ext]=\App\Services\RasterUploads::identify($bytes);}
         return [$bytes,$mime,$ext];
     }
     private function validSize(object $v,int $contestants,int $coaches): bool {
@@ -231,7 +234,7 @@ final class CompetitionController extends Controller
         $e=$this->current();$this->staff($r,$e,'competition.view');abort_unless($e,404);
         $file=DB::table('competition_submissions as f')->join('competition_registrations as x','x.id','=','f.competition_registration_id')->where('x.congress_edition_id',$e->id)->where('x.id',$entry)->where('f.kind','receipt')->whereNull('f.superseded_at')->first(['f.*']);abort_unless($this->receiptValid($file),404);
         if ($r->boolean('preview')) {
-            abort_unless(in_array($file->mime_type,['image/png','image/jpeg','application/pdf'],true),415);
+            abort_unless(in_array($file->mime_type,['image/png','image/jpeg','image/gif','image/bmp','image/webp','image/avif','image/tiff','image/heic','application/pdf'],true),415);
             $bytes=Storage::disk('local')->get($file->storage_path);
             abort_unless(is_string($bytes) && hash_equals($file->sha256,hash('sha256',$bytes)),409);
             $mime=$file->mime_type;
@@ -239,6 +242,7 @@ final class CompetitionController extends Controller
                 try {$bytes=\App\Services\CertificatePdf::pdfArtwork($bytes);$mime='image/jpeg';}
                 catch(\InvalidArgumentException $ex){abort(422,'PDF preview unavailable. Download the original receipt.');}
             }
+            if(!in_array($mime,['image/png','image/jpeg'],true)){ $bytes=\App\Services\RasterUploads::preview($bytes);$mime='image/png'; }
             return response($bytes,200,['Content-Type'=>$mime,'Cache-Control'=>'private, no-store','X-Content-Type-Options'=>'nosniff','Content-Disposition'=>'inline','Content-Security-Policy'=>"default-src 'none'; sandbox"]);
         }
         return Storage::disk('local')->download($file->storage_path,'competition-receipt.'.pathinfo($file->storage_path,PATHINFO_EXTENSION),['Content-Type'=>'application/octet-stream','Cache-Control'=>'private, no-store','X-Content-Type-Options'=>'nosniff']);
