@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Route;
 
 Route::middleware(['auth', 'verified', 'can:mritcong.admin'])->prefix('admin/congress-editions')->name('admin.editions.')->group(function () {
     Route::get('/{edition}/program', [EditionProgramController::class, 'show'])->whereNumber('edition')->name('program.show');
+    Route::post('/{edition}/program/institutions/{institution}/approve', [EditionProgramController::class, 'approveInstitution'])->whereNumber(['edition','institution'])->middleware('throttle:12,1')->name('program.institutions.approve');
     Route::put('/{edition}/program/institutions', [EditionProgramController::class, 'institutions'])->whereNumber('edition')->middleware('throttle:12,1')->name('program.institutions');
     Route::post('/{edition}/program/schedule', [EditionProgramController::class, 'storeSchedule'])->whereNumber('edition')->middleware('throttle:12,1')->name('program.schedule.store');
     Route::patch('/{edition}/program/schedule/{item}', [EditionProgramController::class, 'updateSchedule'])->whereNumber(['edition','item'])->middleware('throttle:12,1')->name('program.schedule.update');

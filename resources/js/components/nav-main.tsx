@@ -7,7 +7,7 @@ import type { NavItem } from '@/types';
 export function NavMain({items,label='Overview'}:{items:NavItem[];label?:string}) {
     const {isCurrentUrl,currentUrl}=useCurrentUrl(); const {setOpenMobile,state}=useSidebar();
     const active=(item:NavItem)=>isCurrentUrl(item.href)||(typeof item.href==='string'&&currentUrl.startsWith(`${item.href}/`))||(label==='Account'&&currentUrl.startsWith('/settings/'));
-    const [closed,setClosed]=useState(false);
+    const [closed,setClosed]=useState(true);
     const hasActive=items.some(active); const collapsible=items.length>1;
     const open=!collapsible||!closed||hasActive||state==='collapsed';
     return <SidebarGroup className="px-2 py-0">

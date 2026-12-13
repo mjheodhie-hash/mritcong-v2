@@ -14,7 +14,8 @@ class PublicHomeController extends Controller
     {
         $now = CarbonImmutable::now('Asia/Manila');
         $edition = DB::table('congress_editions')
-            ->where('status', 'published')->where('is_current', true)->first();
+            ->where('status', 'published')->where('is_current', true)
+            ->when(app()->isProduction(), fn($q) => $q->where('slug','not like','qa-%'))->first();
         $edition ??= DB::table('congress_editions')->where('status', 'archived')->where('slug', 'not like', 'qa-%')
             ->orderByRaw("COALESCE(congress_date, (legacy_date_range->>'end_date')::date, (legacy_date_range->>'start_date')::date) DESC NULLS LAST")->orderByDesc('edition_number')->first();
         $setting = $edition ? EditionSetting::forEdition($edition->id)->published()->orderByDesc('version')->first() : null;
@@ -27,7 +28,16 @@ class PublicHomeController extends Controller
             $state = !$eligible ? ($edition && $edition->status === 'archived' ? 'archived' : 'closed') :
                 (!$setting ? 'not_configured' : (!$setting->{'public_'.$kind.'_enabled'} ? 'closed' :
                     ($opens && $now->lt($opens) ? 'scheduled' : ($closes && $now->gte($closes) ? 'closed' : 'configured_open'))));
-            // This read model reports settings, not an entitlement or a working registration endpoint.
+            if ($eligible && $setting?->automatic_registration) {
+                $opens = null;
+                if ($kind === 'competition') {
+                    $closes = null;
+                    $state = app(CompetitionController::class)->publicAvailable($edition) ? 'configured_open' : 'closed';
+                } else {
+                    $state = !$closes ? 'not_configured' : ($now->gte($closes) ? 'closed' : (app(\App\Services\IndividualRegistration::class)->configuration(false,$kind) ? 'configured_open' : 'not_configured'));
+                }
+            }
+            // Actual registration endpoints independently validate readiness.
             $registration[$kind] = ['state' => $state, 'opens_at' => $current ? $opens?->toIso8601String() : null,
                 'closes_at' => $current ? $closes?->toIso8601String() : null];
         }

@@ -11,7 +11,7 @@ final class RegistrationMigrationRollbackTest extends IntegrationTestCase
         // Safety::boot already verified the isolated PostgreSQL identity. Require
         // the exact empty checkpoint before executing any transactional DDL.
         $before = SchemaState::check($this->app);
-        self::assertSame(56, $before['public_tables']);
+        self::assertSame(59, $before['public_tables']);
         $tables = SchemaState::tables($this->app);
         $db = DB::connection('pgsql');
         self::assertSame(0, $db->transactionLevel());
@@ -34,6 +34,12 @@ final class RegistrationMigrationRollbackTest extends IntegrationTestCase
         // exercise the corrected registration down(). Do not alter the ledger,
         // run Artisan rollback, commit DDL, or touch any non-testing database.
         $migrations = [
+            SchemaState::SNACK_CLAIMS,
+            SchemaState::ATTENDEE_IDENTITIES,
+            SchemaState::AUTOMATIC_REGISTRATION,
+            SchemaState::STRUCTURED_DETAILS,
+            SchemaState::TRACKING_EMAIL,
+            SchemaState::PERSONAL_BULK_QR,
             SchemaState::EVALUATION_EMAIL,
             SchemaState::REGISTRATION_EMAIL,
             SchemaState::DELIVERY_CORRECTION,
@@ -56,12 +62,12 @@ final class RegistrationMigrationRollbackTest extends IntegrationTestCase
             }
             foreach (['registrations', 'participants', 'registration_counters', 'payment_claims',
                 'payment_transactions', 'payment_allocations', 'registration_files',
-                'participant_revisions', 'registration_policy_acknowledgments'] as $table) {
+                'participant_revisions', 'registration_policy_acknowledgments', 'attendee_identities', 'competition_attendee_identities', 'snack_claims'] as $table) {
                 self::assertFalse($db->getSchemaBuilder()->hasTable($table), $table.' should be removed');
             }
             foreach ($functions as $function) self::assertFalse($functionExists($function));
             self::assertFalse($constraintExists());
-            self::assertSame(20, $db->table('migrations')->count());
+            self::assertSame($before['migrations'], $db->table('migrations')->count());
         } finally {
             // PostgreSQL DDL is transactional. Even an assertion or SQL error
             // must undo the temporary schema changes on this same connection.

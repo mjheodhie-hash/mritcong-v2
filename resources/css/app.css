@@ -218,3 +218,33 @@
     .mrit-workspace main input[type=file]::file-selector-button { margin-inline-end: .375rem; }
     .mrit-workspace main :is(form,section) > .flex { flex-wrap: wrap; }
 }
+
+/* Task-first workspace: calm surfaces, focused dialogs, and compact lists. */
+.mrit-view-tabs { display:flex; gap:.25rem; flex-wrap:wrap; padding:.3rem; background:var(--muted); border-radius:.85rem; width:fit-content; max-width:100%; }
+.mrit-view-tabs button { padding:.6rem 1rem; border-radius:.6rem; font-size:.875rem; font-weight:650; color:var(--muted-foreground); transition:background .18s,color .18s; }
+.mrit-view-tabs button[aria-pressed=true] { background:var(--card); color:var(--foreground); box-shadow:0 2px 8px #0000000d; }
+.mrit-focus-panel { padding:clamp(1rem,3vw,1.5rem); border:1px solid var(--border); border-radius:1rem; display:grid; gap:.6rem; justify-items:start; background:linear-gradient(135deg,var(--card),color-mix(in srgb,var(--accent) 45%,var(--card))); }
+.mrit-table-shell { border:1px solid var(--border); border-radius:1rem; overflow-x:auto; background:var(--card); }
+.mrit-table-shell thead { background:var(--muted); color:var(--muted-foreground); }
+.mrit-table-shell tbody tr:hover { background:color-mix(in srgb,var(--accent) 40%,transparent); }
+.mrit-status { display:inline-flex; border-radius:999px; padding:.25rem .6rem; background:var(--muted); font-size:.75rem; font-weight:650; white-space:nowrap; }
+.mrit-status[data-status=approved] { background:#dcfce7;color:#166534; }
+.mrit-status[data-status=pending],.mrit-status[data-status=on_hold] { background:#fef3c7;color:#92400e; }
+.mrit-status[data-status=rejected] { background:#fee2e2;color:#991b1b; }
+.mrit-task-dialog { border-radius:1.25rem; box-shadow:0 24px 80px #0003; }
+.mrit-choice-link { display:grid; grid-template-columns:1fr auto; gap:.25rem .8rem; padding:1rem; border:1px solid var(--border); border-radius:.85rem; color:var(--foreground); background:var(--card); text-decoration:none; }
+.mrit-choice-link small { grid-column:1; color:var(--muted-foreground); }.mrit-choice-link svg { grid-column:2;grid-row:1 / 3;align-self:center; }
+.mrit-choice-link:hover { border-color:var(--ring);background:var(--accent); }
+.mrit-enter { animation:mrit-enter .18s ease-out; }@keyframes mrit-enter { from { opacity:0;transform:translateY(4px); } to { opacity:1;transform:translateY(0); } }
+@media(prefers-reduced-motion:reduce){.mrit-enter{animation:none}.mrit-view-tabs button{transition:none}}
+
+/* Reference-inspired hierarchy using the congress branding, not a new palette. */
+.mrit-congress-hero { position:relative; isolation:isolate; overflow:hidden; background:linear-gradient(125deg,var(--card),color-mix(in srgb,var(--primary) 14%,var(--card)) 72%,color-mix(in srgb,var(--primary) 23%,var(--card))); }
+.mrit-congress-hero::after { content:""; position:absolute; z-index:-1; width:15rem; height:15rem; right:-5rem; top:-8rem; border-radius:50%; background:radial-gradient(circle,color-mix(in srgb,var(--primary) 19%,transparent),transparent 70%); pointer-events:none; }
+.mrit-view-tabs { border:1px solid var(--border); }
+.mrit-view-tabs button:focus-visible { outline:2px solid var(--ring); outline-offset:2px; }
+.mrit-task-dialog { overscroll-behavior:contain; }
+.mrit-workspace main :is(input,select,textarea)[aria-invalid=true], .mrit-public :is(input,select,textarea)[aria-invalid=true] { border-color:var(--destructive); }
+@media (prefers-reduced-motion:no-preference) { .mrit-congress-hero::after { animation:mrit-orb 9s ease-in-out infinite alternate; } }
+@keyframes mrit-orb { to { transform:translate(-1.5rem,1rem) scale(1.12); } }
+@media (max-width:640px) { .mrit-view-tabs { width:100%; } .mrit-view-tabs button { flex:1 1 auto; min-height:44px; } }

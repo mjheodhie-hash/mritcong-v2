@@ -41,22 +41,22 @@ Your certificate is not available yet. Contact the registration committee if you
  Enter a personal delivery email to receive your certificate by email.
 @endif
  If you choose another address, you must verify it after submitting the evaluation. Your registered email will not change. You can also download your PDF when available while signed in to this evaluation.</p><label for="certificate_delivery_email">Preferred delivery email</label><input type="email" id="certificate_delivery_email" name="certificate_delivery_email" maxlength="254" value="{{ old('certificate_delivery_email') }}" placeholder="e.g. juan@example.com"><label for="certificate_delivery_email_confirmation">Confirm preferred delivery email</label><input type="email" id="certificate_delivery_email_confirmation" name="certificate_delivery_email_confirmation" maxlength="254" placeholder="Re-enter your preferred email"></fieldset>
-@foreach($questions as $q)<fieldset><legend>{{ $loop->iteration }}. {{ $q->prompt }}</legend>
+@foreach($questions as $q)<fieldset><legend>{{ $loop->iteration }}. {{ $q->prompt }} {{ $q->is_required ? "(Required)" : "(Optional)" }}</legend>
 @if($q->question_type==='scale')<p>1 = Poor, 2 = Fair, 3 = Satisfactory, 4 = Very Satisfactory, 5 = Excellent</p><div class="scale">
-@for($i=1;$i<=5;$i++)<label><input type="radio" name="answers[{{ $q->id }}]" value="{{ $i }}" required> {{ $i }}</label>
+@for($i=1;$i<=5;$i++)<label><input type="radio" name="answers[{{ $q->id }}]" value="{{ $i }}" @if($q->is_required) required @endif> {{ $i }}</label>
 @endfor
 </div>
 @elseif(in_array($q->question_type,['single_choice','multiple_choice'],true))
 @php($choices=json_decode($q->configuration,true)['options']??[])
 @foreach($choices as $choice)<label><input type="{{ $q->question_type==='single_choice'?'radio':'checkbox' }}" name="answers[{{ $q->id }}]{{ $q->question_type==='multiple_choice'?'[]':'' }}" value="{{ $choice }}"
-@if($q->question_type==='single_choice') required
+@if($q->question_type==='single_choice' && $q->is_required) required
 @endif
 > {{ $choice }}</label>
 @endforeach
 
-@elseif($q->question_type==='short_text')<input name="answers[{{ $q->id }}]" required maxlength="255" placeholder="Enter your answer">
+@elseif($q->question_type==='short_text')<input name="answers[{{ $q->id }}]" @if($q->is_required) required @endif maxlength="255" placeholder="Enter your answer">
 @else
-<textarea name="answers[{{ $q->id }}]" required maxlength="2000" rows="4" placeholder="Share your feedback"></textarea>
+<textarea name="answers[{{ $q->id }}]" @if($q->is_required) required @endif maxlength="2000" rows="4" placeholder="Share your feedback"></textarea>
 @endif
 </fieldset>
 @endforeach

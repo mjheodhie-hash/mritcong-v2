@@ -46,7 +46,7 @@ class IndividualRegistrationController extends Controller
                 'terms'=>$c['s']->registration_terms,'refund'=>$c['s']->no_refund_policy,
                 'questions'=>$agreed?$c['questions']:[],'institutions'=>$agreed?$c['institutions']:[],
                 'methods'=>$agreed?$c['methods']->map(fn($m)=>[
-                    'id'=>$m->id,'provider_name'=>$m->provider_name,'account_name'=>$m->account_name,'account_number'=>$m->account_number,
+                    'id'=>$m->id,'method_type'=>$m->method_type,'provider_name'=>$m->provider_name,'account_name'=>$m->account_name,'account_number'=>$m->account_number,
                     'instructions'=>$m->instructions,'qr'=>IndividualRegistration::hasPaymentQr($m)?route($this->routeName($request,'qr'),$m->id):null]):[],
                 'receiptLimit'=>min((int)$c['s']->receipt_max_bytes,5*1024*1024),'evidenceLimit'=>min((int)$c['s']->supporting_document_max_bytes,5*1024*1024),
             ]:null,'agreed'=>(bool)$agreed,'ticketKey'=>$agreed?$ticket['key']:null,
@@ -78,10 +78,11 @@ class IndividualRegistrationController extends Controller
             throw ValidationException::withMessages(['registration'=>'Please read the current agreements before registering.']);
         $v=$request->validate(['additional_answers'=>'nullable|array|max:15','ticket_key'=>'required|uuid','full_name'=>'required|string|max:255','email'=>'required|email:rfc|max:255',
             'contact_number'=>['required','string','max:40','regex:/^[+0-9().\s-]{7,40}$/D'],
-            'institution_id'=>'required|integer','role'=>'required|in:student,faculty,professional,other','role_detail'=>'required|string|max:255',
+            'institution_id'=>'required|integer|min:0','other_institution'=>'required_if:institution_id,0|nullable|string|max:255','institution_address'=>'required|string|max:500','role'=>'required|in:student,faculty,professional,other','role_detail'=>'required_if:role,other|nullable|string|max:255','education_level'=>'required_if:role,student|nullable|string|max:32','program'=>'nullable|string|max:255','year_level'=>'required_if:role,student|nullable|string|max:32',
             'payment_method_id'=>($c['fee']>0?'required':'prohibited').'|nullable|integer','payment_reference'=>($c['fee']>0?'required':'prohibited').'|nullable|string|max:255',
-            'payment_amount'=>[$c['fee']>0?'required':'prohibited','nullable','regex:/^\d{1,7}(?:\.\d{1,2})?$/D'],
+            'payment_amount'=>[$c['fee']>0?'sometimes':'prohibited','nullable','regex:/^\d{1,7}(?:\.\d{1,2})?$/D'],
             'receipt'=>($c['fee']>0?'required':'prohibited').'|nullable|file|mimes:pdf,png,jpg,jpeg|max:5120']);
+        \App\Services\ParticipantDetails::normalize($v,true);
         if(!$actor)Verification::requireEmail($ticket,$c['edition'],'individual',$v['email']);
         if (strlen(preg_replace('/\D/','',$v['contact_number'])) < 7) throw ValidationException::withMessages(['contact_number'=>'Enter a valid contact number.']);
         if ($actor) $v += $request->validate(['internal_category'=>['required',\Illuminate\Validation\Rule::in($service->internalCategories($c))],'internal_reason'=>'required|string|min:10|max:1000','evidence_confirmed'=>'required|accepted','acknowledged_at'=>'required|date_format:Y-m-d\TH:i','evidence'=>'required|file|mimes:pdf|max:5120']);

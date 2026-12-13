@@ -14,7 +14,8 @@
 <fieldset id="password-fields" hidden disabled style="display:none;border:0;padding:0;margin:0">
 <label for="password">New password</label><input type="password" id="password" name="password" required minlength="8" maxlength="128" autocomplete="new-password" aria-describedby="requirements">
 <p id="requirements" class="mrit-auth-requirements" aria-live="polite">Use 8–128 characters, including uppercase and lowercase letters, a number and a special character. At least 12 characters are recommended.</p>
-<label for="password_confirmation">Confirm password</label><input type="password" id="password_confirmation" name="password_confirmation" required minlength="8" maxlength="128" autocomplete="new-password">
+<label for="password_confirmation">Confirm password</label><input type="password" id="password_confirmation" name="password_confirmation" required minlength="8" maxlength="128" autocomplete="new-password" aria-describedby="password-match">
+<p id="password-match" role="status" aria-live="polite"></p>
 <label class="mrit-personnel-check"><input type="checkbox" id="show-password"> Show passwords</label>
 <button id="submit" type="submit" disabled>Activate account</button>
 </fieldset>
@@ -38,14 +39,26 @@
      if (response.status === 429) { failure('Too many attempts. Reopen the invitation link in a minute.'); return; }
      const result = await response.json();
      if (!response.ok || result.valid !== true) { failure(response.status === 422 && typeof result.message === 'string' ? result.message : 'Cannot check your invitation right now. Reopen your email link to try again.'); return; }
-     title.textContent = 'Activate personnel account'; instructions.hidden = false; instructions.style.display = ''; token.value = secret; fields.hidden = false; fields.style.display = ''; fields.disabled = false; button.disabled = false; status.textContent = 'Invitation verified. Set your password.';
+     title.textContent = 'Activate personnel account'; instructions.hidden = false; instructions.style.display = ''; token.value = secret; fields.hidden = false; fields.style.display = ''; fields.disabled = false; validateMatch(); status.textContent = 'Invitation verified. Set your password.';
    } catch { failure('Cannot check your invitation right now. Reopen your email link to try again.'); }
  }
  void checkLink();
  const p = document.getElementById('password'), c = document.getElementById('password_confirmation');
  document.getElementById('show-password').addEventListener('change', e => { p.type = c.type = e.target.checked ? 'text' : 'password'; });
  p.addEventListener('input', () => { const s=p.value; document.getElementById('requirements').textContent = `${s.length >= 8 ? '✓' : '○'} 8+ characters · ${/[A-Z]/.test(s)?'✓':'○'} uppercase · ${/[a-z]/.test(s)?'✓':'○'} lowercase · ${/\d/.test(s)?'✓':'○'} number · ${/[^A-Za-z0-9\s]/.test(s)?'✓':'○'} special character`; });
- document.getElementById('activate-form').addEventListener('submit', () => { button.disabled=true; });
+ function validateMatch() {
+   const mismatch = c.value !== '' && c.value !== p.value;
+   c.setCustomValidity(mismatch ? 'Passwords do not match.' : '');
+   c.setAttribute('aria-invalid', String(mismatch));
+   const feedback = document.getElementById('password-match');
+   feedback.textContent = mismatch ? 'Passwords do not match. Please re-enter the same password.' : c.value ? 'Passwords match.' : '';
+   feedback.className = mismatch ? 'error' : '';
+   const strong = p.value.length >= 8 && p.value.length <= 128 && /[A-Z]/.test(p.value) && /[a-z]/.test(p.value) && /\d/.test(p.value) && /[^A-Za-z0-9\s]/.test(p.value);
+   button.disabled = fields.disabled || !strong || !c.value || mismatch;
+ }
+ p.addEventListener('input', validateMatch);
+ c.addEventListener('input', validateMatch);
+ form.addEventListener('submit', e => { validateMatch(); if(button.disabled){e.preventDefault();return;} button.disabled=true; });
 })();
 </script>
 @endif

@@ -30,7 +30,7 @@ th { background: #e9f1e5; } tr { break-inside: avoid; } thead { display: table-h
 @foreach ($values as $row)
 <tr>
 @foreach ($row as $index => $value)
-<td>{{ $index === ($schools ? 5 : 9) ? number_format($value, 2, '.', '') : $value }}</td>
+<td>{{ $value }}</td>
 @endforeach
 </tr>
 @endforeach

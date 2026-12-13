@@ -23,6 +23,8 @@ return Application::configure(basePath: dirname(__DIR__))
             'sidebar_state',
         ]);
 
+        $middleware->web(prepend: [\App\Http\Middleware\SeparatePersonnelHost::class]);
+
         $middleware->web(append: [
             HandleAppearance::class,
             HandleInertiaRequests::class,

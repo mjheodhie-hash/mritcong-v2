@@ -58,6 +58,7 @@ class EditionProgramController extends Controller
             'editable' => (bool) (in_array($event->status, ['draft','published'], true) && $draft && $selected && $draft->id === $selected->id && $rows->filter(fn ($s) => $s->status->value === 'draft')->count() === 1),
             'revision' => $this->revision($event, $selected),
             'institutions' => Institution::query()->orderBy('name')->orderBy('id')->get()->map(fn ($i) => $i->only(['id','name','abbreviation','province','is_active']) + ['assigned' => $assigned->has($i->id), 'eligible' => (bool) $assigned->get($i->id)?->is_eligible])->values(),
+            'institutionRequests' => DB::table('institutions')->where('is_active',false)->whereNotNull('directory_requested_at')->orderBy('directory_requested_at')->limit(100)->get(['id','name','directory_request_address']),
             'schedule' => $this->schedule($selected)->map(fn ($s) => $this->scheduleData($s))->values(),
         ]);
     }
@@ -85,6 +86,21 @@ class EditionProgramController extends Controller
     private function common(): array
     {
         return ['revision'=>['required','string','size:64']];
+    }
+    public function approveInstitution(Request $request, int $edition, int $institution)
+    {
+        $request->validate(['confirmed'=>['required','accepted']]);
+        DB::transaction(function () use ($request,$edition,$institution) {
+            abort_unless(DB::table('users')->where('id',$request->user()->id)->where('account_type','super_admin')->where('is_active',true)->whereNotNull('email_verified_at')->lockForUpdate()->first(),403);
+            $event=DB::table('congress_editions')->where('id',$edition)->whereIn('status',['draft','published'])->lockForUpdate()->first();
+            abort_unless($event,404);
+            $school=DB::table('institutions')->where('id',$institution)->where('is_active',false)->whereNotNull('directory_requested_at')->lockForUpdate()->first();
+            abort_unless($school,409,'This institution request has already changed.');
+            DB::table('institutions')->where('id',$institution)->update(['is_active'=>true,'updated_at'=>now()]);
+            $this->audit($request,$edition,'institution.directory_approved','institution',$institution,['is_active'=>false],['is_active'=>true]);
+        });
+        \App\Services\WorkspaceNotice::success('Institution added to the registration list.');
+        return redirect()->route('admin.editions.program.show',$edition);
     }
     public function institutions(Request $request, int $edition)
     {

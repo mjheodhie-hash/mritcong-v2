@@ -38,7 +38,7 @@ final class CongressDelivery
         if (QaMailPolicy::enforced() && !QaMailPolicy::permitsMessage((object) ($data + ['created_at' => $now]), DB::table('congress_editions')->where('id', $data['congress_edition_id'])->first())) {
             DB::table('email_messages')->insert($data + [
                 'public_id'=>(string)Str::uuid(),'sender_email'=>config('mail.from.address'),'sender_name'=>$sender,
-                'payload_ciphertext'=>null,'payload_purged_at'=>$now,'status'=>'cancelled','cancelled_at'=>$now,'last_error_code'=>'qa_scope_blocked',
+                'payload_ciphertext'=>null,'payload_purged_at'=>$now,'status'=>'cancelled','cancelled_at'=>$now,'last_error_code'=>QaMailPolicy::current()->operational()?'delivery_scope_blocked':'qa_scope_blocked',
                 'available_at'=>$now,'expires_at'=>$now->copy()->addDays(7),'max_attempts'=>1,'created_at'=>$now,'updated_at'=>$now,
             ]);
             return;
@@ -52,9 +52,45 @@ final class CongressDelivery
     }
     public function ticket(object $r,int $actor): void
     {
-        $q=DB::table('qr_credentials')->where('registration_id',$r->id)->whereNull('revoked_at')->sole();
+        $q=DB::table('qr_credentials')->where('registration_id',$r->id)->where('kind',$r->kind)->whereNull('revoked_at')->sole();
         $this->record(['idempotency_key'=>hash('sha256','ticket|'.$q->id),'kind'=>'registration_approved','congress_edition_id'=>$r->congress_edition_id,'registration_id'=>$r->id,
             'qr_credential_id'=>$q->id,'recipient_type'=>$r->kind==='bulk'?'representative':'individual','recipient_email'=>$r->contact_email,'recipient_name'=>$r->contact_name,'requested_by'=>$actor]+app(IndividualAttendance::class)->evaluationCodes($r,$actor));
+        if($r->kind==='bulk'){
+            foreach(DB::table('participants')->where('registration_id',$r->id)->where('status','active')->get() as $member){
+                $this->personalTicket($r,$member,$actor);
+            }
+        }
+    }
+    public function personalTicket(object $r,object $member,int $actor): void
+    {
+        $q=DB::table('qr_credentials')->where('registration_id',$r->id)->where('participant_id',$member->id)
+            ->where('occupant_version',$member->occupant_version)->whereNull('revoked_at')->sole();
+        $this->record(['idempotency_key'=>hash('sha256','ticket|'.$q->id),'kind'=>'registration_approved','congress_edition_id'=>$r->congress_edition_id,'registration_id'=>$r->id,
+            'participant_id'=>$member->id,'occupant_version'=>$member->occupant_version,'qr_credential_id'=>$q->id,
+            'recipient_type'=>'member','recipient_email'=>$member->email,'recipient_name'=>$member->full_name,'requested_by'=>$actor]);
+    }
+    /** Explicit staff action under the current edition and participant locks. */
+    public function retryAttendeeTicket(object $edition, object $r, object $member, int $actor, string $reason): void
+    {
+        abort_unless($this->ready() && DB::table('edition_settings')->where('congress_edition_id',$edition->id)->where('status','published')->where('approval_email_enabled',true)->exists(),409,'Confirmation email delivery is not ready.');
+        abort_unless($r->status==='approved' && $member->status==='active' && (int)$member->registration_id===(int)$r->id && (int)$r->congress_edition_id===(int)$edition->id,409,'This attendee is no longer eligible.');
+        $ticket=app(IndividualAttendance::class)->personalTicket($edition,(int)$member->id);
+        $email=$member->email;
+        abort_unless($ticket && filter_var($email,FILTER_VALIDATE_EMAIL) && ($r->kind==='bulk' || ($r->kind==='individual' && $email===$r->contact_email)),409,'No current personal QR or eligible registered email is available.');
+        abort_unless(QaMailPolicy::permitsMessage((object)['kind'=>'registration_approved','congress_edition_id'=>$edition->id,'recipient_email'=>$email,'created_at'=>now()],$edition),409,'This email is outside the allowed delivery scope.');
+        $history=DB::table('email_messages')->where('kind','registration_approved')->where('registration_id',$r->id)->where('qr_credential_id',$ticket->id);
+        $previous=(clone $history)->orderByDesc('id')->lockForUpdate()->first();
+        if($previous){
+            abort_unless(in_array($previous->status,['failed','bounced','cancelled'],true),409,'Only failed, bounced or cancelled emails can be retried. Accepted, pending and uncertain deliveries cannot be repeated.');
+            abort_if((clone $history)->where('created_at','>',now()->subMinute())->exists() || (clone $history)->whereNotNull('resend_of_id')->where('created_at','>',now()->subDay())->count()>=3,429,'Wait before requesting another retry.');
+        }
+        $data=['idempotency_key'=>hash('sha256',$previous?'ticket-retry|'.$ticket->id.'|'.$previous->id:'ticket|'.$ticket->id),
+            'kind'=>'registration_approved','congress_edition_id'=>$edition->id,'registration_id'=>$r->id,'qr_credential_id'=>$ticket->id,
+            'recipient_type'=>$r->kind==='bulk'?'member':'individual','recipient_email'=>$email,'recipient_name'=>$member->full_name,'requested_by'=>$actor];
+        if($r->kind==='bulk')$data+=['participant_id'=>$member->id,'occupant_version'=>$member->occupant_version];
+        if($previous)$data+=['resend_of_id'=>$previous->id,'resend_reason'=>$reason];
+        $this->record($data);
+        DB::table('audit_logs')->insert(['public_id'=>(string)Str::uuid(),'congress_edition_id'=>$edition->id,'actor_user_id'=>$actor,'actor_type'=>'personnel','module'=>'registration','action'=>'participant.ticket_email_requested','subject_type'=>'participant','subject_id'=>(string)$member->id,'result'=>'success','reason'=>$reason,'metadata'=>json_encode(['qr_credential_id'=>$ticket->id,'previous_email_id'=>$previous?->id],JSON_THROW_ON_ERROR),'occurred_at'=>now()]);
     }
     public function certificate(int $id,?int $actor): void
     {
@@ -118,7 +154,7 @@ final class CongressDelivery
         if(!$user || $m->recipient_type!=='personnel' || $user->email!==$m->recipient_email || !is_string($token) || !preg_match('/\A[a-f0-9]{64}\z/D',$token) || (int)$user->session_generation!==($payload['generation']??null)
             || !\Illuminate\Support\Facades\Password::broker('users')->tokenExists($user,$token)) return null;
         // Keep the secret out of the HTTP request path, server logs and referrer URLs.
-        $link=rtrim(config('app.url'),'/').'/reset-password/continue#token='.rawurlencode($token).'&email='.rawurlencode($user->email);
+        $link=PersonnelPortal::baseUrl().'/reset-password/continue#token='.rawurlencode($token).'&email='.rawurlencode($user->email);
         $intro='A password reset was requested for your MRITCONG account. Open the private link below to set a new password.';
         $minutes=(int)config('auth.passwords.users.expire',60);
         $end='This link is valid for up to '.$minutes.' minutes and can only be used once. If you did not request a reset, ignore this email.';
@@ -165,6 +201,19 @@ final class CongressDelivery
             if(!$s->approval_email_enabled||$m->recipient_email!==$r->contact_email||$m->recipient_type!==($r->kind==='bulk'?'representative':'individual'))return null;
             return app(SystemCustomization::class)->renderMail($m,['subject'=>'MRITCONG registration not approved','body'=>"Your registration for {$e->title} was not approved.\nReference: {$r->reference_code}\nContact the registration committee for details or assistance."],SystemCustomization::mailValues($e,$r->contact_name)+['registration_reference'=>$r->reference_code]);
         }
+        if($m->kind==='registration_approved' && $m->recipient_type==='member'){
+            if(!$s->approval_email_enabled || $r->kind!=='bulk')return null;
+            $ticket=app(IndividualAttendance::class)->personalTicket($e,(int)$m->participant_id);
+            if(!$ticket || (int)$ticket->id!==(int)$m->qr_credential_id || (int)$ticket->occupant_version!==(int)$m->occupant_version
+                || $ticket->email!==$m->recipient_email || $ticket->full_name!==$m->recipient_name)return null;
+            $token=Crypt::decryptString($ticket->token_ciphertext);
+            if(!hash_equals($ticket->token_hash,hash('sha256',$token)))return null;
+            $link=rtrim(config('app.url'),'/').'/evaluation';
+            return app(SystemCustomization::class)->renderMail($m,['subject'=>'Your MRITCONG attendee confirmation',
+                'body'=>"Your registration for {$e->title} has been approved.\nAttendee code: {$ticket->attendee_code}\nOriginal reference: {$ticket->reference_code}\nPresent your own attached QR at entry. Do not share it.\nEvaluation: {$link}",
+                'bytes'=>TicketQr::png($token),'name'=>($ticket->attendee_code??$ticket->reference_code).'.png','mime'=>'image/png'],
+                SystemCustomization::mailValues($e,$ticket->full_name)+['registration_reference'=>$ticket->reference_code]);
+        }
         if($m->kind==='registration_approved'){
             if(!$s->approval_email_enabled||$m->recipient_email!==$r->contact_email||$m->recipient_type!==($r->kind==='bulk'?'representative':'individual'))return null;
             $q=DB::table('qr_credentials')->where('id',$m->qr_credential_id)->where('registration_id',$r->id)->whereNull('revoked_at')->first();
@@ -172,10 +221,10 @@ final class CongressDelivery
             if(!$q||!$ticket||!hash_equals($q->token_hash,$ticket->token_hash))return null;
             $token=Crypt::decryptString($ticket->token_ciphertext);if(!hash_equals($q->token_hash,hash('sha256',$token)))return null;
             $link=rtrim(config('app.url'),'/').'/evaluation';
-            $instructions="\n\nCongress evaluation: {$link}\nUse your own registered email address and the code sent to your inbox. Evaluation requires recorded attendance and an open questionnaire.";
+            $instructions=($ticket->attendee_code?"\nAttendee ID: {$ticket->attendee_code}":'')."\n\nCongress evaluation: {$link}\nUse your own registered email address and the code sent to your inbox. Evaluation requires recorded attendance and an open questionnaire.";
             if($r->kind==='bulk')$instructions.="\nShare the common evaluation link with every attendee. Each person must verify their own email.";
             $rendered=app(SystemCustomization::class)->renderMail($m,['subject'=>'MRITCONG registration approved','body'=>"Your registration for {$e->title} has been approved.\nReference: {$r->reference_code}\nPresent the attached private QR code to the registration committee. Do not post it publicly.".$instructions,
-                'bytes'=>TicketQr::png($token),'name'=>$r->reference_code.'.png','mime'=>'image/png'],SystemCustomization::mailValues($e,$r->contact_name)+['registration_reference'=>$r->reference_code]);
+                'bytes'=>TicketQr::png($token),'name'=>$r->reference_code.'.png','mime'=>'image/png'],SystemCustomization::mailValues($e,$ticket->full_name)+['registration_reference'=>$r->reference_code]);
             if($rendered && isset($link)){if(!isset($rendered['html']))$rendered['html']='<!doctype html><html><body><p>'.nl2br(htmlspecialchars($rendered['body'],ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8')).'</p></body></html>';$safe=htmlspecialchars($link,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');$rendered['html']=str_replace('</body>','<p><a href="'.$safe.'">Open congress evaluation</a></p></body>',$rendered['html']);}
             return $rendered;
         }

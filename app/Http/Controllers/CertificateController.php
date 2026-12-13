@@ -24,8 +24,8 @@ final class CertificateController extends Controller
     public function index(Request $r) {
         $e=$this->current();$this->staff($r,$e,'view');$t=$e?$this->template($e->id):null;
         $filters=\App\Services\ManagementList::filters($r,['not_issued','pending','generating','failed','issued']);
-        $rows=$e?\App\Services\ManagementList::apply(DB::table('evaluation_submissions as s')->join('participants as p','p.id','=','s.participant_id')->join('registrations as r','r.id','=','s.registration_id')->join('attendance_records as a','a.id','=','s.attendance_record_id')->leftJoin('certificates as c',function($j){$j->on('c.participant_id','=','p.id')->whereNull('c.revoked_at');})->where('s.congress_edition_id',$e->id)->where('r.status','approved')->where('p.status','active')->whereColumn('s.occupant_version','p.occupant_version')->whereNull('s.voided_at')->whereNull('a.voided_at')->select('p.id','p.full_name','s.preferred_certificate_name','r.reference_code', 'c.id as certificate_id','c.status',DB::raw("(SELECT status FROM email_messages em WHERE em.certificate_id=c.id AND em.kind='certificate_issued' ORDER BY em.id DESC LIMIT 1) AS email_status"))->orderBy('p.id'),$filters,['p.full_name','s.preferred_certificate_name','r.reference_code'],'p.full_name','p.id',fn($q,$s)=>$s==='not_issued'?$q->whereNull('c.id'):$q->where('c.status',$s))->paginate(25)->withQueryString():null;
-        return Inertia::render('admin/certificates',['edition'=>$e?->title,'template'=>$t?->title,'version'=>$t?->version??0,'layout'=>CertificatePdf::layout($t?json_decode($t->layout,true,512,JSON_THROW_ON_ERROR):[]),'enabled'=>$e?$this->enabled($e->id):false,'admin'=>$r->user()->can('mritcong.admin'),'rows'=>$rows,'listFilters'=>$filters,'csrf'=>csrf_token(),]);
+        $rows=$e?\App\Services\ManagementList::apply(DB::table('evaluation_submissions as s')->join('participants as p','p.id','=','s.participant_id')->join('registrations as r','r.id','=','s.registration_id')->join('attendance_records as a','a.id','=','s.attendance_record_id')->leftJoin('certificates as c',function($j){$j->on('c.participant_id','=','p.id')->whereNull('c.revoked_at');})->where('s.congress_edition_id',$e->id)->where('r.status','approved')->where('p.status','active')->whereColumn('s.occupant_version','p.occupant_version')->whereNull('s.voided_at')->whereNull('a.voided_at')->select('p.id','p.occupant_version','s.id as submission_id','p.full_name','s.preferred_certificate_name','r.reference_code', 'c.id as certificate_id','c.status',DB::raw("(SELECT status FROM email_messages em WHERE em.certificate_id=c.id AND em.kind='certificate_issued' ORDER BY em.id DESC LIMIT 1) AS email_status"))->orderBy('p.id'),$filters,['p.full_name','s.preferred_certificate_name','r.reference_code'],'p.full_name','p.id',fn($q,$s)=>$s==='not_issued'?$q->whereNull('c.id'):$q->where('c.status',$s))->paginate(25)->withQueryString():null;
+        return Inertia::render('admin/certificates',['edition'=>$e?->title,'editionId'=>$e?->id,'canIssue'=>$r->user()->can('mritcong.admin')||($e&&$r->user()->can('mritcong.certificate.support',$e->id)),'template'=>$t?->title,'version'=>$t?->version??0,'layout'=>CertificatePdf::layout($t?json_decode($t->layout,true,512,JSON_THROW_ON_ERROR):[]),'enabled'=>$e?$this->enabled($e->id):false,'admin'=>$r->user()->can('mritcong.admin'),'rows'=>$rows,'listFilters'=>$filters,'csrf'=>csrf_token(),]);
     }
     private function preparedArtwork(Request $r): string {
         $art=file_get_contents($r->file('artwork')->getRealPath());if(!is_string($art)) abort(422,'Artwork could not be read.');
@@ -60,10 +60,34 @@ final class CertificateController extends Controller
         return back(303);
     }
     public function issue(Request $r,int $participant) {
-        $v=$r->validate(['confirmed'=>'accepted','reason'=>'required|string|max:1000']);
-        app(\App\Services\CertificateIssuance::class)->issue($participant,$r->user(),$v['reason']);
+        $v=$r->validate(['confirmed'=>'accepted','reason'=>'required|string|max:1000','edition_id'=>'sometimes|required|integer|min:1','occupant_version'=>'required_with:edition_id|integer|min:1','submission_id'=>'required_with:edition_id|integer|min:1']);
+        app(\App\Services\CertificateIssuance::class)->issue($participant,$r->user(),$v['reason'],null,isset($v['edition_id'])?(int)$v['edition_id']:null,isset($v['occupant_version'])?(int)$v['occupant_version']:null,isset($v['submission_id'])?(int)$v['submission_id']:null);
         \App\Services\WorkspaceNotice::success('Certificate issuance completed. Check the delivery status separately.');
         return back(303);
+    }
+    /** Bounded batch, each certificate uses the same transactional issuance path. */
+    public function issueSelected(Request $r) {
+        $e=$this->current();$this->staff($r,$e,'support');abort_unless($e,409);
+        $v=$r->validate(['edition_id'=>'required|integer|min:1','confirmed'=>'accepted','reason'=>'required|string|max:1000',
+            'attendees'=>'required|array|min:1|max:10','attendees.*'=>'required|array:participant_id,occupant_version,submission_id',
+            'attendees.*.participant_id'=>'required|integer|min:1|distinct','attendees.*.occupant_version'=>'required|integer|min:1',
+            'attendees.*.submission_id'=>'required|integer|min:1']);
+        abort_unless((int)$v['edition_id']===(int)$e->id,409,'Congress changed. Refresh the list.');
+        abort_unless($this->enabled($e->id)&&$this->template($e->id),409,'Enable certificate issuance and publish artwork first.');
+        $results=[];
+        foreach($v['attendees'] as $selection){
+            $id=(int)$selection['participant_id'];
+            try{
+                app(\App\Services\CertificateIssuance::class)->issue($id,$r->user(),trim($v['reason']),null,(int)$e->id,(int)$selection['occupant_version'],(int)$selection['submission_id']);
+                $results[]=['participant_id'=>$id,'status'=>'ready','message'=>'Issued or already issued. Check email delivery separately.'];
+            }catch(\Symfony\Component\HttpKernel\Exception\HttpExceptionInterface $ex){
+                $results[]=['participant_id'=>$id,'status'=>'not_completed','message'=>match($ex->getStatusCode()){
+                    403=>'Permission changed.',404,409=>'No longer eligible, details changed, or issuance is not ready. Refresh and review.',422=>'Certificate artwork or name needs review.',default=>'Could not complete issuance. Refresh and review.'}];
+            }catch(\Throwable $ex){
+                report($ex);$results[]=['participant_id'=>$id,'status'=>'not_completed','message'=>'Issuance could not be confirmed. Refresh before retrying.'];
+            }
+        }
+        return $this->noStore(response()->json(['results'=>$results]));
     }
     public function resend(Request $r,int $certificate) {
         $v=$r->validate(['confirmed'=>'accepted','reason'=>'required|string|max:500']);

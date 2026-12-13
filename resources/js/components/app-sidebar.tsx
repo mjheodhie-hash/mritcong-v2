@@ -29,7 +29,7 @@ function SidebarContents() {
         <SidebarContent className="gap-3 py-3">
             {workspace && <NavMain label="Overview" items={[{ title: 'Dashboard', href: dashboard(), icon: LayoutGrid }]} />}
             {(admin || workspace?.role === 'registration_committee') && <>
-                <NavMain label="Registration" items={[{title:'Registrations and Payments',href:'/manage/registrations',icon:ClipboardList},{title:'Attendee Status',href:'/manage/attendee-status',icon:UsersRound}]} />
+                <NavMain label="Registration" items={[{title:'Registrations and Payments',href:'/manage/registrations',icon:ClipboardList},{title:'Attendee Registry',href:'/manage/attendee-status',icon:UsersRound}]} />
                 <NavMain label="Congress day" items={[{title:'Attendance & QR Scanner',href:'/manage/attendance',icon:ScanLine}]} />
                 <NavMain label="After the congress" items={[{title:'Evaluation',href:'/manage/evaluation',icon:FileText},{title:'Certificates',href:'/manage/certificates',icon:Award},{title:'Reports',href:'/manage/reports',icon:ChartNoAxesCombined}]} />
             </>}

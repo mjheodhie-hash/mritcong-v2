@@ -25,3 +25,11 @@ Route::middleware(['auth','verified','can:mritcong.admin'])->group(function () {
     Route::get('/admin/system-customization', [\App\Http\Controllers\Admin\SystemCustomizationController::class,'index'])->name('admin.system-customization.index');
     Route::post('/admin/system-customization', [\App\Http\Controllers\Admin\SystemCustomizationController::class,'publish'])->middleware('throttle:6,1')->name('admin.system-customization.publish');
 });
+
+Route::prefix('track-registration')->controller(\App\Http\Controllers\RegistrationTrackingController::class)->group(function(){
+    Route::get('/','show')->middleware('throttle:30,1,tracking-show:')->name('tracking.show');
+    Route::post('/acknowledge','acknowledge')->middleware('throttle:10,1,tracking-ack:')->block(10,10);
+    Route::post('/request','requestCode')->middleware('throttle:5,1,tracking-request:')->block(10,10);
+    Route::post('/verify','verifyCode')->middleware('throttle:10,1,tracking-verify:')->block(10,10);
+    Route::post('/restart','restart')->middleware('throttle:10,1,tracking-restart:')->block(10,10);
+});

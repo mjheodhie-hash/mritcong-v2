@@ -17,9 +17,10 @@ class PersonnelPrivacy
             ->where('audience', 'personnel')
             ->where('status', 'published');
 
-        $policy = ($lock ? $query->lockForUpdate() : $query)->first();
+        $policy = app(RegistrationPrivacy::class)->allAudiences($lock)
+            ?? ($lock ? $query->lockForUpdate() : $query)->first();
 
-        if (! $policy || ! hash_equals($policy->content_hash, hash('sha256', $policy->content))) {
+        if (! $policy || blank($policy->content) || ! hash_equals($policy->content_hash, hash('sha256', $policy->content))) {
             return null;
         }
 

@@ -20,25 +20,23 @@ try {
     if (config('session.driver') !== 'database' || config('queue.default') !== 'database' || config('cache.default') !== 'database') {
         stopDeployment('use the database session, queue and cache stores');
     }
-    $qa = config('mail.qa.enabled');
-    $live = config('mail.qa.live_enabled', false);
-    if (!is_bool($qa) || !is_bool($live) || ($qa && $live)) stopDeployment('invalid or conflicting hosted mail switches');
-    if ($qa || $live) {
+    $mail = filled(config('mail.operational.not_before')) || filled(config('mail.mailers.resend.key'));
+    if ($mail) {
         if (!DeliveryTransport::configured() || config('mritcong-delivery.enabled') !== true
             || config('mritcong-invitations.enabled') !== true
             || (int) config('queue.connections.database.retry_after') <= 60
             || !in_array(config('queue.connections.database.connection'), [null, 'pgsql'], true)
             || config('queue.connections.database.table') !== 'jobs'
             || config('hashing.driver') !== 'argon2id' || !in_array('argon2id', password_algos(), true)) {
-            stopDeployment('invalid scoped hosted mail or queue configuration');
+            stopDeployment('invalid Resend or queue configuration');
         }
     } elseif (config('mritcong-delivery.enabled') !== false || config('mritcong-invitations.enabled') !== false) {
-        stopDeployment('mail delivery flags require an explicitly enabled hosted mail mode');
+        stopDeployment('mail delivery is not configured');
     }
     // Resolve the actual key without displaying it; invalid key lengths fail closed.
     app('encrypter');
     $disk = Storage::disk('local');
-    $summary = DB::transaction(function () use ($disk, $qa, $live) {
+    $summary = DB::transaction(function () use ($disk, $mail) {
         DB::statement('SET TRANSACTION READ ONLY');
         $expected = array_map(fn ($f) => basename($f, '.php'), glob(database_path('migrations/*.php')));
         $actual = DB::table('migrations')->pluck('migration')->all();
@@ -46,12 +44,9 @@ try {
         if ($expected !== $actual) stopDeployment('database migration history does not match this release; inspect before migrating');
         $admins = DB::table('users')->where('account_type', 'super_admin')->where('is_active', true)->whereNotNull('email_verified_at')->count();
         if ($admins !== 1 || !app(\App\Services\PersonnelPrivacy::class)->current()) stopDeployment('verified active administrator or valid published personnel privacy notice missing');
-        if (($qa || $live) && !QaMailPolicy::current()->allowsEdition(DB::table('congress_editions')->where('status','published')->where('is_current',true)->first())) {
-            stopDeployment('designated congress must be the published current edition');
-        }
-        if ($live) {
+        if ($mail) {
             $privacy = app(\App\Services\RegistrationPrivacy::class);
-            if (!$privacy->valid($privacy->unified())) stopDeployment('publish the approved unified registration privacy policy before live mail');
+            if (!$privacy->valid($privacy->unified())) stopDeployment('publish the approved unified registration privacy policy before enabling email');
         }
         $paths = 0; $missing = 0;
         foreach ([['registration_files','storage_path'],['competition_submissions','storage_path'],['certificate_templates','artwork_path'],['certificates','storage_path'],['edition_payment_methods','payment_qr_path']] as [$table,$column]) {

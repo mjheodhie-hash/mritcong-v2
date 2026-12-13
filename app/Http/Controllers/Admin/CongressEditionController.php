@@ -29,6 +29,7 @@ class CongressEditionController extends Controller
     /** Deployment-only designation; never accept a QA marker from the browser. */
     private function qaCreationNumber(): ?int
     {
+        if (!app()->environment('testing')) return null;
         $value = config('mail.qa.creation_edition_number');
         if ($value === null || $value === '') return null;
         if (!is_int($value) && !is_string($value)) abort(503, 'Invalid QA edition configuration.');
@@ -186,7 +187,7 @@ class CongressEditionController extends Controller
             $qa = str_starts_with($row->slug, 'qa-');
             $reason = null;
             if ($qa) {
-                if (config('mail.qa.enabled') || config('mail.qa.live_enabled') || config('mritcong-delivery.enabled') || config('mritcong-invitations.enabled')) {
+                if (app()->environment('testing') && (config('mail.qa.enabled') || config('mail.qa.live_enabled') || config('mritcong-delivery.enabled') || config('mritcong-invitations.enabled'))) {
                     throw ValidationException::withMessages(['confirmed' => 'Disable both hosted email modes and both delivery flags, then deploy those settings before retiring a QA congress.']);
                 }
                 $reason = $request->validate(['reason' => 'required|string|min:10|max:500'])['reason'];

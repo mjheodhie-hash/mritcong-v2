@@ -53,6 +53,17 @@ final class PublicHomeTest extends IntegrationTestCase
         ],$extra));
     }
 
+    public function test_configured_public_host_does_not_expose_personnel_routes(): void
+    {
+        config(['mritcong-access.public_host'=>'public.example.invalid','mritcong-access.personnel_host'=>'staff.example.invalid']);
+        $this->get('http://public.example.invalid/')->assertOk();
+        $this->get('http://public.example.invalid/track-registration')->assertOk();
+        $this->get('http://public.example.invalid/login')->assertNotFound();
+        $this->get('http://public.example.invalid/dashboard')->assertNotFound();
+        $this->get('http://public.example.invalid/manage/attendee-status')->assertNotFound();
+        $this->get('http://unknown.example.invalid/')->assertNotFound();
+    }
+
     public function test_empty_or_draft_only_database_does_not_announce_a_congress(): void
     {
         $this->edition(101,'draft');

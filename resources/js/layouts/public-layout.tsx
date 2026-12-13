@@ -1,9 +1,7 @@
-import { Link, usePage } from '@inertiajs/react';
 import { ChevronDown, Menu, Trophy, UserRound, UsersRound, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { PropsWithChildren } from 'react';
 import MritcongBrand from '@/components/mritcong-brand';
-import { dashboard, login } from '@/routes';
 
 const sections = [
     { label: 'Home', id: 'home' },
@@ -14,15 +12,12 @@ const sections = [
 ];
 
 export default function PublicLayout({ children }: PropsWithChildren) {
-    const { auth } = usePage().props;
     const [mobileOpen, setMobileOpen] = useState(false);
     const [registerOpen, setRegisterOpen] = useState(false);
     const header = useRef<HTMLElement>(null);
     const registerGroup = useRef<HTMLDivElement>(null);
     const registerButton = useRef<HTMLButtonElement>(null);
     const mobileButton = useRef<HTMLButtonElement>(null);
-    const personnelLabel = auth.user ? 'Dashboard' : 'Personnel Login';
-    const personnelHref = auth.user ? dashboard() : login();
 
     function closeNavigation() {
         setRegisterOpen(false);
@@ -45,7 +40,7 @@ export default function PublicLayout({ children }: PropsWithChildren) {
                 mobileButton.current?.focus();
             }
         }
-        const desktop = window.matchMedia('(min-width: 1101px)');
+        const desktop = window.matchMedia('(min-width: 1201px)');
         function onResize() {
             setMobileOpen(false);
             setRegisterOpen(false);
@@ -86,6 +81,7 @@ export default function PublicLayout({ children }: PropsWithChildren) {
                         {sections.map(({ label, id }) => (
                             <a key={id} className="mrit-nav-link" href={`/#${id}`} onClick={closeNavigation}>{label}</a>
                         ))}
+                        <a className="mrit-nav-link" href="/track-registration" onClick={closeNavigation}>Track Registration</a>
                         <div className="mrit-register-group" ref={registerGroup}>
                             <button
                                 type="button"
@@ -112,7 +108,6 @@ export default function PublicLayout({ children }: PropsWithChildren) {
                                 </a>
                             </div>
                         </div>
-                        <Link href={personnelHref} className="mrit-button mrit-button--primary" onClick={closeNavigation}>{personnelLabel}</Link>
                     </nav>
                 </div>
             </header>
@@ -127,7 +122,6 @@ export default function PublicLayout({ children }: PropsWithChildren) {
                             <a href="/#schedule">Schedule</a>
                             <a href="/#how">How it Works</a>
                             <a href="/#register">Register</a>
-                            <Link href={personnelHref}>{personnelLabel}</Link>
                         </nav>
                     </div>
                     <div className="mrit-footer-bottom">

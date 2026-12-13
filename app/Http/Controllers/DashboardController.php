@@ -44,10 +44,11 @@ final class DashboardController extends Controller
             $delivery = ['ready' => app(\App\Services\CongressDelivery::class)->ready(), 'enabled' => config('mritcong-delivery.enabled') === true, 'counts' => []];
             foreach (['pending', 'sending', 'accepted', 'uncertain', 'failed', 'cancelled'] as $status) $delivery['counts'][$status] = (int) ($counts[$status] ?? 0);
         }
-        $registrationMetrics = $competitionMetrics = $registrationCharts = $competitionCharts = null;
+        $registrationMetrics = $competitionMetrics = $registrationCharts = $competitionCharts = $attendeeAnalytics = null;
         if ($edition = $workspace['currentCongress']) {
             $id=$edition['id'];
             if ($request->user()->can('mritcong.registration.reports',$id)) {
+                $attendeeAnalytics=app(\App\Services\AttendeeAnalytics::class)->build($request,(int)$id);
                 $r=DB::table('registrations')->where('congress_edition_id',$id);
                 $p=DB::table('participants as p')->join('registrations as r','r.id','=','p.registration_id')->where('r.congress_edition_id',$id)->where('r.status','approved')->where('p.status','active');
                 $present=(clone $p)->whereExists(fn($q)=>$q->selectRaw('1')->from('attendance_records as a')->whereColumn('a.participant_id','p.id')->whereColumn('a.occupant_version','p.occupant_version')->whereNull('a.voided_at'));
@@ -66,16 +67,32 @@ final class DashboardController extends Controller
                 $c=DB::table('competition_registrations')->where('congress_edition_id',$id);
                 $competitionMetrics=['entries'=>(clone $c)->count(),'pending'=>(clone $c)->whereIn('status',['pending','on_hold'])->count(),'approved'=>(clone $c)->where('status','approved')->count()];
                 $entries=DB::table('competition_registrations as cr')->join('competition_versions as v','v.id','=','cr.competition_version_id')->where('cr.congress_edition_id',$id);
-                $byContest=(clone $entries)->select('v.title')->selectRaw('count(*) as total')->groupBy('v.title')->orderByDesc('total')->orderBy('v.title')->get();
+                $competitionFilters=$request->validate([
+                    'comp_contests'=>'sometimes|array|max:100','comp_contests.*'=>'integer|distinct|min:1',
+                    'comp_schools'=>'sometimes|array|max:100','comp_schools.*'=>'integer|distinct|min:1',
+                    'comp_statuses'=>'sometimes|array|max:5','comp_statuses.*'=>'distinct|in:pending,on_hold,approved,rejected,cancelled',
+                    'comp_formats'=>'sometimes|array|max:2','comp_formats.*'=>'distinct|in:individual,team',
+                ])+['comp_contests'=>[],'comp_schools'=>[],'comp_statuses'=>[],'comp_formats'=>[]];
+                foreach(['comp_contests','comp_schools'] as $key)$competitionFilters[$key]=array_map('strval',$competitionFilters[$key]);
+                $competitionOptions=[
+                    'contests'=>(clone $entries)->selectRaw('cr.competition_id::text as value, min(v.title) as label')->groupBy('cr.competition_id')->orderBy('label')->orderBy('value')->get(),
+                    'schools'=>(clone $entries)->selectRaw('cr.institution_id::text as value, min(cr.institution_name_snapshot) as label')->groupBy('cr.institution_id')->orderBy('label')->orderBy('value')->get(),
+                ];
+                foreach(['comp_contests'=>'cr.competition_id','comp_schools'=>'cr.institution_id','comp_statuses'=>'cr.status','comp_formats'=>'v.format'] as $key=>$column){
+                    if($competitionFilters[$key])$entries->whereIn($column,$competitionFilters[$key]);
+                }
+                $byContest=(clone $entries)->selectRaw('cr.competition_id, min(v.title) as title, count(*) as total')->groupBy('cr.competition_id')->orderByDesc('total')->orderBy('title')->orderBy('cr.competition_id')->get();
                 $competitionCharts=[
-                    'statuses'=>(clone $c)->select('status')->selectRaw('count(*) as total')->groupBy('status')->get()->map(fn($row)=>['status'=>$row->status,'total'=>(int)$row->total])->values(),
+                    'filters'=>$competitionFilters,'options'=>$competitionOptions,'matching'=>(clone $entries)->count(),
+                    'statuses'=>(clone $entries)->select('cr.status')->selectRaw('count(*) as total')->groupBy('cr.status')->get()->map(fn($row)=>['status'=>$row->status,'total'=>(int)$row->total])->values(),
                     'contests'=>$byContest->take(8)->map(fn($row)=>['label'=>$row->title,'total'=>(int)$row->total])->values(),
                     'remainingContests'=>(int)$byContest->skip(8)->sum('total'),
+                    'allContests'=>$byContest->map(fn($row)=>['label'=>$row->title,'total'=>(int)$row->total])->values(),
                     'formats'=>(clone $entries)->select('v.format')->selectRaw('count(*) as total')->groupBy('v.format')->get()->map(fn($row)=>['label'=>$row->format,'total'=>(int)$row->total])->values(),
-                    'members'=>DB::table('competition_members as m')->join('competition_registrations as cr','cr.id','=','m.competition_registration_id')->join('participants as p','p.id','=','m.participant_id')->where('cr.congress_edition_id',$id)->where('cr.status','approved')->whereNull('m.removed_at')->where('p.status','active')->whereColumn('p.occupant_version','m.occupant_version')->select('m.member_role')->selectRaw('count(*) as total')->groupBy('m.member_role')->get()->map(fn($row)=>['label'=>$row->member_role,'total'=>(int)$row->total])->values(),
+                    'members'=>DB::table('competition_members as m')->join('competition_registrations as cr','cr.id','=','m.competition_registration_id')->join('participants as p','p.id','=','m.participant_id')->join('registrations as r','r.id','=','p.registration_id')->whereIn('cr.id',(clone $entries)->select('cr.id'))->where('cr.congress_edition_id',$id)->where('r.congress_edition_id',$id)->where('cr.status','approved')->where('r.status','approved')->whereNull('m.removed_at')->where('p.status','active')->whereColumn('p.occupant_version','m.occupant_version')->select('m.member_role')->selectRaw('count(*) as total')->groupBy('m.member_role')->get()->map(fn($row)=>['label'=>$row->member_role,'total'=>(int)$row->total])->values(),
                 ];
             }
         }
-        return Inertia::render('dashboard', ['workspace' => $workspace, 'stats' => $stats, 'recentCongresses' => $recent,'registrationMetrics'=>$registrationMetrics,'competitionMetrics'=>$competitionMetrics,'history'=>$history,'delivery'=>$delivery,'registrationCharts'=>$registrationCharts,'competitionCharts'=>$competitionCharts]);
+        return Inertia::render('dashboard', ['workspace' => $workspace, 'stats' => $stats, 'recentCongresses' => $recent,'registrationMetrics'=>$registrationMetrics,'competitionMetrics'=>$competitionMetrics,'history'=>$history,'delivery'=>$delivery,'registrationCharts'=>$registrationCharts,'attendeeAnalytics'=>$attendeeAnalytics,'competitionCharts'=>$competitionCharts,'institutionRequestCount'=>$workspace['role']==='system_administrator'?DB::table('institutions')->where('is_active',false)->whereNotNull('directory_requested_at')->count():0]);
     }
 }

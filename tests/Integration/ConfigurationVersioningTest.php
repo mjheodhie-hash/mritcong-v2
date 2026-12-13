@@ -426,6 +426,36 @@ final class ConfigurationVersioningTest extends IntegrationTestCase
         $this->assertDatabaseHas('edition_settings',['congress_edition_id'=>$id,'status'=>'published','public_individual_enabled'=>true,'public_bulk_enabled'=>true,'bulk_substitution_enabled'=>true,'internal_participant_enabled'=>true,'walk_in_enabled'=>true]);
     }
 
+    public function test_deadline_based_settings_remove_registration_switches(): void
+    {
+        $this->actingAs($this->admin);
+        $id=$this->createDraft();
+        $this->saveSettings($id,['automatic_registration'=>true,'regular_fee'=>'0.00','registration_terms'=>'TEST ONLY terms','no_refund_policy'=>'TEST ONLY refund',
+            'individual_closes_at'=>'2035-01-20T09:00','bulk_closes_at'=>'2035-01-20T10:00','walk_in_enabled'=>true]);
+        $draft=DB::table('edition_settings')->where('congress_edition_id',$id)->where('status','draft')->sole();
+        self::assertTrue((bool)$draft->automatic_registration);
+        self::assertNull($draft->individual_opens_at);
+        self::assertNull($draft->bulk_opens_at);
+        self::assertNull($draft->competition_closes_at);
+        self::assertFalse((bool)$draft->walk_in_enabled);
+        $this->publishSettings($id);
+        $this->assertDatabaseHas('edition_settings',['id'=>$draft->id,'status'=>'published','automatic_registration'=>true,'public_individual_enabled'=>true,'public_bulk_enabled'=>true,'public_competition_enabled'=>true,'internal_participant_enabled'=>true,'internal_competition_enabled'=>true]);
+        $this->postJson(self::URL.'/'.$id.'/publish',['revision'=>$this->revision($id),'confirmed'=>true])->assertRedirect(self::URL);
+        $content='TEST ONLY registration privacy';
+        DB::table('privacy_policies')->insert(['audience'=>'participant','title'=>\App\Services\RegistrationPrivacy::TITLE,'version'=>1,'content'=>$content,'content_hash'=>hash('sha256',$content),'status'=>'published','created_by'=>$this->admin->id,'published_by'=>$this->admin->id,'published_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);
+        $service=app(\App\Services\IndividualRegistration::class);
+        self::assertNotNull($service->configuration(false,'individual'));
+        self::assertNotNull($service->configuration(false,'bulk'));
+        $competition=['format'=>'individual','min_members'=>1,'max_members'=>1,'opens'=>'2035-01-19T09:00','mechanics'=>'TEST ONLY mechanics','terms'=>'TEST ONLY terms','refund'=>'TEST ONLY refund','expected_version'=>0,'free_confirmed'=>true,'confirmed'=>true];
+        $this->postJson('/manage/competitions/publish',$competition+['title'=>'TEST ONLY Alpha','closes'=>'2035-01-20T09:00'])->assertRedirect('/manage/competitions');
+        $this->postJson('/manage/competitions/publish',$competition+['title'=>'TEST ONLY Beta','closes'=>'2035-01-20T10:00'])->assertRedirect('/manage/competitions');
+        $this->get('/register/competition')->assertOk()->assertViewHas('config',fn($config)=>$config['versions']->count()===2);
+        $this->travelTo(Carbon::parse('2035-01-20 09:00','Asia/Manila'));
+        self::assertNull($service->configuration(false,'individual'));
+        self::assertNotNull($service->configuration(false,'bulk'));
+        $this->get('/register/competition')->assertOk()->assertViewHas('config',fn($config)=>$config['versions']->pluck('title')->all()===['TEST ONLY Beta']);
+    }
+
     public function test_attendance_requires_no_configurable_window(): void
     {
         $this->actingAs($this->admin);

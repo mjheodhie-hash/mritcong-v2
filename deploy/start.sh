@@ -5,17 +5,12 @@ fail(){ printf '%s\n' "Startup blocked: $1" >&2; exit 1; }
 [[ "${PORT:-8080}" == 8080 ]] || fail 'Set PORT=8080.'
 [[ "${APP_ENV:-}" == production && "${APP_DEBUG:-}" == false ]] || fail 'Use production and debug=false.'
 [[ "${SESSION_SECURE_COOKIE:-}" == true ]] || fail 'Secure cookies are required.'
-# The default Laravel mailer remains in memory; only explicitly scoped outbox jobs can use Brevo.
+# Generic Laravel mail remains in memory; only new, scoped Resend jobs are sent.
 [[ "${MAIL_MAILER:-}" == array ]] || fail 'Default mailer must remain array.'
 mail_queue=''
-case "${MRITCONG_QA_MAIL_ENABLED:-false}:${MRITCONG_LIVE_MAIL_ENABLED:-false}" in
-    false:false) [[ "${MRITCONG_DELIVERY_ENABLED:-false}" == false && "${MRITCONG_INVITATIONS_ENABLED:-false}" == false ]] || fail 'Keep delivery flags disabled when both hosted mail modes are off.' ;;
-    true:false) mail_queue='mritcong-qa-mail' ;;
-    false:true) mail_queue='mritcong-live-mail'; [[ -z "${MRITCONG_QA_CREATION_EDITION_NUMBER:-}" ]] || fail 'Clear QA edition creation designation for live mail.' ;;
-    *) fail 'Choose at most one hosted mail mode.' ;;
-esac
-if [[ -n "$mail_queue" ]]; then
-    [[ "${MRITCONG_DELIVERY_ENABLED:-false}" == true && "${MRITCONG_INVITATIONS_ENABLED:-false}" == true && -n "${BREVO_API_KEY:-}" ]] || fail 'Hosted mail requires both delivery flags and a Brevo API key.'
+if [[ -n "${MRITCONG_MAIL_NOT_BEFORE:-}" || -n "${RESEND_API_KEY:-}" ]]; then
+    [[ -n "${RESEND_API_KEY:-}" && -n "${MRITCONG_MAIL_NOT_BEFORE:-}" ]] || fail 'Resend requires a key and UTC cutover boundary.'
+    mail_queue='mritcong-mail'
 fi
 [[ -n "${APP_KEY:-}" && -n "${DB_PASSWORD:-}" ]] || fail 'Missing required application or database secret.'
 [[ "${APP_URL:-}" =~ ^https://[a-zA-Z0-9-]+\.up\.railway\.app/?$ ]] || fail 'Set APP_URL to the exact generated HTTPS Railway domain.'
@@ -54,7 +49,16 @@ unset MRITCONG_PREVIEW_PASSWORD MRITCONG_DB_CA_PEM
 mkdir -p storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs bootstrap/cache
 chown -R www-data:www-data storage bootstrap/cache
 chmod 750 storage/app/private
-# No migration, seed, key generation or automatic outbox recovery on startup.
+# Ordinary startup never migrates. Explicit, restricted release operation only.
+case "${MRITCONG_RELEASE_MIGRATION:-}" in
+    '') ;;
+    apply-26-after-backup)
+        [[ "${MRITCONG_PUBLIC_ACCESS:-false}" == false && -z "$mail_queue" ]] || fail 'Restrict public access and disable Resend before migration.'
+        runuser -u www-data -- php deploy/release-migrations.php --apply --backup-confirmed
+        ;;
+    *) fail 'Unknown release migration instruction.' ;;
+esac
+# No seed, key generation or automatic outbox recovery on startup.
 runuser -u www-data -- php deploy/preflight.php
 
 # Ensure Apache uses only the PHP-compatible MPM.

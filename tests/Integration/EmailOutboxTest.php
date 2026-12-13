@@ -324,6 +324,36 @@ final class EmailOutboxTest extends IntegrationTestCase
         self::assertSame('array',config('mail.default'));
     }
 
+    public function test_operational_resend_uses_current_edition_without_recipient_allowlist(): void
+    {
+        $old = $this->issue('old@example.invalid');
+        $this->travelTo(now()->addMinute());
+        $http = new \Illuminate\Http\Client\Factory;
+        $http->preventStrayRequests();
+        $http->fake(['https://api.resend.com/emails' => \Illuminate\Http\Client\Factory::response(['id'=>'resend-test-id'],201)]);
+        app()->instance(\Illuminate\Http\Client\Factory::class,$http);
+        config(['mail.default'=>'array','mail.mailers'=>['array'=>['transport'=>'array'],'resend'=>['transport'=>'mritcong-resend','key'=>'TEST ONLY']],
+            'mail.operational.not_before'=>now()->utc()->format('Y-m-d\TH:i:s\Z'), 'mritcong-access.personnel_host'=>'staff.example.com']);
+        Mail::purge('resend');
+        self::assertTrue(app(CommitteeInvitations::class)->readiness()['ready']);
+        $this->runJob($old);
+        self::assertSame('pending',$old->fresh()->status->value);
+        self::assertCount(0,$http->recorded());
+        $message=$this->issue('newperson@example.invalid');
+        $job=Queue::connection('database')->pop(\App\Services\QaMailPolicy::OPERATIONAL_QUEUE);
+        self::assertNotNull($job);
+        $job->fire();
+        $this->runJob($message);
+        $this->assertTerminal($message,'accepted');
+        self::assertCount(1,$http->recorded());
+        self::assertSame(['newperson@example.invalid'],$http->recorded()[0][0]->data()['to']);
+        self::assertStringContainsString('https://staff.example.com/personnel/invitations/', $http->recorded()[0][0]->data()['html']);
+        $this->assertDatabaseHas('email_delivery_attempts',['email_message_id'=>$message->id,'provider'=>'resend','provider_message_id'=>'resend-test-id','status'=>'accepted']);
+        self::assertSame(1,DB::table('jobs')->where('queue','default')->count());
+        DB::table('congress_editions')->where('id',$this->edition)->update(['slug'=>'qa-old-setup']);
+        self::assertFalse(app(CommitteeInvitations::class)->readiness()['ready']);
+    }
+
     public function test_transport_exception_is_uncertain_and_never_automatically_retried(): void
     {
         $message = $this->issue();

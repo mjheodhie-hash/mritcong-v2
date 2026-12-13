@@ -84,7 +84,7 @@
 .mrit-site-footer a:hover { color: var(--brand-tint); text-decoration: underline; text-underline-offset: 4px; }
 .mrit-site-footer a:focus-visible, .mrit-section--forest a:focus-visible { outline-color: var(--brand-tint); }
 .mrit-footer-bottom { margin-top: 28px; padding-top: 20px; border-top: 1px solid rgb(255 255 255 / .2); }
-@media (max-width: 1100px) {
+@media (max-width: 1200px) {
     .mrit-nav-toggle { display: grid; }
     .mrit-nav { display: none; position: absolute; top: 100%; inset-inline: 0; flex-direction: column; align-items: stretch; gap: 4px; background: var(--card); padding: 12px 28px 20px; border-bottom: 1px solid var(--border); box-shadow: 0 10px 30px rgb(3 41 2 / .10); max-height: calc(100dvh - 68px); overflow-y: auto; }
     .mrit-nav.is-open { display: flex; }

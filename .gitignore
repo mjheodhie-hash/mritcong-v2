@@ -83,3 +83,6 @@ yarn-error.log
 !/tests/Integration/fixtures/r9b/shared.xlsx
 !/tests/Integration/fixtures/r9b/inline.xlsx
 !/tests/Integration/fixtures/r9b/formula.xlsx
+
+# Generated fictional roster fixtures for automated development and documentation only.
+!/tests/Integration/fixtures/synthetic-rosters/*.csv

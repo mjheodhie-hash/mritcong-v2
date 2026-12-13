@@ -39,11 +39,11 @@ class HandleInertiaRequests extends Middleware
         return [
             ...parent::share($request),
             'name' => config('app.name'),
-            'workspaceNotice' => fn () => $request->session()->get('workspace_notice'),
+            'workspaceNotice' => fn () => $request->attributes->get('mritcong.public_host') ? null : $request->session()->get('workspace_notice'),
             'auth' => [
-                'user' => $request->user(),
+                'user' => $request->attributes->get('mritcong.public_host') ? null : $request->user(),
             ],
-            'workspace' => fn () => app(WorkspaceContext::class)->forUser($request->user()),
+            'workspace' => fn () => $request->attributes->get('mritcong.public_host') ? null : app(WorkspaceContext::class)->forUser($request->user()),
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
         ];
     }

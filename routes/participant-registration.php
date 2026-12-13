@@ -52,6 +52,8 @@ Route::middleware(['auth','verified','can:mritcong.workspace'])
     Route::post('/publish',[\App\Http\Controllers\CertificateController::class,'publish'])
         ->middleware(['can:mritcong.admin','throttle:6,1,certificate-publish:']);
 
+    Route::post('/issue-selected',[\App\Http\Controllers\CertificateController::class,'issueSelected'])->middleware('throttle:6,1,certificate-batch:');
+
     Route::post('/{participant}/issue',[\App\Http\Controllers\CertificateController::class,'issue'])
         ->whereNumber('participant')
         ->middleware('throttle:30,1,certificate-issue:');
@@ -83,6 +85,9 @@ Route::post('/evaluation/submit',[\App\Http\Controllers\EvaluationController::cl
 Route::middleware(['auth','verified','can:mritcong.workspace'])->group(function(){
     Route::get('/manage/evaluation',[\App\Http\Controllers\EvaluationController::class,'index'])->name('evaluation.index');
     Route::get('/manage/attendee-status/export',[\App\Http\Controllers\EvaluationController::class,'attendeeStatus'])->middleware('throttle:15,1,attendee-status-export:')->name('attendee-status.export');
+    Route::post('/manage/attendees/{participant}/correct-profile',[RegistrationReviewController::class,'correctApprovedProfile'])->whereNumber('participant')->middleware('throttle:20,1,attendee-correction:');
+    Route::post('/manage/attendees/{participant}/issue-personal-ticket',[RegistrationReviewController::class,'issueMissingPersonalTicket'])->whereNumber('participant')->middleware('throttle:20,1,personal-ticket-issue:');
+    Route::post('/manage/attendees/{participant}/ticket-email',[RegistrationReviewController::class,'retryTicketEmail'])->whereNumber('participant')->middleware('throttle:10,1,ticket-email:');
     Route::get('/manage/attendee-status',[\App\Http\Controllers\EvaluationController::class,'attendeeStatus'])->name('attendee-status.index');
     Route::post('/manage/evaluation/publish',[\App\Http\Controllers\EvaluationController::class,'publish'])->middleware(['can:mritcong.admin','throttle:6,1']);
     Route::post('/manage/evaluation/{participant}/email',[\App\Http\Controllers\EvaluationController::class,'correctEmail'])->whereNumber('participant')->middleware('throttle:15,1,evaluation-correct-email:');
@@ -93,6 +98,7 @@ Route::middleware(['auth','verified','can:mritcong.workspace'])->group(function(
     Route::get('/manage/reports/print',[\App\Http\Controllers\CongressReportController::class,'printable'])->name('reports.print');
     Route::post('/manage/attendance/manual-search',[\App\Http\Controllers\AttendanceController::class,'manualSearch'])->middleware('throttle:60,1,attendance-manual-search:');
     Route::post('/manage/attendance/manual',[\App\Http\Controllers\AttendanceController::class,'manual'])->middleware('throttle:30,1,attendance-manual:');
+    Route::get('/manage/attendees/{participant}/ticket',[\App\Http\Controllers\AttendanceController::class,'personalTicket'])->whereNumber('participant')->middleware('throttle:60,1')->name('attendees.ticket');
     Route::get('/manage/attendance',[\App\Http\Controllers\AttendanceController::class,'index'])->name('attendance.index');
     Route::post('/manage/attendance/group-roster',[\App\Http\Controllers\AttendanceController::class,'groupRoster'])->middleware('throttle:60,1,group-roster:');
     Route::post('/manage/attendance/scan',[\App\Http\Controllers\AttendanceController::class,'scan'])->middleware('throttle:180,1')->name('attendance.scan');

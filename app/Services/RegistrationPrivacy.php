@@ -8,10 +8,19 @@ use Illuminate\Support\Facades\DB;
 final class RegistrationPrivacy
 {
     public const TITLE = 'Registration Privacy Policy';
+    public const ALL_AUDIENCES_TITLE = 'MRITCONG Privacy Notice';
+
+    public function allAudiences(bool $lock = false): ?object
+    {
+        $query = DB::table('privacy_policies')->whereNull('congress_edition_id')
+            ->where('audience', 'participant')->where('title', self::ALL_AUDIENCES_TITLE)
+            ->where('status', 'published');
+        return ($lock ? $query->lockForUpdate() : $query)->first();
+    }
 
     public function unified(): ?object
     {
-        return DB::table('privacy_policies')->whereNull('congress_edition_id')
+        return $this->allAudiences() ?? DB::table('privacy_policies')->whereNull('congress_edition_id')
             ->where('audience', 'participant')->where('title', self::TITLE)
             ->where('status', 'published')->first();
     }

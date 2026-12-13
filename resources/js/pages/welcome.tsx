@@ -1,3 +1,4 @@
+import TaskDialog from '@/components/task-dialog';
 import { Head } from '@inertiajs/react';
 import { ArrowRight, CalendarDays, ClipboardList, GraduationCap, Info, Mail, Phone, ExternalLink, ScanLine, Trophy, UserRound, UsersRound } from 'lucide-react';
 import PublicLayout from '@/layouts/public-layout';
@@ -34,7 +35,7 @@ export default function Welcome({ edition, registration, schedule, competitions,
                         <p className="mrit-lead">{edition?.theme || 'Your central platform for congress information, participant registration, competitions, attendance and evaluation.'}</p>
                         {edition && <div className="mrit-edition-meta"><span><CalendarDays size={18} aria-hidden="true" />{edition.congress_date ? 'Congress date: ' + dateLabel(edition.congress_date) : edition.legacy_date_range ? `Recorded dates: ${edition.legacy_date_range.start_date ? dateLabel(edition.legacy_date_range.start_date) : 'Unknown'} – ${edition.legacy_date_range.end_date ? dateLabel(edition.legacy_date_range.end_date) : 'Unknown'} (official date unconfirmed)` : 'Date not published'}</span>{edition.venue && <span>{edition.venue}</span>}{edition.host && <span>{edition.host}</span>}</div>}
                         <div className="mrit-actions">
-                            <a href="#register" className="mrit-button mrit-button--primary">Registration information <ArrowRight size={18} aria-hidden="true" /></a>
+                            <TaskDialog title="Choose how to register" description="Select the option that fits you. You will see the requirements before submitting." trigger={<button type="button" className="mrit-button mrit-button--primary">Register <ArrowRight size={18}/></button>}>{(['individual','bulk','competition'] as const).map(k=><a key={k} className="mrit-choice-link" href={'/register/'+k}><strong>{k==='individual'?'Individual registration':k==='bulk'?'Bulk registration':'Competition registration'}</strong><small>{registrationLabel(registration[k])}</small><ArrowRight size={16}/></a>)}</TaskDialog><a href="/track-registration" className="mrit-button mrit-button--outline">Track registration</a>
                             <a href="#about" className="mrit-button mrit-button--outline">Explore the congress</a>
                         </div>
                         <p className="mrit-availability"><Info size={17} aria-hidden="true" /> {edition?.status === 'archived' ? 'This congress has concluded. No upcoming congress is currently published.' : 'Check Registration Options for current availability.'}</p>

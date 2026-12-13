@@ -33,7 +33,7 @@ final class RegistrationEmailVerification
         $proof=self::proof($ticket,$e,$kind);
         if(!$proof||!hash_equals($proof->email,self::normalize($email)))throw ValidationException::withMessages(['email'=>'Verify the email address before submitting registration.']);
     }
-    public static function templateKind(string $kind): string {return $kind===EvaluationEmailAccess::KIND?'evaluation_email_verification':'registration_email_verification';}
+    public static function templateKind(string $kind): string {return match($kind){EvaluationEmailAccess::KIND=>'evaluation_email_verification','tracking'=>'tracking_email_verification',default=>'registration_email_verification'};}
     public static function normalize(string $email): string {return strtolower(trim($email));}
     public static function digest(string $key,string $email,string $code): string {return hash_hmac('sha256',$key.'|'.$email.'|'.$code,(string)config('app.key'));}
     public static function allowed(object $e,string $email,$at): bool
@@ -52,6 +52,7 @@ final class RegistrationEmailVerification
                 $p=EvaluationEmailAccess::candidate($e,$email);
                 if(!$p || (int)$p->id!==(int)($ticket['participant_id']??0) || (int)$p->occupant_version!==(int)($ticket['occupant_version']??0) || !hash_equals(EvaluationEmailAccess::revision($e,$p),$ticket['revision']))throw ValidationException::withMessages(['email'=>'Evaluation access is unavailable.']);
             }
+            if($kind==='tracking' && (int)(app(RegistrationPrivacy::class)->resolve((int)$e->id,'participant')?->id??0)!==(int)($ticket['policy_id']??-1))throw ValidationException::withMessages(['email'=>'The privacy notice changed. Start a new lookup.']);
             $q=DB::table('registration_email_verifications')->where('ticket_key',$ticket['key']);$old=$q->lockForUpdate()->first();
             if($old && ($old->verified_at || (int)$old->requests>=3 || CarbonImmutable::parse($old->requested_at)->gt(now()->subMinute())))throw ValidationException::withMessages(['email'=>'Please wait at least 60 seconds between requests. A maximum of three codes is allowed per registration.']);
             $limit=($kind===EvaluationEmailAccess::KIND?'evaluation-email:':'registration-email:').hash_hmac('sha256',$email,(string)config('app.key'));
@@ -60,6 +61,7 @@ final class RegistrationEmailVerification
             $requestId=(string)Str::uuid();$custom=app(SystemCustomization::class);$templateKind=self::templateKind($kind);$template=$custom->templateId($templateKind,(int)$e->id);
             $values=['email'=>$email,'request_id'=>$requestId,'email_template_version_id'=>$template,'sender_name'=>$custom->senderName($templateKind,(int)$e->id,$template),'code_hash'=>self::digest($ticket['key'],$email,$code),'attempts'=>0,'requests'=>(int)($old->requests??0)+1,'requested_at'=>now(),'expires_at'=>now()->addMinutes(10),'send_claimed_at'=>null,'updated_at'=>now()];
             if($kind===EvaluationEmailAccess::KIND)$values+=['participant_id'=>$ticket['participant_id'],'occupant_version'=>$ticket['occupant_version']];
+            if($kind==='tracking')$values+=['tracking_policy_id'=>$ticket['policy_id'],'tracking_acknowledged_at'=>CarbonImmutable::createFromTimestampUTC($ticket['acknowledged_at'])];
             if($old)$q->update($values);else DB::table('registration_email_verifications')->insert($values+['ticket_key'=>$ticket['key'],'congress_edition_id'=>$e->id,'kind'=>$kind,'revision'=>$ticket['revision'],'created_at'=>now()]);
             RateLimiter::hit($limit,86400);
             $job=new SendRegistrationVerification($ticket['key'],$requestId,$code);

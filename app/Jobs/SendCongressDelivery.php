@@ -40,7 +40,7 @@ final class SendCongressDelivery implements ShouldQueue
                 if (isset($content['html'])) {
                     $sent=Mail::mailer(DeliveryTransport::provider())->html($content['html'],function($mail)use($callback,$content){$callback($mail);$mail->getSymfonyMessage()->text($content['body']);});
                 } else $sent=Mail::mailer(DeliveryTransport::provider())->raw($content['body'],$callback);
-                if($sent!==null){$status='accepted';$code=null;if(DeliveryTransport::provider()==='brevo')$providerMessageId=$sent->getMessageId();}
+                if($sent!==null){$status='accepted';$code=null;if(in_array(DeliveryTransport::provider(), ['brevo','resend'], true))$providerMessageId=$sent->getMessageId();}
             }
         }catch(\Throwable){/* A transport failure may occur after acceptance. Never retry automatically. */}
         DB::transaction(function()use($m,$lease,$status,$code,$providerMessageId){

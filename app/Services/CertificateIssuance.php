@@ -14,14 +14,17 @@ final class CertificateIssuance
         return DB::table('participants as p')->join('registrations as r','r.id','=','p.registration_id')->join('evaluation_submissions as s',function($j){$j->on('s.participant_id','=','p.id')->on('s.registration_id','=','r.id')->on('s.occupant_version','=','p.occupant_version');})->join('attendance_records as a','a.id','=','s.attendance_record_id')->where('r.congress_edition_id',$edition)->where('r.status','approved')->where('p.id',$participant)->where('p.status','active')->whereNull('s.voided_at')->whereNull('a.voided_at')->whereColumn('a.occupant_version','p.occupant_version')->select('p.id','p.full_name','s.preferred_certificate_name','p.registration_id','p.occupant_version','s.id as submission_id','r.reference_code','r.kind','p.participant_code')->first();
     }
     public function valid(object $c): bool {$p=$this->eligible($c->congress_edition_id,$c->participant_id);return $c->status==='issued'&&$p&&(int)$p->occupant_version===(int)$c->occupant_version&&(int)$p->submission_id===(int)$c->evaluation_submission_id;}
-    public function issue(int $participant, ?User $actor = null, ?string $reason = null, ?int $submission = null, ?int $edition = null): void
+    public function issue(int $participant, ?User $actor = null, ?string $reason = null, ?int $submission = null, ?int $edition = null, ?int $expectedOccupant = null, ?int $expectedSubmission = null): void
     {
         abort_unless($actor || ($submission && $edition),403);
         $path='certificates/'.Str::uuid().'.pdf';$disk=Storage::disk('local');
-        try { DB::transaction(function()use($actor,$reason,$participant,$submission,$edition,$path,$disk){
+        try { DB::transaction(function()use($actor,$reason,$participant,$submission,$edition,$expectedOccupant,$expectedSubmission,$path,$disk){
             if($actor) abort_unless(DB::table('users')->where('id',$actor->id)->where('is_active',true)->whereNotNull('email_verified_at')->lockForUpdate()->first(),403);
             $e=app(IndividualAttendance::class)->current(true);abort_unless($e,409);
-            if($actor) abort_unless($actor->can('mritcong.admin')||$actor->can('mritcong.certificate.support',$e->id),403);
+            if($actor) {
+                abort_unless($actor->can('mritcong.admin')||$actor->can('mritcong.certificate.support',$e->id),403);
+                abort_if($edition!==null && (int)$e->id!==$edition,409,'Congress changed. Refresh the list.');
+            }
             elseif((int)$e->id!==$edition) return;
             $s=DB::table('edition_settings')->where('congress_edition_id',$e->id)->where('status','published')->first();
             if(!$actor && (!$s || !$s->certificate_generation_enabled)) return;
@@ -31,6 +34,7 @@ final class CertificateIssuance
             $deliver=(bool)$s->certificate_delivery_enabled;
             abort_if($deliver&&!app(CongressDelivery::class)->ready(),409,'Certificate delivery is not ready.');
             $p=$this->eligible($e->id,$participant);abort_unless($p,409,'Approval, attendance and evaluation are required.');
+            abort_if(($expectedOccupant!==null && (int)$p->occupant_version!==$expectedOccupant) || ($expectedSubmission!==null && (int)$p->submission_id!==$expectedSubmission),409,'Attendee or evaluation changed. Refresh the list.');
             if ($actor===null) {
                 if ((int)$p->submission_id!==$submission || DB::table('certificates')->where('participant_id',$participant)->exists()) return;
             }$existing=DB::table('certificates')->where('participant_id',$participant)->whereNull('revoked_at')->first();if($existing){abort_unless($this->valid($existing),409,'Existing certificate needs review.');return;}

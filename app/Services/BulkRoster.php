@@ -16,7 +16,7 @@ final class BulkRoster
     public static function parse(UploadedFile $file,array $c,?array $mapping=null,?int $worksheet=null): array {
         return self::parseBytes(self::bytes($file,$c),$c,$mapping,strtolower($file->getClientOriginalExtension()),$worksheet);
     }
-    private static function rows(string $bytes,array $c,bool $strict=false): array {
+    private static function rows(string $bytes,array $c,bool $strict=false, int $strictWidth=4): array {
         if(strlen($bytes)>min((int)$c['s']->roster_max_bytes,1048576)||!mb_check_encoding($bytes,'UTF-8')||str_contains($bytes,"\0"))self::fail('Roster must be UTF-8 text, maximum 1 MB.');
         $bytes=preg_replace('/^\xEF\xBB\xBF/','',$bytes);$rows=[];$width=null;
         foreach(preg_split('/\r\n|\n|\r/',$bytes) as $i=>$line){
@@ -24,7 +24,11 @@ final class BulkRoster
             if(!preg_match('/\A(?:"(?:[^"]|"")*"|[^",]*)(?:,(?:"(?:[^"]|"")*"|[^",]*))*\z/D',$line))self::fail('Malformed CSV quoting at row '.($i+1).'.');
             $row=array_map(fn($v)=>trim((string)$v),str_getcsv($line,',','"',''));
             if(!array_filter($row,fn($v)=>$v!==''))continue;
-            $row=$strict?array_slice(array_pad($row,4,''),0,4):$row;
+            if ($strict && $strictWidth===8 && $width===null) {
+                if (!array_filter(array_slice($row,0,4),fn($v)=>$v!=='')) continue;
+                $strictWidth=array_slice(array_pad($row,8,''),4,4)===self::DETAIL_COLUMNS ? 8 : 4;
+            }
+            $row=$strict?array_slice(array_pad($row,$strictWidth,''),0,$strictWidth):$row;
             if(!array_filter($row,fn($v)=>$v!==''))continue;
             $width??=count($row);
             if($width>30||count($row)!==$width)self::fail('Row '.($i+1).': inconsistent column count (maximum 30 columns).');
@@ -33,11 +37,11 @@ final class BulkRoster
         }
         if(!$rows)self::fail('Roster is empty.');return $rows;
     }
-    private static function document(string $bytes,array $c,string $format,?int $worksheet,bool $inspect,bool $strict=false): array {
+    private static function document(string $bytes,array $c,string $format,?int $worksheet,bool $inspect,bool $strict=false, int $strictWidth=4): array {
         if(strlen($bytes)>min((int)$c['s']->roster_max_bytes,1048576))self::fail('Roster exceeds the file size limit.');
-        if($format==='csv'&&$worksheet===null)return ['rows'=>self::rows($bytes,$c,$strict),'worksheets'=>[],'worksheet'=>null];
+        if($format==='csv'&&$worksheet===null)return ['rows'=>self::rows($bytes,$c,$strict,$strictWidth),'worksheets'=>[],'worksheet'=>null];
         if($format!=='xlsx')self::fail('Invalid roster format or worksheet selection.');
-        $document=XlsxRoster::read($bytes,$worksheet,$inspect,$strict);
+        $document=XlsxRoster::read($bytes,$worksheet,$inspect,$strict,$strictWidth);
         foreach($document['rows'] as $row)foreach($row['cells'] as $cell)if(mb_strlen($cell)>255||preg_match('/[\x00-\x1f\x7f]/u',$cell)||preg_match('/^[=@-]|^\+(?![0-9(). -]+$)/u',$cell))self::fail('Row '.$row['line'].': unsafe or overlong cell.');
         return $document;
     }
@@ -45,18 +49,21 @@ final class BulkRoster
         $document=self::document(self::bytes($file,$c),$c,strtolower($file->getClientOriginalExtension()),$worksheet,true);$rows=$document['rows'];
         return ['sample'=>array_slice(array_column($rows,'cells'),0,4),'width'=>count($rows[0]['cells']??[]),'worksheets'=>$document['worksheets'],'worksheet'=>$document['worksheet']];
     }
-    public const TEMPLATE_COLUMNS = ['full_name','email','participant_role','contact_number'];
-    private static function strictMembers(string $bytes,array $c,?array $mapping,string $format,?int $worksheet): array {
-        if($mapping!==null)self::fail('Use the standard four-column roster template with its original header row. Column mapping is no longer needed.');
-        $rows=self::document($bytes,$c,$format,$worksheet,false,true)['rows'];
+    public const TEMPLATE_COLUMNS = ['FULL NAME','ACTIVE EMAIL ADDRESS','ROLE','ACTIVE MOBILE NUMBER'];
+    private const HEADER_ALIASES = [['full_name'],['email','active_email_address'],['participant_role','role'],['contact_number','active_mobile_number']];
+    public const DETAIL_COLUMNS = ['EDUCATION LEVEL','PROGRAM / STRAND','YEAR LEVEL','OTHER ROLE DETAILS'];
+    private static function strictMembers(string $bytes,array $c,?array $mapping,string $format,?int $worksheet,bool $structured): array {
+        if($mapping!==null)self::fail('Use the standard roster template with its original header row. Column mapping is no longer needed.');
+        $rows=self::document($bytes,$c,$format,$worksheet,false,true,$structured?8:4)['rows'];
+        $extended=$structured && array_slice(array_pad($rows[0]['cells']??[],8,''),4,4)===self::DETAIL_COLUMNS;
         $head=array_pad($rows[0]['cells']??[],4,'');
         foreach(self::TEMPLATE_COLUMNS as $i=>$field){
-            if(str_replace(' ','_',mb_strtolower(trim($head[$i])))!==$field)self::fail('Column '.chr(65+$i).': '.$field.' is required. Keep the template headers in their original order.');
+            if(!in_array(str_replace(' ','_',mb_strtolower(trim($head[$i]))),self::HEADER_ALIASES[$i],true))self::fail('Column '.chr(65+$i).': '.$field.' is required. Keep the template headers in their original order.');
         }
         array_shift($rows);$members=[];$emails=[];$max=min(500,(int)$c['s']->roster_max_rows,(int)($c['s']->maximum_bulk_size??500));
         foreach($rows as $row){
             [$name,$email,$role,$phone]=array_pad($row['cells'],4,'');$line=$row['line'];
-            if($name===''&&$email===''&&$role===''&&$phone==='')continue;
+            if($name===''&&$email===''&&$role===''&&$phone===''&&(!$extended||!array_filter(array_slice($row['cells'],4,4),fn($v)=>$v!=='')))continue;
             if($name==='')self::fail("Row $line: Full name is required when any attendee detail is filled.");
             if(mb_strlen($name)>255||preg_match('/^[=+@-]|[\x00-\x1f\x7f]/u',$name))self::fail("Row $line: enter a valid full name.");
             if($email==='')self::fail("Row $line: {$name}'s email must be filled.");
@@ -67,17 +74,19 @@ final class BulkRoster
             $role=mb_strtolower($role);if(!in_array($role,['student','faculty','professional','other'],true))self::fail("Row $line: {$name}'s role must be Student, Faculty, Professional or Other.");
             if($phone==='')self::fail("Row $line: {$name}'s contact number must be filled.");
             if(!preg_match('/^[+0-9(). -]{7,40}$/D',$phone)||strlen(preg_replace('/\D/','',$phone))<7)self::fail("Row $line: {$name}'s contact number is invalid.");
-            $members[]=['full_name'=>$name,'email'=>$email,'contact_number'=>$phone,'role'=>$role,'role_detail'=>null];
+            $detail=$extended?($row['cells'][7]??''):'';
+            $fields=$extended?ParticipantDetails::normalize(['role'=>$role,'role_detail'=>$detail,'education_level'=>$row['cells'][4]??'','program'=>$row['cells'][5]??'','year_level'=>$row['cells'][6]??''],true,'roster',"Row $line: "):[];
+            $members[]=['full_name'=>$name,'email'=>$email,'contact_number'=>$phone,'role'=>$role,'role_detail'=>$detail?:null]+$fields;
             if(count($members)>$max)self::fail("Roster exceeds $max participants.");
         }
         if(count($members)<(int)$c['s']->minimum_bulk_size)self::fail('Roster does not meet the minimum group size.');return $members;
     }
-    public static function parseBytes(string $bytes,array $c,?array $mapping=null,string $format='csv',?int $worksheet=null,bool $requireEmails=true): array {
-        if($requireEmails)return self::strictMembers($bytes,$c,$mapping,$format,$worksheet);
+    public static function parseBytes(string $bytes,array $c,?array $mapping=null,string $format='csv',?int $worksheet=null,bool $requireEmails=true,bool $structured=true): array {
+        if($requireEmails)return self::strictMembers($bytes,$c,$mapping,$format,$worksheet,$structured);
         $rows=self::document($bytes,$c,$format,$worksheet,false)['rows'];$width=count($rows[0]['cells']);
         if($mapping===null){
             $head=array_map(fn($v)=>str_replace(' ','_',mb_strtolower($v)),$rows[0]['cells']);
-            $head=array_map(fn($v)=>$v==='name'?'full_name':$v,$head);
+            $head=array_map(fn($v)=>match($v){'name'=>'full_name','active_email_address'=>'email','role'=>'participant_role','active_mobile_number'=>'contact_number',default=>$v},$head);
             if(count(array_unique($head))!==count($head)||array_diff($head,self::FIELDS))self::fail('Unrecognized columns. Use Map columns to confirm the roster layout.');
             $mapping=['header'=>true,'columns'=>array_flip($head)];
         }
@@ -101,6 +110,16 @@ final class BulkRoster
             $members[]=['full_name'=>$name,'email'=>$email?:null,'contact_number'=>$phone?:null,'role'=>$role,'role_detail'=>$detail];if(count($members)>$max)self::fail("Roster exceeds $max participants.");
         }
         if(count($members)<(int)$c['s']->minimum_bulk_size)self::fail('Roster does not meet the minimum group size.');return $members;
+    }
+    public static function assertAvailableEmails(array $members,int $edition): void {
+        $emails=array_map(fn($m)=>RegistrationEmailVerification::normalize($m['email']),$members);
+        $existing=\Illuminate\Support\Facades\DB::table('participants as p')
+            ->join('registrations as r','r.id','=','p.registration_id')
+            ->where('r.congress_edition_id',$edition)->whereIn('r.status',['pending','on_hold','approved'])
+            ->where('p.status','active')->whereIn(\Illuminate\Support\Facades\DB::raw('lower(btrim(p.email))'),$emails)
+            ->selectRaw('lower(btrim(p.email)) AS normalized_email')->pluck('normalized_email')->all();
+        $conflicts=array_values(array_filter($members,fn($m)=>in_array(RegistrationEmailVerification::normalize($m['email']),$existing,true)));
+        if($conflicts) self::fail('The following roster email addresses cannot be registered again: '.implode(', ',array_column($conflicts,'full_name')).'. Ask those participants to check their registration or contact the organizer.');
     }
     public static function duplicateNames(iterable $members): array {
         $groups=[];

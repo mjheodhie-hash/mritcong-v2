@@ -11,6 +11,12 @@ final class QaMailPolicy
 {
     public const QUEUE = 'mritcong-qa-mail';
     public const LIVE_QUEUE = 'mritcong-live-mail';
+    public const OPERATIONAL_QUEUE = 'mritcong-mail';
+
+    public function operational(): bool
+    {
+        return ($this->settings['operational'] ?? false) === true;
+    }
 
     public function live(): bool
     {
@@ -19,7 +25,8 @@ final class QaMailPolicy
 
     public static function queueName(): string
     {
-        return self::current()->live() ? self::LIVE_QUEUE : self::QUEUE;
+        $policy = self::current();
+        return $policy->operational() ? self::OPERATIONAL_QUEUE : ($policy->live() ? self::LIVE_QUEUE : self::QUEUE);
     }
 
     private function editionSlug(): mixed
@@ -31,12 +38,15 @@ final class QaMailPolicy
 
     public static function current(): self
     {
-        return new self((array) config('mail.qa'));
+        if (app()->isProduction() || (app()->environment('testing') && filled(config('mail.operational.not_before')))) {
+            return new self(['operational' => true, 'not_before' => config('mail.operational.not_before')]);
+        }
+        return new self(app()->environment('testing') ? (array) config('mail.qa') : []);
     }
 
     public static function enforced(): bool
     {
-        return app()->isProduction() || config('mail.qa.enabled') === true || config('mail.qa.live_enabled') === true;
+        return app()->isProduction() || (app()->environment('testing') && (filled(config('mail.operational.not_before')) || config('mail.qa.enabled') === true || config('mail.qa.live_enabled') === true));
     }
 
     private function recipients(): array
@@ -62,6 +72,7 @@ final class QaMailPolicy
     public function valid(): bool
     {
         $slug = $this->editionSlug();
+        if ($this->operational()) return $this->cutoff() !== null && $this->cutoff()->getTimestamp() <= now()->timestamp;
         if ($this->live()) {
             return is_string($slug) && !str_starts_with($slug, 'qa-')
                 && preg_match('/\A[1-9][0-9]*(?:st|nd|rd|th)-mimaropa-regional-it-congress(?:-[a-z0-9]+(?:-[a-z0-9]+)*)?\z/D', $slug) === 1
@@ -74,14 +85,15 @@ final class QaMailPolicy
 
     public function allowsRecipient(string $email): bool
     {
-        return $this->valid() && ($this->live()
+        if ($this->operational() && app()->isProduction() && preg_match('/(?:\.invalid|\.test|\.example|\.localhost|@example\.(?:com|org|net))$/iD', $email)) return false;
+        return $this->valid() && (($this->operational() || $this->live())
             ? !str_contains($email, '*') && filter_var($email, FILTER_VALIDATE_EMAIL) !== false
             : in_array(strtolower($email), $this->recipients(), true));
     }
 
     public function allowsEdition(?object $edition): bool
     {
-        return $this->valid() && $edition !== null && $edition->slug === $this->editionSlug()
+        return $this->valid() && $edition !== null && ($this->operational() ? !str_starts_with((string) $edition->slug, 'qa-') : $edition->slug === $this->editionSlug())
             && $edition->status === 'published' && (bool) $edition->is_current;
     }
 

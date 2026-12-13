@@ -16,17 +16,11 @@ return [
 
     'default' => env('MAIL_MAILER', 'log'),
 
-    // Hosted QA uses only explicitly selected Brevo outbox messages; default mail stays in memory.
-    'qa' => [
-        'creation_edition_number' => env('MRITCONG_QA_CREATION_EDITION_NUMBER', ''),
-        'enabled' => env('MRITCONG_QA_MAIL_ENABLED', false),
-        'live_enabled' => env('MRITCONG_LIVE_MAIL_ENABLED', false),
-        'live_edition_slug' => env('MRITCONG_LIVE_EDITION_SLUG', ''),
-        'live_not_before' => env('MRITCONG_LIVE_MAIL_NOT_BEFORE', ''),
-        'edition_slug' => env('MRITCONG_QA_EDITION_SLUG', ''),
-        'recipients' => env('MRITCONG_QA_RECIPIENTS', ''),
-        'not_before' => env('MRITCONG_QA_MAIL_NOT_BEFORE', ''),
-    ],
+    // A one-time UTC cutover boundary prevents draining historical outbox messages.
+    'operational' => ['not_before' => env('MRITCONG_MAIL_NOT_BEFORE', '')],
+
+    // Legacy settings are read only by isolated regression tests.
+    'qa' => [],
 
     /*
     |--------------------------------------------------------------------------
@@ -51,7 +45,7 @@ return [
 
         'brevo' => [
             'transport' => 'brevo',
-            'key' => env('BREVO_API_KEY'),
+            'key' => null,
         ],
 
         'smtp' => [
@@ -79,7 +73,8 @@ return [
         ],
 
         'resend' => [
-            'transport' => 'resend',
+            'transport' => 'mritcong-resend',
+            'key' => env('RESEND_API_KEY'),
         ],
 
         'sendmail' => [

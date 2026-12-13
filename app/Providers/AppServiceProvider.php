@@ -29,7 +29,13 @@ class AppServiceProvider extends ServiceProvider
     {
         $this->configureDefaults();
 
-        Mail::extend('brevo', fn (array $config) => new BrevoTransport(
+        Mail::extend('mritcong-resend', fn (array $config) => new \App\Mail\ResendTransport(
+            app(Factory::class), (string) ($config['key'] ?? ''), (string) config('mail.from.address'),
+            QaMailPolicy::enforced() ? static fn (string $recipient): bool => QaMailPolicy::current()->allowsRecipient($recipient) : null,
+        ));
+
+        // Historical provider remains available only for automated compatibility tests.
+        if (app()->environment('testing')) Mail::extend('brevo', fn (array $config) => new BrevoTransport(
             app(Factory::class), (string) ($config['key'] ?? ''), (string) config('mail.from.address'),
             QaMailPolicy::enforced() ? static fn (string $recipient): bool => QaMailPolicy::current()->allowsRecipient($recipient) : null,
         ));

@@ -9,25 +9,37 @@ use Tests\Integration\SchemaState;
 
 try {
     $mode = $argv[1] ?? '';
-    if (!in_array($mode, ['apply', 'check', 'upgrade-single-day', 'restore-single-day'], true)) {
+    if (!in_array($mode, ['apply', 'check', 'upgrade-single-day', 'restore-single-day', 'recover-single-day', 'check-legacy'], true)) {
         throw new RuntimeException('Use the guarded runner with Schema or Lifecycle mode.');
     }
     $app = Safety::boot();
     SchemaState::expectedMigrations();
-    if (in_array($mode,['upgrade-single-day','restore-single-day'],true)) {
+    if ($mode === 'check-legacy') {
+        echo json_encode(SchemaState::check($app, true), JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR).PHP_EOL;
+        echo "Original isolated baseline verified.\n";
+        exit(0);
+    }
+    if (in_array($mode,['upgrade-single-day','restore-single-day','recover-single-day'],true)) {
         $upgrade = $mode === 'upgrade-single-day';
+        $recover = $mode === 'recover-single-day';
         $db = $app->make('db')->connection('pgsql');
         // Only the verified empty isolated checkpoint can be temporarily changed.
-        $result = $db->transaction(function () use ($app,$db,$upgrade) {
+        $result = $db->transaction(function () use ($app,$db,$upgrade,$recover) {
             $db->statement("SET LOCAL lock_timeout = '5s'");
             $tables = SchemaState::tables($app);
-            if (count($tables) !== ($upgrade?55:56)) throw new RuntimeException('Unexpected table inventory.');
+            if ($recover ? !in_array(count($tables), [55,59], true) : count($tables) !== ($upgrade?55:59)) throw new RuntimeException('Unexpected table inventory.');
             foreach ($tables as $table) {
                 if (!preg_match('/\A[a-z][a-z0-9_]*\z/D',$table)) throw new RuntimeException('Unexpected table name.');
             }
             $db->statement('LOCK TABLE '.implode(', ',array_map(fn ($name) => '"public"."'.$name.'"',$tables)).' IN ACCESS EXCLUSIVE MODE');
+            if ($recover && count($tables) === 55) {
+                // Already restored: require the exact original empty checkpoint.
+                return SchemaState::check($app,true);
+            }
+            // A full candidate ledger and empty tables are required before rollback.
+            // Any mismatch throws before DDL, rather than attempting a reset.
             SchemaState::check($app,$upgrade);
-            $names=[SchemaState::SINGLE_DAY,SchemaState::FREE_REGISTRATION,SchemaState::PREFERRED_NAME,SchemaState::DELIVERY_VERIFICATION,SchemaState::DELIVERY_CORRECTION,SchemaState::REGISTRATION_EMAIL,SchemaState::EVALUATION_EMAIL];
+            $names=[SchemaState::SINGLE_DAY,SchemaState::FREE_REGISTRATION,SchemaState::PREFERRED_NAME,SchemaState::DELIVERY_VERIFICATION,SchemaState::DELIVERY_CORRECTION,SchemaState::REGISTRATION_EMAIL,SchemaState::EVALUATION_EMAIL,SchemaState::PERSONAL_BULK_QR,SchemaState::TRACKING_EMAIL,SchemaState::STRUCTURED_DETAILS,SchemaState::AUTOMATIC_REGISTRATION,SchemaState::ATTENDEE_IDENTITIES,SchemaState::SNACK_CLAIMS];
             foreach ($upgrade?$names:array_reverse($names) as $name) {
                 $migration = require database_path('migrations/'.$name.'.php');
                 if ($upgrade) {

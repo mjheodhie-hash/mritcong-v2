@@ -62,7 +62,7 @@ final class SendCommitteeInvitation implements ShouldQueue
                 $valid = DB::table('committee_invitations')->where('id', $invite->id)->whereNull('revoked_at')->whereNull('accepted_at')->where('expires_at', '>', now())->exists();
                 if (!$valid || !QaMailPolicy::permitsMessage($message, DB::table('congress_editions')->where('id', $message->congress_edition_id)->first())) { $status = 'cancelled'; $code = 'invitation_inactive'; }
                 else {
-                    $link = rtrim(config('app.url'), '/').'/personnel/invitations/'.$invite->public_id.'#'.$token;
+                    $link = \App\Services\PersonnelPortal::baseUrl().'/personnel/invitations/'.$invite->public_id.'#'.$token;
                     if (DeliveryTransport::provider() === 'smtp') config(['mail.mailers.smtp.timeout' => 30]);
                     $role=$invite->committee_role === 'registration_committee' ? 'Registration Committee' : 'Competition Committee';
                     $content=app(SystemCustomization::class)->renderMail($message,['subject'=>'MRITCONG personnel invitation','body'=>''],SystemCustomization::mailValues($claimed['edition'],$invite->full_name)+['committee_role'=>$role]);
@@ -77,7 +77,7 @@ final class SendCommitteeInvitation implements ShouldQueue
                     });
                     if ($sent !== null) {
                         $status = 'accepted'; $code = null;
-                        if (DeliveryTransport::provider() === 'brevo') $providerMessageId = $sent->getMessageId();
+                        if (in_array(DeliveryTransport::provider(), ['brevo','resend'], true)) $providerMessageId = $sent->getMessageId();
                     }
                     }
                 }

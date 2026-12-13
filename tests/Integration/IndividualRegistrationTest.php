@@ -57,7 +57,7 @@ final class IndividualRegistrationTest extends IntegrationTestCase
     private function details(array $extra=[]): array
     {
         return array_replace(['full_name'=>'TEST ONLY José Dela Cruz','email'=>'individual-test@example.invalid','contact_number'=>'09170000000',
-            'institution_id'=>$this->institution,'role'=>'student','role_detail'=>'TEST ONLY course','payment_method_id'=>$this->method,
+            'institution_id'=>$this->institution,'institution_address'=>'TEST ONLY Calapan City','role'=>'student','role_detail'=>'TEST ONLY course','education_level'=>'undergraduate','program'=>'BS Information Technology','year_level'=>'1st Year','payment_method_id'=>$this->method,
             'payment_reference'=>'TESTONLY001','payment_amount'=>'500.00'],$extra);
     }
 
@@ -121,6 +121,68 @@ final class IndividualRegistrationTest extends IntegrationTestCase
         $this->postJson($url,$payload)->assertUnprocessable()->assertJsonValidationErrors('content');
         $this->assertDatabaseCount('registrations',0);
         $this->assertDatabaseHas('audit_logs',['action'=>'privacy.published','actor_user_id'=>$this->admin]);
+    }
+
+    public function test_combined_privacy_notice_applies_to_personnel_and_participants(): void
+    {
+        $service=app(IndividualRegistration::class);
+        $old=$service->configuration();
+        $ticket=$service->ticket($old);
+        $this->adminBrowser();
+        $personnel=app(PersonnelPrivacy::class);
+        $oldPersonnel=$personnel->current();
+        self::assertTrue($personnel->acknowledged($this->admin,$oldPersonnel));
+        $url='/admin/registration-privacy';
+        $content=str_repeat('TEST ONLY privacy for all personnel and participants. ',4);
+        $this->postJson($url,['audience'=>'unified','base_version'=>1,'content'=>$content])->assertRedirect(route('personnel.privacy.show'));
+        $new=$service->configuration();
+        $policy=$personnel->current();
+        self::assertSame('MRITCONG Privacy Notice',$policy->title);
+        self::assertSame($policy->id,$new['privacy']->id);
+        self::assertSame($policy->id,app(\App\Services\RegistrationPrivacy::class)->resolve($this->edition,'representative')->id);
+        self::assertFalse($service->validTicket($ticket,$new));
+        self::assertFalse($personnel->acknowledged($this->admin,$policy));
+        $this->assertDatabaseHas('privacy_acknowledgments',['privacy_policy_id'=>$oldPersonnel->id,'user_id'=>$this->admin]);
+        $this->assertDatabaseHas('privacy_policies',['id'=>$oldPersonnel->id,'status'=>'retired']);
+        $this->postJson(route('personnel.privacy.store'),['acknowledge'=>true,'policy_id'=>$policy->id,'policy_hash'=>$policy->content_hash])->assertRedirect();
+        self::assertTrue($personnel->acknowledged($this->admin,$policy));
+    }
+
+    public function test_public_tracking_verifies_email_and_never_exposes_another_record(): void
+    {
+        $r=$this->submit();
+        $base='/track-registration';
+        $email=$this->details()['email'];
+        config(['app.url'=>'https://mritcong.example.com','app.debug'=>false,'mritcong-delivery.enabled'=>true,'mail.from.address'=>'sender@example.invalid','mail.from.name'=>'TEST ONLY','mail.default'=>'smtp','mail.mailers'=>['smtp'=>['transport'=>'array','host'=>'smtp.example.invalid','username'=>'sender@example.invalid','password'=>'TEST ONLY']]]);
+        $policy=app(\App\Services\RegistrationPrivacy::class)->resolve($this->edition,'participant');
+        $revision=hash('sha256',implode('|',['tracking',$this->edition,$policy->id,$policy->content_hash]));
+        $this->get($base)->assertOk()->assertDontSee('Registered email address');
+        $this->postJson($base.'/request',['reference'=>$r->reference_code,'email'=>$email])->assertStatus(409);
+        $this->postJson($base.'/acknowledge',['revision'=>$revision,'privacy'=>true])->assertRedirect($base);
+        $session=$this->app['session']->driver();$this->withCookie($session->getName(),$session->getId())->withCredentials();
+        $this->postJson($base.'/request',['reference'=>$r->reference_code,'email'=>$email])->assertRedirect($base);
+        $job=Queue::pushed(\App\Jobs\SendRegistrationVerification::class)->last();self::assertNotNull($job);
+        $this->assertDatabaseHas('registration_email_verifications',['ticket_key'=>$job->ticketKey,'kind'=>'tracking','tracking_policy_id'=>$policy->id,'verified_at'=>null]);
+        $this->get($base)->assertOk()->assertDontSee('Registration status')->assertDontSee($r->contact_name);
+        $this->postJson($base.'/request',['reference'=>'ATT-IND-999999','email'=>$email])->assertUnprocessable();
+        $this->postJson($base.'/verify',['code'=>$job->code==='000000'?'111111':'000000'])->assertUnprocessable();
+        $this->postJson('/register/individual/email/verify',['code'=>$job->code])->assertStatus(409);
+        $this->postJson($base.'/verify',['code'=>$job->code])->assertRedirect($base);
+        $this->withCookie($session->getName(),$session->getId())->withCredentials();
+        $response=$this->get($base)->assertOk()->assertSee('Registration status')->assertSee('pending')->assertDontSee($r->contact_name)->assertDontSee($email);
+        self::assertStringContainsString('no-store',(string)$response->baseResponse->headers->get('Cache-Control'));
+        $this->postJson($base.'/verify',['code'=>$job->code])->assertUnprocessable();
+        $this->travel(11)->minutes();
+        $this->get($base)->assertOk()->assertDontSee('Registration status');
+        $this->postJson($base.'/restart')->assertRedirect($base);
+        $this->postJson($base.'/acknowledge',['revision'=>$revision,'privacy'=>true])->assertRedirect($base);
+        $this->postJson($base.'/request',['reference'=>$r->reference_code,'email'=>'unrelated-tracker@example.invalid'])->assertRedirect($base);
+        $other=Queue::pushed(\App\Jobs\SendRegistrationVerification::class)->last();self::assertNotSame($job->ticketKey,$other->ticketKey);
+        $this->postJson($base.'/verify',['code'=>$other->code])->assertRedirect($base);
+        $this->withCookie($session->getName(),$session->getId())->withCredentials();
+        $this->get($base)->assertOk()->assertSee('No matching record')->assertDontSee('Registration status')->assertDontSee($r->contact_name);
+        $this->postJson($base.'/restart')->assertRedirect($base);
+        $this->get($base)->assertOk()->assertDontSee('No matching record');
     }
 
     public function test_policy_gate_blocks_unacknowledged_submission_and_stale_agreements(): void
@@ -284,18 +346,127 @@ final class IndividualRegistrationTest extends IntegrationTestCase
         $this->getJson('/manage/registrations/'.$r->id.'/receipt/'.$file->id)->assertUnauthorized();
         $this->adminBrowser();
         $this->get('/manage/registrations/'.$r->id.'/receipt/'.$file->id)->assertOk();
+        $this->get('/manage/reports?view=attendees')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',0));
+        $this->get('/manage/reports?view=registrants&status=pending&role=student&year=1st%20Year')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',1));
         $data=['claim_id'=>$claim->id,'decision'=>'approved','reason'=>'TEST ONLY verified account record',
             'verified_reference'=>'TESTONLY001','verified_amount'=>'500.00','verified_paid_at'=>now()->setTimezone('Asia/Manila')->subMinute()->format('Y-m-d\TH:i'),'confirmed'=>true];
         $this->postJson($url,array_replace($data,['verified_amount'=>'499.00']))->assertUnprocessable();
         $this->postJson($url,$data)->assertRedirect();
         $this->assertDatabaseHas('registrations',['id'=>$r->id,'status'=>'approved','reviewed_by'=>$this->admin]);
         $this->assertDatabaseHas('payment_claims',['id'=>$claim->id,'status'=>'verified']);
+        $this->assertDatabaseHas('participants',['registration_id'=>$r->id,'education_level'=>'undergraduate','program'=>'BS Information Technology','year_level'=>'1st Year']);
+        $this->get('/manage/reports?view=attendees&role=student&year=1st%20Year&institution='.$this->institution)->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',1));
+        $this->get('/manage/reports?view=attendees&year=2nd%20Year')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',0));
         $this->assertDatabaseHas('payment_allocations',['registration_id'=>$r->id,'amount_centavos'=>50000]);
         $this->postJson($url,$data)->assertUnprocessable();
         self::assertSame(1,DB::table('payment_transactions')->count());
         $this->assertDatabaseHas('qr_credentials',['registration_id'=>$r->id,'kind'=>'individual']);
         $this->get('/manage/registrations/'.$r->id.'/ticket')->assertOk()->assertSee('<svg',false);
     }
+    public function test_approved_attendee_identity_is_separate_from_submission_and_immutable(): void
+    {
+        $r=$this->submit();
+        $p=DB::table('participants')->where('registration_id',$r->id)->sole();
+        $this->assertDatabaseCount('attendee_identities',0);
+        $this->adminBrowser();
+        $claim=DB::table('payment_claims')->where('registration_id',$r->id)->sole();
+        $data=['claim_id'=>$claim->id,'decision'=>'approved','reason'=>'TEST ONLY identity approval',
+            'verified_reference'=>'TESTONLY001','verified_amount'=>'500.00','verified_paid_at'=>now()->setTimezone('Asia/Manila')->subMinute()->format('Y-m-d\TH:i'),'confirmed'=>true];
+        $this->postJson('/manage/registrations/'.$r->id.'/review',$data)->assertRedirect();
+        $identity=DB::table('attendee_identities')->where('participant_id',$p->id)->sole();
+        self::assertMatchesRegularExpression('/^ATT-IND-[0-9]{4,}$/D',$identity->attendee_code);
+        self::assertNotSame($r->reference_code,$identity->attendee_code);
+        self::assertNotSame($p->participant_code,$identity->attendee_code);
+        self::assertSame(1,(int)$identity->occupant_version);
+        $this->get('/manage/attendees/'.$p->id.'/ticket')->assertOk()->assertSee($identity->attendee_code);
+        $this->get('/manage/reports?view=attendees&search='.$identity->attendee_code)->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',1)->where('rows.data.0.attendee_code',$identity->attendee_code));
+        // The existing public tracking test covers OTP, purpose, privacy and session isolation.
+        // Here exercise the same lookup after verification with the new ID and wrong address.
+        $lookup=new \ReflectionMethod(\App\Http\Controllers\RegistrationTrackingController::class,'lookup');
+        $tracking=app(\App\Http\Controllers\RegistrationTrackingController::class);
+        self::assertSame($identity->attendee_code,$lookup->invoke($tracking,$this->edition,$identity->attendee_code,$p->email)['attendee_code']);
+        self::assertNull($lookup->invoke($tracking,$this->edition,$identity->attendee_code,'different@example.invalid'));
+        $this->postJson('/manage/registrations/'.$r->id.'/review',$data)->assertUnprocessable();
+        $this->assertDatabaseCount('attendee_identities',1);
+        $correction=['full_name'=>'TEST ONLY José Corrected','contact_number'=>'09170000001','education_level'=>'undergraduate','program'=>'BS Information Technology','year_level'=>'2nd Year','role_detail'=>'TEST ONLY course','expected_occupant_version'=>1,'expected_revision'=>0,'reason'=>'TEST ONLY same-person evidence','confirmed'=>true];
+        $correctionUrl='/manage/attendees/'.$p->id.'/correct-profile';
+        $this->postJson($correctionUrl,$correction)->assertForbidden();
+        $committee=DB::table('users')->insertGetId(['name'=>'TEST ONLY profile committee','email'=>'profile-committee@example.invalid','password'=>Hash::make('Integration-only!42'),'email_verified_at'=>now(),'account_type'=>'committee','is_active'=>true,'created_at'=>now(),'updated_at'=>now()]);
+        DB::table('edition_memberships')->insert(['user_id'=>$committee,'congress_edition_id'=>$this->edition,'committee_role'=>'registration_committee','is_active'=>true,'assigned_by'=>$this->admin,'activated_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);
+        $this->adminBrowser($committee);
+        $qr=DB::table('qr_credentials')->where('participant_id',$p->id)->sole();
+        $this->postJson($correctionUrl,array_replace($correction,['expected_occupant_version'=>99]))->assertStatus(409);
+        $this->postJson($correctionUrl,array_replace($correction,['year_level'=>'Grade 12']))->assertUnprocessable();
+        $this->postJson($correctionUrl,$correction)->assertRedirect();
+        $this->assertDatabaseHas('participants',['id'=>$p->id,'occupant_version'=>1,'email'=>$p->email,'full_name'=>$correction['full_name'],'year_level'=>'2nd Year']);
+        $this->assertDatabaseHas('qr_credentials',['id'=>$qr->id,'token_hash'=>$qr->token_hash,'revoked_at'=>null]);
+        $this->assertDatabaseCount('attendee_identities',1);
+        $this->assertDatabaseHas('participant_revisions',['participant_id'=>$p->id,'kind'=>'correction','previous_occupant_version'=>1,'new_occupant_version'=>1]);
+        $this->postJson($correctionUrl,$correction)->assertStatus(409);
+        $this->getJson('/manage/registrations/'.$r->id.'/participants/'.$p->id.'/history')->assertOk()->assertJsonPath('items.0.kind','correction')->assertJsonPath('items.0.previous_attendee_id',$identity->attendee_code)->assertJsonPath('items.0.new_attendee_id',$identity->attendee_code);
+        $headers=['X-Inertia'=>'true','X-Inertia-Version'=>(string)app(\App\Http\Middleware\HandleInertiaRequests::class)->version(request())];
+        $filters=http_build_query(['schools'=>[(string)$r->institution_id],'kinds'=>['individual','bulk'],'roles'=>['student'],'levels'=>['undergraduate'],'years'=>['2nd Year'],'programs'=>['BS Information Technology'],'attendance'=>'not_present']);
+        $this->get('/dashboard?'.$filters,$headers)->assertOk()->assertJsonPath('props.attendeeAnalytics.totals.approved',1)->assertJsonPath('props.attendeeAnalytics.schools.0.individual',1)->assertJsonPath('props.attendeeAnalytics.schools.0.bulk',0)->assertJsonPath('props.attendeeAnalytics.totals.present',0);
+        $this->get('/dashboard?'.http_build_query(['kinds'=>['bulk']]),$headers)->assertOk()->assertJsonPath('props.attendeeAnalytics.totals.approved',0)->assertJsonPath('props.attendeeAnalytics.schools',[])->assertJsonPath('props.registrationMetrics.approvedAttendees',1);
+        // Savepoints preserve the transaction after a PostgreSQL trigger rejects a write.
+        try {
+            DB::transaction(fn()=>DB::table('attendee_identities')->where('id',$identity->id)->update(['issued_at'=>now()->addDay()]));
+            self::fail('Issued ID must be immutable.');
+        } catch (\Illuminate\Database\QueryException $e) {
+            self::assertStringContainsString('append-only',$e->getMessage());
+        }
+        $migration=require database_path('migrations/'.SchemaState::ATTENDEE_IDENTITIES.'.php');
+        try { $migration->down(); self::fail('Rollback must preserve issued identifiers.'); }
+        catch (\RuntimeException $e) { self::assertStringContainsString('Issued attendee identities exist',$e->getMessage()); }
+        $this->assertDatabaseHas('attendee_identities',['id'=>$identity->id,'attendee_code'=>$identity->attendee_code]);
+        // Six-digit legacy references remain distinct at the format boundary.
+        self::assertSame('ATT-IND-99999',DB::selectOne("SELECT public.mritcong_attendee_code('ATT-IND-',99999) AS code")->code);
+        self::assertSame('ATT-IND-0100000',DB::selectOne("SELECT public.mritcong_attendee_code('ATT-IND-',100000) AS code")->code);
+    }
+
+    public function test_other_institution_requests_are_reviewed_before_directory_listing(): void
+    {
+        $service=app(IndividualRegistration::class);
+        $config=$service->configuration();
+        $r=$service->submit($this->details(['institution_id'=>0,'other_institution'=>'TEST ONLY unlisted school']),$service->ticket($config),$this->receipt());
+        $school=DB::table('institutions')->where('id',$r->institution_id)->sole();
+        self::assertFalse((bool)$school->is_active);
+        self::assertSame('TEST ONLY Calapan City',$school->directory_request_address);
+        self::assertFalse($service->configuration()['institutions']->contains('id',$school->id));
+        $url='/admin/congress-editions/'.$this->edition.'/program/institutions/'.$school->id.'/approve';
+        $this->postJson($url,['confirmed'=>true])->assertUnauthorized();
+        $this->adminBrowser();
+        $this->postJson($url,['confirmed'=>true])->assertRedirect();
+        $this->assertDatabaseHas('institutions',['id'=>$school->id,'is_active'=>true]);
+        self::assertTrue($service->configuration()['institutions']->contains('id',$school->id));
+    }
+    public function test_in_person_receipt_without_entered_amount_requires_verified_payment(): void
+    {
+        DB::table('edition_payment_methods')->where('id',$this->method)->update([
+            'method_type'=>'cash','provider_name'=>'TEST ONLY in-person receipt',
+            'account_name'=>null,'account_number'=>null,'instructions'=>'TEST ONLY upload organizer receipt',
+        ]);
+        $service=app(IndividualRegistration::class);
+        $config=$service->configuration();
+        self::assertNotNull($config);
+        self::assertSame('cash',$config['methods']->first()->method_type);
+        $data=$this->details(); unset($data['payment_amount']);
+        $r=$service->submit($data,$service->ticket($config),$this->receipt());
+        $claim=DB::table('payment_claims')->where('registration_id',$r->id)->sole();
+        self::assertSame('calculated_fee',json_decode($r->additional_fields,true)['payment_claim_amount_source']);
+        self::assertSame('pending',$r->status);
+        $this->assertDatabaseCount('payment_transactions',0);
+        $this->adminBrowser();
+        $url='/manage/registrations/'.$r->id.'/review';
+        $decision=['claim_id'=>$claim->id,'decision'=>'approved','reason'=>'TEST ONLY receipt verified',
+            'verified_reference'=>'TESTONLY001','verified_paid_at'=>now()->setTimezone('Asia/Manila')->subMinute()->format('Y-m-d\TH:i'),'confirmed'=>true];
+        $this->postJson($url,$decision)->assertUnprocessable()->assertJsonValidationErrors('verified_amount');
+        $this->postJson($url,$decision+['verified_amount'=>'499.00'])->assertUnprocessable();
+        $this->postJson($url,$decision+['verified_amount'=>'500.00'])->assertRedirect();
+        $this->assertDatabaseHas('registrations',['id'=>$r->id,'status'=>'approved']);
+        $this->assertDatabaseHas('payment_transactions',['verified_amount_centavos'=>50000,'status'=>'verified']);
+    }
+
     public function test_free_individual_registration_has_no_payment_and_requires_committee_approval(): void
     {
         DB::table('edition_settings')->where('id',$this->setting)->update(['regular_fee_centavos'=>0]);
@@ -380,9 +551,16 @@ final class IndividualRegistrationTest extends IntegrationTestCase
         $data['request_id']=(string)\Illuminate\Support\Str::uuid();$data['token']=str_repeat('a',64);
         $this->postJson($url,$data)->assertOk()->assertJsonPath('result','invalid');
         $this->assertDatabaseCount('attendance_records',1);
+        // Only entry attendance remains in the personnel workflow.
+        $snack=['token'=>$token,'source'=>'keyboard_scanner','request_id'=>(string)\Illuminate\Support\Str::uuid(),'checkpoint'=>'am_snack'];
+        $this->postJson($url,$snack)->assertUnprocessable();
+        $this->postJson($url,array_replace($snack,['checkpoint'=>'pm_snack']))->assertUnprocessable();
+        $this->assertDatabaseCount('snack_claims',0);
+        $this->assertDatabaseCount('attendance_records',1);
         $p=DB::table('participants')->where('registration_id',$r->id)->sole();
         $search='/manage/attendance/manual-search';$manual='/manage/attendance/manual';
         $this->postJson($search,['query'=>$r->reference_code])->assertOk()->assertJsonPath('matches.0.id',$p->id);
+        $this->postJson($search,['query'=>$r->reference_code,'checkpoint'=>'am_snack'])->assertUnprocessable();
         $active=DB::table('attendance_records')->sole();
         $payload=['participant_id'=>$p->id,'version'=>$p->occupant_version,'attendance_id'=>$active->id,'request_id'=>(string)\Illuminate\Support\Str::uuid(),'reason'=>'TEST ONLY verified erroneous scan','confirmed'=>true];
         $this->adminBrowser();$this->postJson($search,['query'=>$r->reference_code])->assertForbidden();$this->postJson($manual,$payload)->assertForbidden();

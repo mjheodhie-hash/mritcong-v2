@@ -64,7 +64,7 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
     private function details(array $extra=[]): array
     {
         return array_replace(['full_name'=>'TEST ONLY José Dela Cruz','email'=>'individual-test@example.invalid','contact_number'=>'09170000000',
-            'institution_id'=>$this->institution,'role'=>'student','role_detail'=>'TEST ONLY course','payment_method_id'=>$this->method,
+            'institution_id'=>$this->institution,'institution_address'=>'TEST ONLY Calapan City','role'=>'student','role_detail'=>'TEST ONLY course','education_level'=>'undergraduate','program'=>'BS Information Technology','year_level'=>'1st Year','payment_method_id'=>$this->method,
             'payment_reference'=>'TESTONLY001','payment_amount'=>'500.00'],$extra);
     }
 
@@ -129,6 +129,51 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         self::assertSame('Decision '.$r->reference_code,$payload['subject']);self::assertStringContainsString('TEST ONLY additional notice',$payload['textContent']);self::assertNotNull($mail->email_template_version_id);
         self::assertStringNotContainsString('private review note',$payload['textContent']);self::assertArrayNotHasKey('attachment',$payload);
         $this->assertDatabaseHas('email_messages',['id'=>$mail->id,'status'=>'accepted','payload_ciphertext'=>null]);
+    }
+
+    public function test_attendee_confirmation_retry_is_scoped_and_never_duplicates_accepted_delivery(): void
+    {
+        $r=$this->submit();$claim=DB::table('payment_claims')->where('registration_id',$r->id)->sole();
+        $member=DB::table('participants')->where('registration_id',$r->id)->sole();
+        $url='/manage/attendees/'.$member->id.'/ticket-email';
+        $data=['reason'=>'TEST ONLY confirmed delivery request','confirmed'=>true];
+        $this->postJson($url,$data)->assertUnauthorized();
+        $this->adminBrowser();
+        $this->postJson('/manage/registrations/'.$r->id.'/review',['claim_id'=>$claim->id,'decision'=>'approved','reason'=>'TEST ONLY verified',
+            'verified_reference'=>'TESTONLY001','verified_amount'=>'500.00','verified_paid_at'=>now()->setTimezone('Asia/Manila')->subMinute()->format('Y-m-d\TH:i'),'confirmed'=>true])->assertRedirect();
+        $this->postJson($url,$data)->assertForbidden();
+        $committee=DB::table('users')->insertGetId(['name'=>'TEST ONLY reviewer','email'=>'retry-reviewer@example.invalid','password'=>Hash::make('Integration-only!42'),'email_verified_at'=>now(),'account_type'=>'committee','is_active'=>true,'created_at'=>now(),'updated_at'=>now()]);
+        DB::table('edition_memberships')->insert(['user_id'=>$committee,'congress_edition_id'=>$this->edition,'committee_role'=>'registration_committee','is_active'=>true,'assigned_by'=>$this->admin,'activated_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);
+        $this->adminBrowser($committee);
+        $this->postJson($url,$data)->assertStatus(409);
+        config(['app.url'=>'https://mritcong.example.com','app.debug'=>false,'mritcong-delivery.enabled'=>true,'mail.from.address'=>'sender@example.invalid','mail.from.name'=>'TEST ONLY',
+            'mail.default'=>'smtp','mail.mailers'=>['smtp'=>['transport'=>'array','host'=>'smtp.example.invalid','username'=>'sender@example.invalid','password'=>'TEST ONLY']]]);
+        Mail::purge('smtp');$transport=Mail::mailer('smtp')->getSymfonyTransport();
+        self::assertInstanceOf(\Illuminate\Mail\Transport\ArrayTransport::class,$transport);
+        DB::table('edition_settings')->where('id',$this->setting)->update(['approval_email_enabled'=>true]);
+        $this->postJson($url,array_replace($data,['confirmed'=>false]))->assertUnprocessable();
+        $this->postJson($url,$data+['email'=>'outsider@example.invalid'])->assertRedirect();
+        $first=DB::table('email_messages')->where('kind','registration_approved')->sole();
+        self::assertSame($member->email,$first->recipient_email);
+        $this->postJson($url,$data)->assertStatus(409);
+        DB::table('edition_settings')->where('id',$this->setting)->update(['approval_email_enabled'=>false]);
+        (new \App\Jobs\SendCongressDelivery($first->id))->handle(app(\App\Services\CongressDelivery::class));
+        $this->assertDatabaseHas('email_messages',['id'=>$first->id,'status'=>'cancelled']);
+        DB::table('edition_settings')->where('id',$this->setting)->update(['approval_email_enabled'=>true]);
+        $this->postJson($url,$data)->assertStatus(429);
+        $this->travel(2)->minutes();
+        $this->postJson($url,$data)->assertRedirect();
+        $retry=DB::table('email_messages')->where('resend_of_id',$first->id)->sole();
+        self::assertSame($first->qr_credential_id,$retry->qr_credential_id);
+        self::assertSame($member->email,$retry->recipient_email);
+        $job=new \App\Jobs\SendCongressDelivery($retry->id);
+        $job->handle(app(\App\Services\CongressDelivery::class));$job->handle(app(\App\Services\CongressDelivery::class));
+        self::assertCount(1,$transport->messages());
+        $this->assertDatabaseHas('email_messages',['id'=>$retry->id,'status'=>'accepted']);
+        $this->get('/manage/attendee-status?list_status=confirmation_accepted')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',1)->where('rows.data.0.ticket_email_status','accepted'));
+        $this->postJson($url,$data)->assertStatus(409);
+        $this->assertDatabaseCount('qr_credentials',1);
+        $this->assertDatabaseHas('audit_logs',['action'=>'participant.ticket_email_requested','actor_user_id'=>$committee]);
     }
 
     public static function deliveryModes(): array
@@ -246,7 +291,7 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         $this->get('/manage/attendee-status?list_status=evaluation_pending&kind=individual')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',1)->where('rows.data.0.id',$p->id)->where('summary.present',1));
         $this->get('/manage/attendee-status?kind=bulk')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',0));
         $this->get('/manage/attendee-status?list_status=invalid')->assertUnprocessable();
-        $this->postJson('/manage/evaluation/publish',['title'=>'TEST ONLY evaluation','instructions'=>'TEST ONLY instructions','questions'=>[['prompt'=>'TEST ONLY rating','type'=>'scale'],['prompt'=>'TEST ONLY single','type'=>'single_choice','options'=>['Yes','No']],['prompt'=>'TEST ONLY multiple','type'=>'multiple_choice','options'=>['Learning','Networking']],['prompt'=>'TEST ONLY short','type'=>'short_text'],['prompt'=>'TEST ONLY feedback','type'=>'long_text']],'expected_version'=>0,'confirmed'=>true])->assertRedirect();
+        $this->postJson('/manage/evaluation/publish',['title'=>'TEST ONLY evaluation','instructions'=>'TEST ONLY instructions','questions'=>[['prompt'=>'TEST ONLY rating','type'=>'scale'],['prompt'=>'TEST ONLY single','type'=>'single_choice','options'=>['Yes','No']],['prompt'=>'TEST ONLY multiple','type'=>'multiple_choice','options'=>['Learning','Networking']],['prompt'=>'TEST ONLY short','type'=>'short_text'],['prompt'=>'TEST ONLY feedback','type'=>'long_text'],['prompt'=>'TEST ONLY optional note','type'=>'short_text','required'=>false],['prompt'=>'TEST ONLY bulk-only feedback','type'=>'long_text','audience'=>'bulk'],['prompt'=>'TEST ONLY competition-only feedback','type'=>'long_text','audience'=>'competition']],'expected_version'=>0,'confirmed'=>true])->assertRedirect();
         $version=DB::table('evaluation_versions')->where('congress_edition_id',$this->edition)->sole();
         $questions=DB::table('evaluation_questions')->where('evaluation_version_id',$version->id)->orderBy('sort_order')->get();$question=$questions[0];
         if ($qa) {
@@ -272,7 +317,7 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         $this->withCookie($session->getName(),$session->getId());
         $this->postJson('/evaluation/submit',$answers)->assertForbidden();
         DB::table('edition_settings')->where('id',$this->setting)->update(['evaluation_enabled'=>true,'evaluation_opens_at'=>now()->subHour(),'evaluation_closes_at'=>now()->addHour()]);
-        $this->get('/evaluation')->assertOk()->assertSee('TEST ONLY rating')->assertSee('Sign out of evaluation')->assertDontSee('@endif',false)->assertDontSee('@if($authorized)',false);
+        $this->get('/evaluation')->assertOk()->assertSee('TEST ONLY rating')->assertSee('TEST ONLY optional note')->assertDontSee('TEST ONLY bulk-only feedback')->assertDontSee('TEST ONLY competition-only feedback')->assertSee('Sign out of evaluation')->assertDontSee('@endif',false)->assertDontSee('@if($authorized)',false);
         $this->travel(61)->seconds();
         $bad=$answers;$bad['answers'][$question->id]='6';$this->postJson('/evaluation/submit',$bad)->assertUnprocessable();
         $bad=$answers;$bad['answers'][$questions[1]->id]='Not listed';$this->postJson('/evaluation/submit',$bad)->assertUnprocessable();
@@ -283,6 +328,8 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         $this->travel(61)->seconds();
         $this->postJson('/evaluation/submit',$bad)->assertUnprocessable();
         $this->assertDatabaseCount('evaluation_submissions',0);
+        $missing=$answers;unset($missing['answers'][$question->id]);$this->postJson('/evaluation/submit',$missing)->assertUnprocessable();
+        $wrongAudience=$answers;$wrongAudience['answers'][$questions[6]->id]='TEST ONLY forged answer';$this->postJson('/evaluation/submit',$wrongAudience)->assertUnprocessable();
         $this->postJson('/evaluation/submit',array_replace($answers,['preferred_certificate_name'=>'<script>']))->assertUnprocessable()->assertJsonValidationErrors('preferred_certificate_name');
         $destination=$alternate?'certificate-test@example.invalid':$p->email;
         if($alternate){
@@ -346,10 +393,29 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         $this->postJson('/evaluation/submit',$answers)->assertStatus(409);
         $this->get('/evaluation')->assertOk()->assertSee('Your evaluation has been recorded')->assertDontSee('@endif',false)->assertDontSee('@if($authorized)',false);
         $response=$this->get('/manage/reports/csv?status=approved')->assertOk();
-        self::assertStringContainsString($r->reference_code,$response->streamedContent());
+        $reportCsv=$response->streamedContent();
+        self::assertStringContainsString($r->reference_code,$reportCsv);
+        $lines=preg_split('/\r\n|\n|\r/',trim($reportCsv));
+        self::assertCount(2,$lines);
+        $row=array_combine(str_getcsv($lines[0],',','"',''),str_getcsv($lines[1],',','"',''));
+        $attendeeCode=DB::table('attendee_identities')->where('participant_id',$p->id)->where('occupant_version',$p->occupant_version)->sole()->attendee_code;
+        self::assertSame($attendeeCode,$row['Attendee ID']);
+        self::assertSame($r->reference_code,$row['Reference']);
+        self::assertSame($p->fee_class,$row['Fee class']);
+        self::assertSame(number_format($p->slot_fee_centavos/100,2,'.',''),$row['Slot fee (PHP)']);
+        $filtered=$this->get('/manage/reports/csv?evaluation=completed&fee_class='.$p->fee_class.'&fee='.rawurlencode($row['Slot fee (PHP)']))->assertOk()->streamedContent();
+        self::assertStringContainsString($r->reference_code,$filtered);
+        self::assertStringNotContainsString($r->reference_code,$this->get('/manage/reports/csv?evaluation=not_completed')->assertOk()->streamedContent());
+        self::assertArrayHasKey('Certificate issued (Manila)',$row);
+        $this->get('/manage/reports/csv?fee=invalid')->assertStatus(422);
+        $schoolCsv=$this->get('/manage/reports/csv?view=schools')->assertOk()->streamedContent();
+        $schoolLines=preg_split('/\r\n|\n|\r/',trim($schoolCsv));
+        self::assertCount(2,$schoolLines);
+        $schoolRow=array_combine(str_getcsv($schoolLines[0],',','"',''),str_getcsv($schoolLines[1],',','"',''));
+        self::assertSame('100.00',$schoolRow['Turnout (%)']);
         $response=$this->get('/manage/reports/csv?status=rejected')->assertOk();
         self::assertStringNotContainsString($r->reference_code,$response->streamedContent());
-        $this->get('/manage/reports/print?status=approved')->assertOk()->assertSee($r->reference_code)->assertSee('Generated (Manila)');
+        $this->get('/manage/reports/print?status=approved')->assertOk()->assertSee($r->reference_code)->assertSee('Generated (Manila)')->assertSee($attendeeCode)->assertSee($p->fee_class)->assertSee($row['Slot fee (PHP)']);
         $this->get('/manage/reports/print?status=rejected')->assertOk()->assertDontSee($r->reference_code);
         $this->get('/manage/reports/print?view=schools')->assertOk()->assertSee('Institution summary');
         foreach (['approved','rejected'] as $status) {
@@ -363,7 +429,11 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
                 $sheet=$zip->getFromName('xl/worksheets/sheet1.xml');
                 self::assertIsString($sheet);
                 $document=new \DOMDocument; self::assertTrue($document->loadXML($sheet, LIBXML_NONET));
-                if ($status==='approved') self::assertStringContainsString($r->reference_code,$sheet);
+                if ($status==='approved') {
+                    self::assertStringContainsString($r->reference_code,$sheet);
+                    self::assertStringContainsString($attendeeCode,$sheet);
+                    self::assertStringContainsString('<c r="K2" t="n"><v>'.($p->slot_fee_centavos/100).'</v></c>',$sheet);
+                }
                 else self::assertStringNotContainsString($r->reference_code,$sheet);
                 self::assertStringContainsString('Filter: status',$zip->getFromName('xl/worksheets/sheet2.xml'));
                 $zip->close();
@@ -378,9 +448,23 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         if (!$qa) $this->postJson('/manage/certificates/'.$p->id.'/issue',['confirmed'=>true,'reason'=>'TEST ONLY issue'])->assertStatus(409);
         $this->adminBrowser();
         if (!$qa) {
+            $this->post('/manage/certificates/preview-artwork',['artwork'=>UploadedFile::fake()->image('artwork.png',1600,900)])->assertOk()->assertHeader('Content-Type','image/jpeg');
+            $this->post('/manage/certificates/preview-artwork',['artwork'=>UploadedFile::fake()->image('artwork.png',800,800)])->assertStatus(422);
             $this->post('/manage/certificates/publish',['title'=>'TEST ONLY certificate','artwork'=>UploadedFile::fake()->image('artwork.jpg',1600,900),'expected_version'=>0,'confirmed'=>true,'name_center_x'=>360,'name_baseline_y'=>210,'name_max_width'=>500,'name_font_size'=>32,'name_color'=>'#123456'])->assertRedirect();
             DB::table('edition_settings')->where('id',$this->setting)->update(['certificate_generation_enabled'=>true,'certificate_delivery_enabled'=>true]);
         }
+        $submissionId=DB::table('evaluation_submissions')->where('participant_id',$p->id)->value('id');
+        $selection=['participant_id'=>(int)$p->id,'occupant_version'=>(int)$p->occupant_version,'submission_id'=>(int)$submissionId];
+        $batch=['edition_id'=>$this->edition,'confirmed'=>true,'reason'=>'TEST ONLY batch','attendees'=>[$selection]];
+        $this->postJson('/manage/certificates/issue-selected',array_replace($batch,['edition_id'=>$this->edition+1]))->assertStatus(409);
+        $this->postJson('/manage/certificates/issue-selected',array_replace($batch,['attendees'=>[$selection,$selection]]))->assertUnprocessable();
+        $stale=array_replace($selection,['occupant_version'=>$selection['occupant_version']+1]);
+        $this->postJson('/manage/certificates/issue-selected',array_replace($batch,['attendees'=>[$stale]]))->assertOk()->assertJsonPath('results.0.status','not_completed');
+        $this->postJson('/manage/certificates/'.$p->id.'/issue',['confirmed'=>true,'reason'=>'TEST ONLY stale','edition_id'=>$this->edition,'occupant_version'=>$stale['occupant_version'],'submission_id'=>$submissionId])->assertStatus(409);
+        $this->assertDatabaseCount('certificates',$qa?1:0);
+        $missing=array_replace($selection,['participant_id'=>$selection['participant_id']+1000000]);
+        $this->postJson('/manage/certificates/issue-selected',array_replace($batch,['attendees'=>[$selection,$missing]]))->assertOk()->assertJsonPath('results.0.status','ready')->assertJsonPath('results.1.status','not_completed');
+        $this->postJson('/manage/certificates/issue-selected',$batch)->assertOk()->assertJsonPath('results.0.status','ready');
         $this->postJson('/manage/certificates/'.$p->id.'/issue',['confirmed'=>true,'reason'=>'TEST ONLY issue'])->assertRedirect();
         $this->postJson('/manage/certificates/'.$p->id.'/issue',['confirmed'=>true,'reason'=>'TEST ONLY repeated'])->assertRedirect();
         $this->assertDatabaseCount('certificates',1);
@@ -409,7 +493,23 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         $this->assertDatabaseCount('email_delivery_attempts',$alternate?3:2);
         $this->postJson('/manage/certificates/'.$cert->id.'/resend',['reason'=>'TEST ONLY duplicate','confirmed'=>true])->assertStatus(409);
         $export=$this->get('/manage/attendee-status/export?list_status=certificate_issued')->assertOk()->streamedContent();
-        self::assertStringContainsString($r->reference_code,$export);self::assertStringNotContainsString($destination,$export);
+        self::assertStringContainsString($r->reference_code,$export);
+        // Authorized registry exports now include the registered contact email.
+        // A different certificate-delivery address remains private.
+        $csvLines = preg_split('/\r\n|\n|\r/', trim($export));
+        self::assertCount(2, $csvLines);
+        $headers = str_getcsv($csvLines[0], ',', '"', '');
+        $values = str_getcsv($csvLines[1], ',', '"', '');
+        self::assertCount(count($headers), $values);
+        $record = array_combine($headers, $values);
+        self::assertSame($p->email, $record['Email']);
+        self::assertSame($p->contact_number, $record['Mobile number']);
+        self::assertSame($r->reference_code, $record['Reference']);
+        if ($alternate) {
+            self::assertNotSame($p->email, $destination);
+            self::assertStringNotContainsString($destination, $export);
+            self::assertStringNotContainsString('certificate-test@example.invalid', $export);
+        }
         $empty=$this->get('/manage/attendee-status/export?list_search=not-found')->assertOk()->streamedContent();self::assertStringNotContainsString($r->reference_code,$empty);
         if($alternate){
             // A definite failed delivery can be explicitly retried; a fresh row records its ancestry.

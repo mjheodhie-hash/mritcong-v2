@@ -49,7 +49,7 @@ final class XlsxRoster
         return $value;
     }
 
-    public static function read(string $bytes, ?int $selected, bool $inspect,bool $strict=false): array
+    public static function read(string $bytes, ?int $selected, bool $inspect,bool $strict=false,int $strictWidth=4): array
     {
         if (!class_exists(ZipArchive::class) || !class_exists(DOMDocument::class)) self::fail('Excel import is unavailable. Ask the organizer or use CSV.');
         if (!str_starts_with($bytes, "PK\x03\x04")) self::fail('Upload a genuine, unencrypted XLSX workbook.');
@@ -153,7 +153,7 @@ final class XlsxRoster
                     $col = 0; foreach (str_split($m[1]) as $letter) $col = $col*26+ord($letter)-64;
                     if (isset($seen[$col]) || $col > 16384) self::fail('Invalid or repeated XLSX cell.');
                     $seen[$col] = true;
-                    if ($strict && $col > 4) continue;
+                    if ($strict && $col > $strictWidth) continue;
                     $type = $cell->getAttribute('t'); $v = $xp->query('./s:v', $cell);
                     $inline = $xp->query('./s:is', $cell);
                     if ($v->length > 1 || $inline->length > 1 || ($v->length && $inline->length)) self::fail('Malformed XLSX cell.');
@@ -167,6 +167,11 @@ final class XlsxRoster
                     if ($value === '') continue;
                     if ($col > 30) self::fail('Row '.$line.': roster exceeds 30 columns.');
                     $width = max($width, $col); $cells[$col-1] = $value;
+                }
+                if ($strict && $strictWidth===8 && !$rows) {
+                    if (!array_intersect_key($cells,array_fill(0,4,true))) { $width=0; continue; }
+                    $headers=array_map(fn($i)=>$cells[$i]??'',range(4,7));
+                    if ($headers!==BulkRoster::DETAIL_COLUMNS) { $strictWidth=4; $cells=array_intersect_key($cells,array_fill(0,4,true)); $width=min($width,4); }
                 }
                 if ($cells) { $rows[] = ['line'=>(int)$line,'cells'=>$cells]; if (count($rows)>501) self::fail('Roster exceeds 500 participants plus one header.'); }
             }

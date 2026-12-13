@@ -25,6 +25,7 @@ class EditionSetting extends MritcongModel
             'supporting_document_max_bytes' => 'integer',
             'image_max_bytes' => 'integer',
             'roster_max_rows' => 'integer',
+            'automatic_registration' => 'boolean',
             'public_individual_enabled' => 'boolean',
             'public_bulk_enabled' => 'boolean',
             'public_competition_enabled' => 'boolean',

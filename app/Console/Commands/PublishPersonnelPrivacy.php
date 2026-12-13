@@ -49,6 +49,9 @@ class PublishPersonnelPrivacy extends Command
         try {
             $version = DB::transaction(function () use ($content, $hash) {
                 DB::statement('LOCK TABLE privacy_policies IN SHARE ROW EXCLUSIVE MODE');
+                if (app(\App\Services\RegistrationPrivacy::class)->allAudiences()) {
+                    throw new \RuntimeException('Publish the unified MRITCONG Privacy Notice through the administrator interface.');
+                }
                 $admin = DB::table('users')->where('account_type', 'super_admin')->where('is_active', true)->lockForUpdate()->first();
                 if (! $admin) {
                     throw new \RuntimeException('No active administrator.');

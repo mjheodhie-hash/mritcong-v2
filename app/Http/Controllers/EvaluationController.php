@@ -13,6 +13,19 @@ final class EvaluationController extends Controller
 {
     private function current(bool $lock=false): ?object { return app(IndividualAttendance::class)->current($lock); }
     private function version(int $edition): ?object { return DB::table('evaluation_versions')->where('congress_edition_id',$edition)->where('status','published')->first(); }
+    /** Competition membership adds applicable questions to one congress evaluation, never a second submission. */
+    private function applicableQuestions(object $version, object $participant) {
+        $registration=DB::table('registrations')->where('id',$participant->registration_id)->where('congress_edition_id',$version->congress_edition_id)->where('status','approved')->first();
+        abort_unless($registration,403);
+        $competition=DB::table('competition_members as m')->join('competition_registrations as cr','cr.id','=','m.competition_registration_id')
+            ->where('m.participant_id',$participant->id)->where('m.occupant_version',$participant->occupant_version)->whereNull('m.removed_at')
+            ->where('cr.congress_edition_id',$version->congress_edition_id)->where('cr.status','approved')->exists();
+        return DB::table('evaluation_questions')->where('evaluation_version_id',$version->id)->orderBy('sort_order')->get()->filter(function($q)use($registration,$competition){
+            $audience=json_decode($q->configuration??'{}',true)['audience']??'all';
+            return $audience==='all'||$audience===$registration->kind||($audience==='competition'&&$competition);
+        })->values();
+    }
+
     private function open(object $edition): bool {
         $s=DB::table('edition_settings')->where('congress_edition_id',$edition->id)->where('status','published')->first();
         return $s && $s->evaluation_enabled && $s->evaluation_opens_at && $s->evaluation_closes_at && now()->gte(CarbonImmutable::parse($s->evaluation_opens_at)) && now()->lt(CarbonImmutable::parse($s->evaluation_closes_at));
@@ -30,7 +43,7 @@ final class EvaluationController extends Controller
     public function index(Request $r) {
         $e=$this->current();$this->staff($r,$e,'evaluation.view');$v=$e?$this->version($e->id):null;
         $filters=\App\Services\ManagementList::filters($r,['submitted','not_submitted']);
-        $questions=$v?DB::table('evaluation_questions')->where('evaluation_version_id',$v->id)->orderBy('sort_order')->get(['id','prompt','question_type','configuration']):[];
+        $questions=$v?DB::table('evaluation_questions')->where('evaluation_version_id',$v->id)->orderBy('sort_order')->get(['id','prompt','question_type','configuration','is_required']):[];
         $rows=$e?\App\Services\ManagementList::apply(DB::table('attendance_records as a')->join('participants as p','p.id','=','a.participant_id')->join('registrations as r','r.id','=','a.registration_id')
             ->where('a.congress_edition_id',$e->id)->whereNull('a.voided_at')->where('r.status','approved')->where('p.status','active')->whereColumn('p.occupant_version','a.occupant_version')
             ->select(['p.id','p.full_name','p.email','r.reference_code'])->selectSub(DB::table('participant_revisions as pr')->whereColumn('pr.participant_id','p.id')->selectRaw('coalesce(max(pr.revision_number),0)'),'revision_number')->selectSub(DB::table('evaluation_submissions as s')->whereColumn('s.participant_id','p.id')->whereColumn('s.occupant_version','p.occupant_version')->whereNull('s.voided_at')->select('s.submitted_at')->limit(1),'submitted_at')->orderBy('p.id'),$filters,['p.full_name','r.reference_code'],'p.full_name','p.id',function($q,$s){$sub=DB::table('evaluation_submissions as es')->whereColumn('es.participant_id','p.id')->whereColumn('es.occupant_version','p.occupant_version')->whereNull('es.voided_at');$s==='submitted'?$q->whereExists($sub):$q->whereNotExists($sub);})->paginate(25)->withQueryString():null;
@@ -38,18 +51,27 @@ final class EvaluationController extends Controller
     }
     public function attendeeStatus(Request $r) {
         $e=$this->current();$this->staff($r,$e,'evaluation.view');
-        $statuses=['present','attendance_pending','evaluation_pending','evaluation_completed','certificate_issued','certificate_pending','email_attention','email_verification_pending','pdf_requested','pdf_not_requested'];
+        $statuses=['present','attendance_pending','evaluation_pending','evaluation_completed','certificate_issued','certificate_pending','email_attention','email_verification_pending','pdf_requested','pdf_not_requested','confirmation_attention','confirmation_accepted'];
         $filters=\App\Services\ManagementList::filters($r,$statuses);
         $kind=$r->query('kind','');abort_unless(is_string($kind)&&in_array($kind,['','individual','bulk'],true),422,'Invalid registration type.');
         $rows=null;$summary=null;
+        $extra=$r->validate(['school'=>'nullable|integer|min:1','role'=>'nullable|in:student,faculty,professional,other,unknown','per_page'=>'nullable|in:10,25,50','sort_by'=>'nullable|in:name,school,role,reference']);
+        $school=isset($extra['school'])?(int)$extra['school']:null;
+        $role=$extra['role']??'';$perPage=(int)($extra['per_page']??25);$sortBy=$extra['sort_by']??'name';
+        $schools=$e?DB::table('registrations')->where('congress_edition_id',$e->id)->where('status','approved')->select('institution_id','institution_name_snapshot')->distinct()->orderBy('institution_name_snapshot')->get():[];
         if($e){
             // Every join is restricted to the current occupant, approved registration and active evidence.
             $query=DB::table('participants as p')->join('registrations as r','r.id','=','p.registration_id')
+                ->leftJoin('attendee_identities as ai',function($j){$j->on('ai.participant_id','=','p.id')->on('ai.occupant_version','=','p.occupant_version');})
                 ->leftJoin('attendance_records as a',function($j){$j->on('a.participant_id','=','p.id')->on('a.registration_id','=','r.id')->on('a.occupant_version','=','p.occupant_version')->on('a.congress_edition_id','=','r.congress_edition_id')->whereNull('a.voided_at');})
                 ->leftJoin('evaluation_submissions as s',function($j){$j->on('s.participant_id','=','p.id')->on('s.registration_id','=','r.id')->on('s.occupant_version','=','p.occupant_version')->on('s.attendance_record_id','=','a.id')->on('s.congress_edition_id','=','r.congress_edition_id')->whereNull('s.voided_at');})
                 ->leftJoin('certificates as c',function($j){$j->on('c.participant_id','=','p.id')->on('c.registration_id','=','r.id')->on('c.occupant_version','=','p.occupant_version')->on('c.evaluation_submission_id','=','s.id')->on('c.congress_edition_id','=','r.congress_edition_id')->whereNull('c.revoked_at');})
                 ->where('r.congress_edition_id',$e->id)->where('r.status','approved')->where('p.status','active')
-                ->select('p.id','p.full_name','r.kind','r.reference_code','r.institution_name_snapshot','a.checked_in_at','s.submitted_at','s.preferred_certificate_name','c.id as certificate_id','c.status as certificate_status','c.reference_code as certificate_reference','c.issued_at','s.certificate_delivery_verified_at')
+                ->select('p.id','p.occupant_version','r.id as registration_id','p.full_name','p.email','p.contact_number','p.role','p.role_detail','p.education_level','p.program','p.year_level','r.institution_address_snapshot','p.participant_code','ai.attendee_code','r.institution_id','r.kind','r.reference_code','r.institution_name_snapshot','a.checked_in_at','s.submitted_at','s.preferred_certificate_name','c.id as certificate_id','c.status as certificate_status','c.reference_code as certificate_reference','c.issued_at','s.certificate_delivery_verified_at')
+                ->selectSub(DB::table('participant_revisions as pr')->whereColumn('pr.participant_id','p.id')->selectRaw('coalesce(max(pr.revision_number),0)'),'revision_number')
+                ->selectRaw("(r.kind='bulk' AND ai.id IS NOT NULL AND r.congress_edition_id IN (SELECT id FROM congress_editions WHERE congress_date >= (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Manila')::date) AND NOT EXISTS (SELECT 1 FROM qr_credentials old WHERE old.participant_id=p.id) AND EXISTS (SELECT 1 FROM qr_credentials grp WHERE grp.registration_id=r.id AND grp.kind='bulk' AND grp.participant_id IS NULL AND grp.revoked_at IS NULL AND (grp.expires_at IS NULL OR grp.expires_at > CURRENT_TIMESTAMP))) AS can_issue_missing_ticket")
+                ->selectRaw("EXISTS (SELECT 1 FROM qr_credentials qr WHERE qr.participant_id=p.id AND qr.registration_id=r.id AND qr.occupant_version=p.occupant_version AND qr.revoked_at IS NULL AND (qr.expires_at IS NULL OR qr.expires_at > CURRENT_TIMESTAMP)) AS has_personal_ticket")
+                ->selectRaw("(SELECT em.status FROM email_messages em JOIN qr_credentials qr ON qr.id=em.qr_credential_id WHERE qr.participant_id=p.id AND qr.registration_id=r.id AND qr.occupant_version=p.occupant_version AND qr.kind='individual' AND qr.revoked_at IS NULL AND (qr.expires_at IS NULL OR qr.expires_at > CURRENT_TIMESTAMP) AND em.kind='registration_approved' AND em.registration_id=r.id ORDER BY em.id DESC LIMIT 1) AS ticket_email_status")
                 ->selectRaw("(SELECT verified_at FROM registration_email_verifications ev WHERE ev.ticket_key=r.public_id AND ev.congress_edition_id=r.congress_edition_id AND ev.kind=r.kind AND ev.email=lower(r.contact_email)) AS registration_email_verified_at")
                 ->selectRaw("CASE WHEN s.certificate_delivery_email IS NOT NULL THEN true WHEN p.email IS NULL OR p.email = '' THEN false ELSE true END AS has_email")
                 ->selectRaw("CASE WHEN s.certificate_delivery_email IS NOT NULL THEN s.certificate_delivery_verified_at IS NOT NULL ELSE ((r.kind='individual' AND p.occupant_version=1 AND EXISTS (SELECT 1 FROM registration_email_verifications ev WHERE ev.ticket_key=r.public_id AND ev.congress_edition_id=r.congress_edition_id AND ev.kind='individual' AND ev.email=lower(r.contact_email) AND ev.email=lower(p.email) AND ev.verified_at IS NOT NULL)) OR EXISTS (SELECT 1 FROM registration_email_verifications ev WHERE ev.kind='evaluation' AND ev.congress_edition_id=r.congress_edition_id AND ev.participant_id=p.id AND ev.occupant_version=p.occupant_version AND ev.email=lower(btrim(p.email)) AND ev.verified_at IS NOT NULL)) END AS certificate_email_eligible")
@@ -58,9 +80,10 @@ final class EvaluationController extends Controller
                 ->selectSub(DB::table('email_messages as em')->whereColumn('em.certificate_id','c.id')->whereColumn('em.congress_edition_id','r.congress_edition_id')->whereColumn('em.participant_id','p.id')->whereColumn('em.occupant_version','p.occupant_version')->where('em.kind','certificate_issued')->orderByDesc('em.id')->limit(1)->select('em.accepted_at'),'email_accepted_at')
                 ->selectSub(DB::table('audit_logs as al')->whereColumn('al.congress_edition_id','r.congress_edition_id')->whereRaw('al.subject_id = c.id::text')->where('al.subject_type','certificate')->where('al.action','certificate.personal_pdf_requested')->where('al.actor_type','public')->where('al.result','success')->selectRaw('min(al.occurred_at)'),'pdf_requested_at');
             $base=DB::query()->fromSub($query,'t');
-            $summary=(clone $base)->selectRaw("count(*) as approved, count(checked_in_at) as present, count(submitted_at) as evaluated, count(*) filter (where certificate_status='issued') as issued, count(*) filter (where email_status in ('accepted','delivered')) as email_accepted, count(pdf_requested_at) as pdf_requested")->first();
             if($kind!=='')$base->where('kind',$kind);
-            $filtered=\App\Services\ManagementList::apply($base->orderBy('id'),$filters,['full_name','reference_code','institution_name_snapshot','preferred_certificate_name'],'full_name','id',function($q,$status){
+            if($school!==null)$base->where('institution_id',$school);
+            if($role!=='')$base->where('role',$role);
+            $filtered=\App\Services\ManagementList::apply($base->orderBy('id'),$filters,['full_name','reference_code','institution_name_snapshot','preferred_certificate_name','participant_code','attendee_code','email','contact_number','role_detail'],match($sortBy){'school'=>'institution_name_snapshot','role'=>'role','reference'=>'attendee_code',default=>'full_name'},'id',function($q,$status){
                 match($status){
                     'present'=>$q->whereNotNull('checked_in_at'), 'attendance_pending'=>$q->whereNull('checked_in_at'),
                     'evaluation_pending'=>$q->whereNotNull('checked_in_at')->whereNull('submitted_at'), 'evaluation_completed'=>$q->whereNotNull('submitted_at'),
@@ -68,33 +91,40 @@ final class EvaluationController extends Controller
                     'email_verification_pending'=>$q->where('email_verification_pending',true),
                     'email_attention'=>$q->where('certificate_status','issued')->where(fn($b)=>$b->whereNull('email_status')->orWhereIn('email_status',['failed','bounced','uncertain','cancelled'])),
                     'pdf_requested'=>$q->whereNotNull('pdf_requested_at'), 'pdf_not_requested'=>$q->where('certificate_status','issued')->whereNull('pdf_requested_at'),
+                    'confirmation_attention'=>$q->where(fn($b)=>$b->whereNull('ticket_email_status')->orWhereIn('ticket_email_status',['failed','bounced','cancelled','uncertain'])),
+                    'confirmation_accepted'=>$q->whereIn('ticket_email_status',['accepted','delivered']),
                 };
             });
+            if($sortBy!=='name' && $filters['list_sort']==='original') $filtered->reorder()->orderBy(match($sortBy){'school'=>'institution_name_snapshot','role'=>'role',default=>'attendee_code'})->orderBy('id');
+            $summary=(clone $filtered)->reorder()->selectRaw("count(*) as approved, count(checked_in_at) as present, count(submitted_at) as evaluated, count(*) filter (where certificate_status='issued') as issued, count(*) filter (where email_status in ('accepted','delivered')) as email_accepted, count(pdf_requested_at) as pdf_requested")->first();
             if($r->routeIs('attendee-status.export')){
                 return response()->streamDownload(function()use($filtered){
                     $f=fopen('php://output','wb');
                     $write=static function(array $values)use($f){fputcsv($f,array_map(static function($value){$text=(string)($value??'');return preg_match('/\A[\s\x{FEFF}]*[=+@-]|\A[\t\r\n]/u',$text)?"'".$text:$text;},$values),',','"','');};
                     $date=static fn($value)=>$value?CarbonImmutable::parse($value)->setTimezone('Asia/Manila')->format('Y-m-d H:i:s'):'';
-                    $write(['Attendee','Institution','Registration type','Reference','Registration contact verified (Manila)','Attendance (Manila)','Evaluation (Manila)','Certificate name','Certificate status','Certificate issued (Manila)','Email verification','Certificate delivery address eligible','Certificate email status','Email accepted (Manila)','Personal PDF requested (Manila)']);
-                    foreach($filtered->cursor() as $row)$write([$row->full_name,$row->institution_name_snapshot,$row->kind,$row->reference_code,$date($row->registration_email_verified_at),$date($row->checked_in_at),$date($row->submitted_at),$row->submitted_at?($row->preferred_certificate_name??$row->full_name):'', $row->certificate_status??'not_generated',$date($row->issued_at),$row->email_verification_pending?'pending':($row->certificate_delivery_verified_at?'verified':'not_requested'),($row->certificate_email_eligible?'yes':'no'),$row->email_status??($row->certificate_email_eligible?'no_email_record':'no_verified_delivery_email'),$date($row->email_accepted_at),$date($row->pdf_requested_at)]);
+                    $write(['Attendee','Attendee code','Email','Mobile number','Role','Role details','Institution','Registration type','Reference','Registration contact verified (Manila)','Attendance (Manila)','Evaluation (Manila)','Certificate name','Certificate status','Certificate issued (Manila)','Email verification','Certificate delivery address eligible','Certificate email status','Email accepted (Manila)','Personal PDF requested (Manila)','Education level','Program / Strand','Year level','Institution address','Confirmation email status']);
+                    foreach($filtered->cursor() as $row)$write([$row->full_name,$row->attendee_code,$row->email,$row->contact_number,$row->role,$row->role_detail,$row->institution_name_snapshot,$row->kind,$row->reference_code,$date($row->registration_email_verified_at),$date($row->checked_in_at),$date($row->submitted_at),$row->submitted_at?($row->preferred_certificate_name??$row->full_name):'', $row->certificate_status??'not_generated',$date($row->issued_at),$row->email_verification_pending?'pending':($row->certificate_delivery_verified_at?'verified':'not_requested'),($row->certificate_email_eligible?'yes':'no'),$row->email_status??($row->certificate_email_eligible?'no_email_record':'no_verified_delivery_email'),$date($row->email_accepted_at),$date($row->pdf_requested_at),$row->education_level,$row->program,$row->year_level,$row->institution_address_snapshot,$row->ticket_email_status??'no_email_record']);
                     fclose($f);
                 },'mritcong-attendee-status.csv',['Content-Type'=>'text/csv; charset=UTF-8','Cache-Control'=>'private, no-store']);
             }
-            $rows=$filtered->paginate(25)->withQueryString();
+            $rows=$filtered->paginate($perPage)->withQueryString();
         }
         abort_if($r->routeIs('attendee-status.export'),404);
-        return Inertia::render('admin/attendee-status',['edition'=>$e?->title,'rows'=>$rows,'summary'=>$summary,'listFilters'=>$filters,'kind'=>$kind,'statuses'=>$statuses]);
+        return Inertia::render('admin/attendee-status',['edition'=>$e?->title,'rows'=>$rows,'summary'=>$summary,'listFilters'=>$filters,'kind'=>$kind,'statuses'=>$statuses,'schools'=>$schools,'school'=>$school,'role'=>$role,'perPage'=>$perPage,'sortBy'=>$sortBy,'canRetryTicket'=>(bool)($e && $r->user()->can('mritcong.registration.manage',$e->id)),'canAddAttendee'=>(bool)($e&&$r->user()->can('mritcong.registration.manage',$e->id)&&DB::table('edition_settings')->where('congress_edition_id',$e->id)->where('status','published')->where('internal_participant_enabled',true)->exists())]);
     }
     public function publish(Request $r) {
-        $v=$r->validate(['title'=>'required|string|max:200','instructions'=>'nullable|string|max:4000','questions'=>'required|array|min:1|max:30','questions.*.prompt'=>'required|string|max:500','questions.*.type'=>'required|in:scale,long_text,single_choice,multiple_choice,short_text','questions.*.options'=>'nullable|array|max:20','questions.*.options.*'=>'required|string|max:250','expected_version'=>'required|integer|min:0','confirmed'=>'accepted']);
+        $v=$r->validate(['title'=>'required|string|max:200','instructions'=>'nullable|string|max:4000','questions'=>'required|array|min:1|max:30','questions.*.prompt'=>'required|string|max:500','questions.*.type'=>'required|in:scale,long_text,single_choice,multiple_choice,short_text','questions.*.required'=>'sometimes|boolean','questions.*.audience'=>'sometimes|required|in:all,individual,bulk,competition','questions.*.options'=>'nullable|array|max:20','questions.*.options.*'=>'required|string|max:250','expected_version'=>'required|integer|min:0','confirmed'=>'accepted']);
         foreach($v['questions'] as &$q){if(in_array($q['type'],['single_choice','multiple_choice'],true)){ $q['options']=array_values(array_map('trim',$q['options']??[])); abort_unless(count($q['options'])>=2 && count(array_unique($q['options']))===count($q['options']) && !in_array('',$q['options'],true),422,'Enter at least two different answer choices.'); }} unset($q);
+        foreach(['individual','bulk'] as $kind){
+            abort_unless(collect($v['questions'])->contains(fn($q)=>in_array($q['audience']??'all',['all',$kind],true)),422,'Include at least one question for both individual and bulk attendees.');
+        }
         DB::transaction(function()use($r,$v){
             $this->lockActor($r);abort_unless($r->user()->can('mritcong.admin'),403);$e=$this->current(true);abort_unless($e,409);
             $old=$this->version($e->id);abort_unless((int)($old?->version??0)===(int)$v['expected_version'],409,'Questionnaire changed. Reload.');
             $next=(int)DB::table('evaluation_versions')->where('congress_edition_id',$e->id)->max('version')+1;
             if($old)DB::table('evaluation_versions')->where('id',$old->id)->update(['status'=>'retired','retired_at'=>now(),'updated_at'=>now()]);
             $id=DB::table('evaluation_versions')->insertGetId(['congress_edition_id'=>$e->id,'version'=>$next,'title'=>$v['title'],'instructions'=>$v['instructions']??null,'status'=>'published','created_by'=>$r->user()->id,'published_by'=>$r->user()->id,'published_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);
-            foreach($v['questions'] as $i=>$q)DB::table('evaluation_questions')->insert(['evaluation_version_id'=>$id,'question_key'=>'q'.($i+1),'prompt'=>$q['prompt'],'question_type'=>$q['type'],'is_required'=>true,'configuration'=>json_encode($q['type']==='scale'?['min'=>1,'max'=>5]:(in_array($q['type'],['single_choice','multiple_choice'],true)?['options'=>$q['options']]:['max_length'=>$q['type']==='short_text'?255:2000])),'sort_order'=>$i,'created_at'=>now(),'updated_at'=>now()]);
+            foreach($v['questions'] as $i=>$q)DB::table('evaluation_questions')->insert(['evaluation_version_id'=>$id,'question_key'=>'q'.($i+1),'prompt'=>$q['prompt'],'question_type'=>$q['type'],'is_required'=>(bool)($q['required']??true),'configuration'=>json_encode(['audience'=>$q['audience']??'all']+($q['type']==='scale'?['min'=>1,'max'=>5]:(in_array($q['type'],['single_choice','multiple_choice'],true)?['options'=>$q['options']]:['max_length'=>$q['type']==='short_text'?255:2000])),JSON_THROW_ON_ERROR),'sort_order'=>$i,'created_at'=>now(),'updated_at'=>now()]);
             $this->audit($r,$e->id,'evaluation.publish','evaluation_version',$id,null);
         });\App\Services\WorkspaceNotice::success('Evaluation questionnaire published.');
         return back(303);
@@ -130,7 +160,7 @@ final class EvaluationController extends Controller
         $submission=$eligible?\App\Services\CertificateDeliveryAddress::submission($eligible[1]):null;$done=(bool)$submission;
         $ready=$eligible&&$v&&$this->open($e)&&!$done;
         $certificateReady=$done&&DB::table('certificates')->where('participant_id',$eligible[1]->id)->where('occupant_version',$eligible[1]->occupant_version)->where('status','issued')->whereNull('revoked_at')->exists();
-        return $this->noStore(response()->view('public.evaluation',['privacyPolicy'=>\App\Services\EvaluationEmailAccess::policy($e),'challengeEmail'=>$r->session()->get(\App\Services\EvaluationEmailAccess::SESSION)['email']??null,'edition'=>$e?->title,'version'=>$ready?$v:null,'questions'=>$ready?DB::table('evaluation_questions')->where('evaluation_version_id',$v->id)->orderBy('sort_order')->get():[],'done'=>$done,'deliveryEmail'=>$submission?->certificate_delivery_email,'registeredEmailVerified'=>$eligible?\App\Services\CertificateDeliveryAddress::registeredEmailVerified($eligible[1]):false,'deliveryVerified'=>(bool)$submission?->certificate_delivery_verified_at,'certificateReady'=>$certificateReady,'authorized'=>(bool)$eligible,'profile'=>$ready?['name'=>$eligible[1]->full_name,'email'=>$eligible[1]->email,'institution'=>DB::table('registrations')->where('id',$eligible[1]->registration_id)->value('institution_name_snapshot')]:null]));
+        return $this->noStore(response()->view('public.evaluation',['privacyPolicy'=>\App\Services\EvaluationEmailAccess::policy($e),'challengeEmail'=>$r->session()->get(\App\Services\EvaluationEmailAccess::SESSION)['email']??null,'edition'=>$e?->title,'version'=>$ready?$v:null,'questions'=>$ready?$this->applicableQuestions($v,$eligible[1]):[],'done'=>$done,'deliveryEmail'=>$submission?->certificate_delivery_email,'registeredEmailVerified'=>$eligible?\App\Services\CertificateDeliveryAddress::registeredEmailVerified($eligible[1]):false,'deliveryVerified'=>(bool)$submission?->certificate_delivery_verified_at,'certificateReady'=>$certificateReady,'authorized'=>(bool)$eligible,'profile'=>$ready?['name'=>$eligible[1]->full_name,'email'=>$eligible[1]->email,'institution'=>DB::table('registrations')->where('id',$eligible[1]->registration_id)->value('institution_name_snapshot')]:null]));
     }
     public function access(Request $r) { abort(403,'Use the shared evaluation page and verify your email.'); }
     public function group(Request $r) { return $this->legacy($r); }
@@ -149,15 +179,18 @@ final class EvaluationController extends Controller
     }
     public function exit(Request $r) { \App\Services\EvaluationEmailAccess::clear($r);$r->session()->regenerate();return $this->noStore(redirect('/evaluation',303)); }
     public function submit(Request $r) {
-        $data=$r->validate(['version_id'=>'required|integer','answers'=>'required|array|max:30','answers.*'=>'required','preferred_certificate_name'=>'nullable|string|max:255','certificate_delivery_email'=>'nullable|string|email:rfc|max:254|confirmed']);
+        $data=$r->validate(['version_id'=>'required|integer','answers'=>'sometimes|array|max:30','preferred_certificate_name'=>'nullable|string|max:255','certificate_delivery_email'=>'nullable|string|email:rfc|max:254|confirmed']);
         $completed=DB::transaction(function()use($r,$data){
             $e=$this->current(true);abort_unless($e&&$this->open($e),403,'Evaluation is closed.');$eligible=$this->eligibility($r,$e);abort_unless($eligible,403);[$c,$p,$a]=$eligible;
             abort_if(DB::table('evaluation_submissions')->where('participant_id',$p->id)->whereNull('voided_at')->exists(),409,'Evaluation already completed.');
             $v=$this->version($e->id);abort_unless($v&&(int)$v->id===(int)$data['version_id'],409,'Questionnaire changed. Reload.');
-            $questions=DB::table('evaluation_questions')->where('evaluation_version_id',$v->id)->get();$answers=[];
-            abort_unless(count($data['answers'])===$questions->count(),422,'Answer every question.');
+            $questions=$this->applicableQuestions($v,$p);$answers=[];$provided=$data['answers']??[];
+            abort_unless($questions->isNotEmpty(),409,'No questionnaire is available for this attendee.');
+            abort_unless(array_diff(array_keys($provided),$questions->pluck('id')->all())===[],422,'Answer only questions shown in your evaluation.');
             foreach($questions as $q){
-                $answer=$data['answers'][$q->id]??null;$cfg=json_decode($q->configuration??'{}',true);$options=$cfg['options']??[];
+                $answer=$provided[$q->id]??null;$cfg=json_decode($q->configuration??'{}',true);$options=$cfg['options']??[];
+                $blank=$answer===null||(is_string($answer)&&trim($answer)==='')||($q->question_type==='multiple_choice'&&$answer===[]);
+                if($blank){abort_if($q->is_required,422,'Answer every required question.');continue;}
                 if($q->question_type==='multiple_choice'){
                     abort_unless(is_array($answer)&&array_is_list($answer)&&count($answer)>0&&count($answer)<=count($options),422,'Choose at least one listed answer.');
                     foreach($answer as $choice) abort_unless(is_string($choice)&&in_array($choice,$options,true),422,'Choose only listed answers.');
