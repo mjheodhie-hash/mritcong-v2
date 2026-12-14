@@ -20,11 +20,11 @@ const labels: Record<Action, string> = { deactivate: 'Deactivate account', resto
 const descriptions: Record<Action, string> = { deactivate: 'Blocks sign-in and revokes non-archived assignments. Historical records remain.', restore: 'Restores the verified account only. A separate assignment is required for operational access.', 'revoke-sessions': 'Ends existing authenticated sessions. The user may sign in again with their valid credentials.', assign: 'Grants the selected current-edition role and retires any other role for that edition. Existing sessions are invalidated.', 'revoke-membership': 'Revokes the selected current-edition role without deleting historical records.' };
 function date(value: string | null) { return value ? new Date(value).toLocaleString('en-PH', { timeZone: 'Asia/Manila' }) + ' PHT' : 'Not recorded'; }
 export default function PersonnelManagement({ listFilters,personnel, currentEdition, admin, archivedAdministrators, status }: Props) {
- const list=serverRecordList(personnel,listFilters,['active','inactive']);
     const [selected, setSelected] = useState<{ person: Person; action: Action } | null>(null);
     const [personId, setPersonId] = useState<number | null>(null);
     const [successor, setSuccessor] = useState<TransferAccount | null>(null);
     const transfer = useForm({ generation: 0, admin_generation: admin.session_generation, reason: '', current_password: '', confirm: false });
+ const list=serverRecordList(personnel,listFilters,['active','inactive'],{},'Status',selected!==null||successor!==null);
     function selectSuccessor(person: TransferAccount) {
         transfer.clearErrors(); transfer.setData({ generation: person.session_generation, admin_generation: admin.session_generation, reason: '', current_password: '', confirm: false });
         setPersonId(null); setSuccessor(person);

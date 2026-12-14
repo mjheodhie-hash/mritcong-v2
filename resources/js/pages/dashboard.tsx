@@ -1,6 +1,7 @@
+import { useLiveFilters } from '@/hooks/use-live-filters';
 import ChoiceField from '@/components/choice-field';
 import AttendeeAnalytics, { Slicer, type Analytics } from '@/components/attendee-analytics';
-import { Head, Link, router } from '@inertiajs/react';
+import { Head, Link } from '@inertiajs/react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ArrowRight, CalendarDays, UsersRound, ClipboardList, ScanLine, ListChecks, Award, Trophy, ChartNoAxesColumn, Wallet } from 'lucide-react';
 import { dashboard } from '@/routes';
@@ -48,14 +49,14 @@ function RegistrationCharts({charts}:{charts:Charts}){
 function CompetitionSlicers({charts,attendee}:{charts:CompetitionCharts;attendee:Analytics|null}){
  const [draft,setDraft]=useState(charts.filters);
  const change=(key:keyof CompetitionFilters,value:string[])=>setDraft(old=>({...old,[key]:value}));
- const apply=(value:CompetitionFilters)=>router.get('/dashboard',{...attendee?.filters,...value},{preserveScroll:true,replace:true,preserveState:false});
+ useLiveFilters('/dashboard',{...attendee?.filters,...draft},{...attendee?.filters,...charts.filters});
  const choices=(values:string[])=>values.map(value=>({value,label:label(value)}));
- return <form className="space-y-3 rounded-xl border bg-card p-3" onSubmit={e=>{e.preventDefault();apply(draft);}}><div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+ return <form className="space-y-3 rounded-xl border bg-card p-3" onSubmit={e=>{e.preventDefault();}}><div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
  <Slicer label="Competition" items={charts.options.contests} selected={draft.comp_contests} change={v=>change('comp_contests',v)} limit={100}/>
  <Slicer label="Institution" items={charts.options.schools} selected={draft.comp_schools} change={v=>change('comp_schools',v)} limit={100}/>
  <Slicer label="Entry status" items={choices(statusKeys)} selected={draft.comp_statuses} change={v=>change('comp_statuses',v)} limit={5}/>
  <Slicer label="Entry format" items={choices(['individual','team'])} selected={draft.comp_formats} change={v=>change('comp_formats',v)} limit={2}/>
- </div><div className="flex flex-wrap items-center gap-2"><button className={primary}>Apply competition filters</button><button type="button" className={action} onClick={()=>apply({comp_contests:[],comp_schools:[],comp_statuses:[],comp_formats:[]})}>Reset competition filters</button><span className="text-sm text-muted-foreground">{fmt(charts.matching)} matching entries</span></div></form>;
+ </div><div className="flex flex-wrap items-center gap-2"><button type="button" className={action} onClick={()=>setDraft({comp_contests:[],comp_schools:[],comp_statuses:[],comp_formats:[]})}>Reset competition filters</button><span className="text-sm text-muted-foreground">{fmt(charts.matching)} matching entries</span></div></form>;
 }
 function ContestChart({charts}:{charts:CompetitionCharts}){
  const [all,setAll]=useState(false);

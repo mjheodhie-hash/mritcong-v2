@@ -286,3 +286,14 @@
 .mrit-workspace .mrit-report-grid td { max-width: 24rem; }
 .mrit-workspace .mrit-report-grid td:has(.mrit-wrap-cell) { white-space: normal; min-width: 15rem; }
 .mrit-workspace .mrit-report-grid .mrit-wrap-cell { overflow-wrap: anywhere; }
+
+/* Phase 09: compact, readable tables and consistent interaction. */
+.mrit-workspace .mrit-audit-grid :is(th,td) { white-space:normal; overflow-wrap:anywhere; min-width:8rem; max-width:20rem; line-height:1.5; }
+.mrit-workspace .mrit-audit-grid table { width:100%; min-width:52rem; }
+.mrit-workspace .mrit-audit-grid :is(th,td):first-child { position:static; min-width:10rem; }
+.mrit-workspace .mrit-audit-grid thead th:first-child { position:sticky; top:0; z-index:2; }
+.mrit-task-dialog { max-height:calc(100dvh - 2rem); overflow-y:auto; }
+@media(prefers-reduced-motion:no-preference) {
+ [data-sidebar=menu-button] { transition:background-color 160ms ease,color 160ms ease; }
+ .mrit-report-grid tbody tr:hover { background:var(--accent); }
+}

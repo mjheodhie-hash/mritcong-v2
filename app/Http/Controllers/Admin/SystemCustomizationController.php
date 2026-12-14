@@ -68,7 +68,7 @@ final class SystemCustomizationController extends Controller
     public function publish(Request $request, SystemCustomization $custom, ?int $edition=null)
     {
         $v=$request->validate(['kind'=>['required',\Illuminate\Validation\Rule::in(['branding',...array_keys(SystemCustomization::TEMPLATES)])],'scope'=>'required|in:global,edition',
-            'edition_id'=>'nullable|integer','base_version'=>'required|integer|min:0',
+            'edition_id'=>'nullable|integer','base_version'=>'required|integer|min:0','shared_design'=>'sometimes|boolean','template_versions'=>'required_if:shared_design,1|array','template_versions.*'=>'integer|min:0',
             'colors'=>'required_if:kind,branding|array','subject'=>'required_unless:kind,branding|nullable|string|max:150','body'=>'nullable|string|max:80000','sender'=>'nullable|string|max:150','email_color'=>'nullable|string|max:7','email_header'=>'nullable|string|max:150','email_footer'=>'nullable|string|max:150','email_logo'=>'nullable|file|max:512','remove_logo'=>'sometimes|boolean',
             'system_logo'=>'nullable|file|max:512','remove_system_logo'=>'sometimes|boolean',
             'system_banner'=>'nullable|file|max:2048','remove_system_banner'=>'sometimes|boolean',
@@ -76,6 +76,8 @@ final class SystemCustomizationController extends Controller
         $target=$edition;
         if($target!==null && ($v['scope']!=='edition'||(int)($v['edition_id']??0)!==$target)) throw ValidationException::withMessages(['scope'=>'Select this congress edition.']);
         $branding=$v['kind']==='branding';
+        $shared=!empty($v['shared_design']);
+        if($shared&&($branding||!isset($v['sender'])))throw ValidationException::withMessages(['shared_design'=>'Choose a valid email design.']);
         $systemMedia=[];
         foreach (['logo','banner'] as $kind) {
             $field='system_'.$kind; $removeField='remove_system_'.$kind;
@@ -114,7 +116,7 @@ final class SystemCustomizationController extends Controller
             } catch (\Throwable) { throw ValidationException::withMessages(['body'=>'Check the subject, sender, color contrast, supported variables and message formatting.']); }
             $data=['subject_template'=>trim($v['subject']),'body_template'=>trim($body),'template_key'=>$v['kind']];
         }
-        DB::transaction(function() use($request,$custom,$v,$branding,$data,$logo,$remove,$systemMedia,$target){
+        DB::transaction(function() use($request,$custom,$v,$branding,$data,$logo,$remove,$systemMedia,$target,$shared){
             $admin=DB::table('users')->where('id',$request->user()->id)->where('account_type','super_admin')->where('is_active',true)->whereNotNull('email_verified_at')->lockForUpdate()->first();
             abort_unless($admin,403);
             $edition=null;
@@ -128,6 +130,35 @@ final class SystemCustomizationController extends Controller
             if(!$branding)$scope->where('template_key',$v['kind']);
             $latest=(int)(clone $scope)->max('version');
             if($latest!==(int)$v['base_version']) throw ValidationException::withMessages(['base_version'=>'Configuration changed. Reload before publishing.']);
+            // Apply one common design to every email kind in the selected scope, without changing message text.
+            if($shared){
+                $versions=$v['template_versions']??[];
+                if(array_diff(array_keys(SystemCustomization::TEMPLATES),array_keys($versions))||array_diff(array_keys($versions),array_keys(SystemCustomization::TEMPLATES)))throw ValidationException::withMessages(['template_versions'=>'Reload the email design before publishing.']);
+                $reference=(clone $scope)->where('status','published')->first()??($edition!==null?$custom->scope($table,null)->where('template_key',$v['kind'])->where('status','published')->first():null);
+                try{
+                    $referenceDesign=$reference?EmailTemplateContent::read($v['kind'],$reference->subject_template,$reference->body_template):null;
+                    $selected=$remove?null:($logo??$referenceDesign['logo']??null);
+                    $prepared=[];
+                    foreach(SystemCustomization::TEMPLATES as $kind=>$defaultSubject){
+                        $query=$custom->scope($table,$edition)->where('template_key',$kind);
+                        $version=(int)(clone $query)->max('version');
+                        if($version!==(int)$versions[$kind])throw ValidationException::withMessages(['template_versions'=>'An email changed. Reload before publishing the design.']);
+                        $prior=(clone $query)->where('status','published')->first()??($edition!==null?$custom->scope($table,null)->where('template_key',$kind)->where('status','published')->first():null);
+                        $subject=$prior?->subject_template??$defaultSubject;
+                        $old=$prior?EmailTemplateContent::read($kind,$subject,$prior->body_template):null;
+                        $body=$old['body']??$prior?->body_template??'';
+                        $encoded=EmailTemplateContent::encode($kind,$subject,$body,$v['sender'],$v['email_color']??'#032902',$v['email_header']??'',$v['email_footer']??'',$selected);
+                        $prepared[]=['kind'=>$kind,'version'=>$version+1,'subject'=>$subject,'body'=>$encoded];
+                    }
+                }catch(ValidationException $error){throw $error;}catch(\Throwable){throw ValidationException::withMessages(['email_logo'=>'Check the email design and existing messages before publishing.']);}
+                $now=now();
+                foreach($prepared as $item){
+                    $custom->scope($table,$edition)->where('template_key',$item['kind'])->where('status','published')->update(['status'=>'retired','retired_at'=>$now,'updated_at'=>$now]);
+                    $id=DB::table($table)->insertGetId(['template_key'=>$item['kind'],'subject_template'=>$item['subject'],'body_template'=>$item['body'],'congress_edition_id'=>$edition,'version'=>$item['version'],'status'=>'published','created_by'=>$admin->id,'published_by'=>$admin->id,'published_at'=>$now,'created_at'=>$now,'updated_at'=>$now]);
+                    DB::table('audit_logs')->insert(['public_id'=>(string)Str::uuid(),'actor_type'=>'personnel','actor_user_id'=>$admin->id,'actor_role'=>'super_admin','congress_edition_id'=>$edition,'module'=>'configuration','action'=>'email_template.published','subject_type'=>'email_template_version','subject_id'=>(string)$id,'result'=>'success','reason'=>null,'metadata'=>json_encode(['edition_id'=>$edition,'kind'=>$item['kind'],'version'=>$item['version'],'shared_design'=>true],JSON_THROW_ON_ERROR),'occurred_at'=>$now]);
+                }
+                return;
+            }
             if ($branding) {
                 $prior=$custom->branding($edition);
                 $public=SystemCustomization::publicContent($prior);
@@ -135,7 +166,7 @@ final class SystemCustomizationController extends Controller
                 $data['public_content']=$public?json_encode($public,JSON_THROW_ON_ERROR):null;
             }
             if (!$branding && isset($v['sender'])) {
-                $prior=(clone $scope)->where('status','published')->first();
+                $prior=(clone $scope)->where('status','published')->first()??($edition!==null?$custom->scope($table,null)->where('template_key',$v['kind'])->where('status','published')->first():null);
                 try {
                     $old=$prior?EmailTemplateContent::read($v['kind'],$prior->subject_template,$prior->body_template):null;
                     $selected=$remove?null:($logo??$old['logo']??null);
@@ -145,9 +176,9 @@ final class SystemCustomizationController extends Controller
             $now=now();
             (clone $scope)->where('status','published')->update(['status'=>'retired','retired_at'=>$now,'updated_at'=>$now]);
             $id=DB::table($table)->insertGetId($data+['congress_edition_id'=>$edition,'version'=>$latest+1,'status'=>'published','created_by'=>$admin->id,'published_by'=>$admin->id,'published_at'=>$now,'created_at'=>$now,'updated_at'=>$now]);
-            DB::table('audit_logs')->insert(['public_id'=>(string)Str::uuid(),'actor_type'=>'personnel','actor_user_id'=>$admin->id,'actor_role'=>'super_admin','module'=>'configuration','action'=>$branding?'branding.published':'email_template.published','subject_type'=>$branding?'branding_version':'email_template_version','subject_id'=>(string)$id,'result'=>'success','reason'=>null,'metadata'=>json_encode(['edition_id'=>$edition,'kind'=>$v['kind'],'version'=>$latest+1],JSON_THROW_ON_ERROR),'occurred_at'=>$now]);
+            DB::table('audit_logs')->insert(['public_id'=>(string)Str::uuid(),'actor_type'=>'personnel','actor_user_id'=>$admin->id,'actor_role'=>'super_admin','congress_edition_id'=>$edition,'module'=>'configuration','action'=>$branding?'branding.published':'email_template.published','subject_type'=>$branding?'branding_version':'email_template_version','subject_id'=>(string)$id,'result'=>'success','reason'=>null,'metadata'=>json_encode(['edition_id'=>$edition,'kind'=>$v['kind'],'version'=>$latest+1],JSON_THROW_ON_ERROR),'occurred_at'=>$now]);
         });
-        \App\Services\WorkspaceNotice::success($branding ? 'System appearance published.' : 'Email template published.');
+        \App\Services\WorkspaceNotice::success($branding ? 'System appearance published.' : ($shared?'Email design published for all messages.':'Email message published.'));
         // Refresh the document so root semantic CSS changes immediately, not only on the next login.
         $destination=$target!==null?'/admin/congress-editions/'.$target.'/appearance':'/admin/system-customization';
         return $request->header('X-Inertia') ? Inertia::location($destination) : redirect($destination,303);

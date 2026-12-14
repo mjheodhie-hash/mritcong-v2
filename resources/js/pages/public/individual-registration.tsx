@@ -81,7 +81,7 @@ function RegistrationForm({c,keyValue,internal,path,verifiedEmail}:{verifiedEmai
                 <div className="grid gap-4 sm:grid-cols-2">
                     <Field label="Payment reference" error={form.errors.payment_reference}><input className={input} required placeholder="e.g. Reference number shown on receipt" value={form.data.payment_reference} onChange={e=>form.setData('payment_reference',e.target.value)}/></Field>
                 </div>
-                <Field label={`Receipt (PDF or JPEG, PNG, GIF, BMP, WebP, AVIF, TIFF, HEIC/HEIF, max ${(c.receiptLimit/1048576).toFixed(1)} MB)`} error={form.errors.receipt}><input className={input} required type="file" accept=".pdf,.png,.apng,.jpg,.jpeg,.jpe,.jfif,.gif,.bmp,.webp,.avif,.tif,.tiff,.heic,.heif" onChange={e=>form.setData('receipt',e.target.files?.[0]??null)}/></Field>
+                <Field label={`Receipt (PDF or image, max ${(c.receiptLimit/1048576).toFixed(1)} MB)`} error={form.errors.receipt}><input className={input} required type="file" accept=".pdf,.png,.apng,.jpg,.jpeg,.jpe,.jfif,.gif,.bmp,.webp,.avif,.tif,.tiff,.heic,.heif" onChange={e=>form.setData('receipt',e.target.files?.[0]??null)}/></Field>
                 <p className="text-sm">No payment is processed on this website. Your receipt will be checked by the Registration Committee before approval.</p>
             </section>}
         </div>

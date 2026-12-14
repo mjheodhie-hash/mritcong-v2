@@ -20,6 +20,6 @@ class AuditLogController extends Controller
         return Inertia::render('admin/audit-logs',['filters'=>['search'=>$v['search']??'','module'=>$v['module']??'','edition'=>(string)($v['edition']??'')],
             'modules'=>DB::table('audit_logs')->distinct()->orderBy('module')->pluck('module'),
             'editions'=>DB::table('congress_editions')->orderByDesc('congress_date')->get(['id','title']),
-            'rows'=>$q->orderByDesc('a.occurred_at')->orderByDesc('a.id')->paginate(25,['a.id','a.occurred_at','a.action','a.module','a.actor_type','a.actor_role','a.result','a.subject_type','a.subject_id','u.name as actor','e.title as edition'])->withQueryString()]);
+            'rows'=>$q->orderByDesc('a.occurred_at')->orderByDesc('a.id')->paginate(25,['a.id','a.occurred_at','a.action','a.module','a.actor_type',DB::raw("CASE WHEN a.actor_role = 'committee' THEN COALESCE((SELECT CASE WHEN count(DISTINCT m.committee_role) = 1 THEN min(m.committee_role::text) END FROM edition_memberships m WHERE m.user_id=a.actor_user_id AND m.congress_edition_id=a.congress_edition_id AND m.activated_at<=a.occurred_at AND (m.deactivated_at IS NULL OR m.deactivated_at>a.occurred_at)),a.actor_role) ELSE a.actor_role END AS actor_role"),'a.result','a.subject_type','a.subject_id','u.name as actor','e.title as edition'])->withQueryString()]);
     }
 }

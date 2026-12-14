@@ -744,6 +744,24 @@ final class ConfigurationVersioningTest extends IntegrationTestCase
         $this->postJson($url,$payload)->assertUnprocessable();
         $this->assertDatabaseHas('email_template_versions',['id'=>$id,'status'=>'retired']);
     }
+    public function test_shared_email_design_keeps_messages_and_prior_versions(): void
+    {
+        $this->actingAs($this->admin);
+        $url='/admin/system-customization';
+        $payload=['kind'=>'registration_approved','scope'=>'global','base_version'=>0,'subject'=>'TEST ONLY approved','body'=>'TEST ONLY registration message'];
+        $this->postJson($url,$payload)->assertRedirect($url);
+        $old=DB::table('email_template_versions')->where('template_key','registration_approved')->sole();
+        $versions=array_fill_keys(array_keys(\App\Services\SystemCustomization::TEMPLATES),0);$versions['registration_approved']=1;
+        $shared=array_replace($payload,['kind'=>'committee_invitation','subject'=>'TEST ONLY invitation','body'=>'','shared_design'=>true,'template_versions'=>$versions,'sender'=>'TEST ONLY common sender','email_color'=>'#032902','email_header'=>'TEST ONLY common heading','email_footer'=>'TEST ONLY footer']);
+        $this->postJson($url,array_replace($shared,['template_versions'=>array_replace($versions,['registration_approved'=>0])]))->assertUnprocessable();
+        $this->assertDatabaseCount('email_template_versions',1);
+        $this->postJson($url,$shared)->assertRedirect($url);
+        $active=DB::table('email_template_versions')->whereNull('congress_edition_id')->where('status','published')->get();
+        self::assertCount(count($versions),$active);
+        foreach($active as $row){$design=\App\Services\EmailTemplateContent::read($row->template_key,$row->subject_template,$row->body_template);self::assertSame('TEST ONLY common sender',$design['sender']);self::assertSame('TEST ONLY common heading',$design['header']);if($row->template_key==='registration_approved'){self::assertSame($old->subject_template,$row->subject_template);self::assertSame($old->body_template,$design['body']);}}
+        $this->assertDatabaseHas('email_template_versions',['id'=>$old->id,'status'=>'retired','body_template'=>$old->body_template]);
+    }
+
     public function test_custom_email_rich_content_sender_and_version_are_safe(): void
     {
         $this->actingAs($this->admin);
