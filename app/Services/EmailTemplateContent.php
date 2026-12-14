@@ -8,7 +8,7 @@ use InvalidArgumentException;
 final class EmailTemplateContent
 {
     public const PREFIX = "MRITCONG-EMAIL-V1\n";
-    public const VARIABLES = ['recipient_name','congress_title','host_institution','congress_theme','venue'];
+    public const VARIABLES = ['recipient_name','congress_title','host_institution','congress_theme','venue','congress_date'];
 
     public static function variables(string $kind): array
     {
@@ -22,9 +22,10 @@ final class EmailTemplateContent
         });
     }
 
-    public static function expand(string $text, array $values, string $kind): string
+    public static function expand(string $text, array $values, string $kind, bool $body=false): string
     {
         $allowed = self::variables($kind);
+        if($body)$allowed[]='required_message';
         return preg_replace_callback('/\{\{([^{}]+)\}\}/u', static function ($m) use ($allowed,$values) {
             $key=trim($m[1]);
             if (!in_array($key,$allowed,true)) throw new InvalidArgumentException('Unsupported email variable: '.$key);
@@ -42,7 +43,7 @@ final class EmailTemplateContent
         self::expand($subject,[],$kind);
         $body=PolicyContent::normalizeEmail($body);
         // Validate placeholders in the text, not in attributes. Links must remain literal HTTP(S) URLs.
-        self::expand(PolicyContent::plainEmail($body),[],$kind);
+        self::expand(PolicyContent::plainEmail($body),[],$kind,true);
         $document=['body'=>$body,'sender'=>trim($sender),'color'=>$color,'header'=>trim($header),'footer'=>trim($footer)];
         if ($logo !== null) { self::logoBytes($logo); $document['logo']=$logo; }
         $stored=self::PREFIX.json_encode($document,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
@@ -101,13 +102,19 @@ final class EmailTemplateContent
         // Recipient-provided values must never inject header control characters.
         $subject=trim(preg_replace('/[\x00-\x1F\x7F]+/u',' ',$subject)??'');
         if ($subject==='' || mb_strlen($subject)>255) throw new InvalidArgumentException('Expanded subject is too long or empty.');
-        $plain=PolicyContent::plainEmail($data['body'],$replace);
-        $rich=PolicyContent::emailHtml($data['body'],$replace);
+        $values['required_message']=$mandatory;
+        $plainCount=0;$richCount=0;
+        $plainReplace=function(string $s)use($values,$kind,&$plainCount){$plainCount+=preg_match_all('/\{\{\s*required_message\s*\}\}/u',$s);return self::expand($s,$values,$kind,true);};
+        $richReplace=function(string $s)use($values,$kind,&$richCount){$richCount+=preg_match_all('/\{\{\s*required_message\s*\}\}/u',$s);return self::expand($s,$values,$kind,true);};
+        $plain=PolicyContent::plainEmail($data['body'],$plainReplace);
+        $rich=PolicyContent::emailHtml($data['body'],$richReplace);
+        // Older templates, or tokens split across formatting nodes, retain the mandatory message.
+        if(!$plainCount || !$richCount){$plain=$mandatory."\n\n".$plain;$mandatoryHtml='<p>'.nl2br(htmlspecialchars($mandatory,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8')).'</p>';}else{$mandatoryHtml='';}
         $escape=fn(string $s)=>htmlspecialchars($s,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
         $logo=$logoUrl?'<img src="'.$escape($logoUrl).'" alt="Congress logo" width="96" style="display:block;max-width:96px;height:auto;margin:12px auto">':'';
         $header=$data['header']!==''?'<h1 style="margin:0;padding:18px;color:#fff;background:'.$data['color'].'">'.$escape($data['header']).'</h1>':'';
         $footer=$data['footer']!==''?'<p style="border-top:1px solid #ddd;padding-top:16px">'.$escape($data['footer']).'</p>':'';
-        return ['subject'=>$subject,'body'=>$mandatory."\n\n".$plain,'html'=>'<!doctype html><html lang="en"><body style="font-family:Arial,sans-serif;color:#222;line-height:1.6">'.$logo.$header.'<div style="padding:16px"><p>'.nl2br($escape($mandatory)).'</p>'.$rich.$footer.'</div></body></html>',
+        return ['subject'=>$subject,'body'=>$plain,'html'=>'<!doctype html><html lang="en"><body style="font-family:Arial,sans-serif;color:#222;line-height:1.6">'.$logo.$header.'<div style="padding:16px;white-space:pre-line">'.$mandatoryHtml.$rich.$footer.'</div></body></html>',
             'additional_html'=>$rich,'additional_text'=>$plain,'color'=>$data['color'],'header'=>$data['header'],'footer'=>$data['footer'],'logo_url'=>$logoUrl];
     }
 }

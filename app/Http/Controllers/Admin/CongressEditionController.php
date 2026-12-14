@@ -48,7 +48,7 @@ class CongressEditionController extends Controller
     public function index()
     {
         return Inertia::render('admin/congress-editions', [
-            'editions' => DB::table('congress_editions')->orderByDesc('edition_number')->get()->map(fn ($row) => [...$this->snapshot($row), 'legacy_date_range' => $row->legacy_date_range ? json_decode($row->legacy_date_range, true, 512, JSON_THROW_ON_ERROR) : null, 'is_qa' => str_starts_with($row->slug, 'qa-'), 'revision' => $this->revision($row)]),
+            'editions' => DB::table('congress_editions')->where(fn ($q) => $q->where('status', '<>', 'archived')->orWhere(fn ($official) => $official->where('slug', 'not like', 'qa-%')->where('title', '<>', 'Authorized System Functionality Testing')))->orderByDesc('edition_number')->get()->map(fn ($row) => [...$this->snapshot($row), 'legacy_date_range' => $row->legacy_date_range ? json_decode($row->legacy_date_range, true, 512, JSON_THROW_ON_ERROR) : null, 'is_qa' => str_starts_with($row->slug, 'qa-'), 'revision' => $this->revision($row)]),
             'nextEditionNumber' => $this->qaCreationNumber() ?? $this->nextEditionNumber(),
             'qaCreationNumber' => $this->qaCreationNumber(),
             'currentYear' => (int) now('Asia/Manila')->format('Y'),

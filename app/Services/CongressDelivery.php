@@ -235,7 +235,7 @@ final class CongressDelivery
         $valid=DB::table('evaluation_submissions as s')->join('attendance_records as a','a.id','=','s.attendance_record_id')->where('s.id',$c->evaluation_submission_id)->where('s.participant_id',$p->id)->where('s.registration_id',$r->id)->where('s.occupant_version',$p->occupant_version)->whereColumn('a.occupant_version','s.occupant_version')->whereNull('s.voided_at')->whereNull('a.voided_at')->whereRaw('COALESCE(s.preferred_certificate_name, ?) = ?',[$p->full_name,$c->recipient_name])->exists();
         if(!$valid||!Storage::disk('local')->exists($c->storage_path))return null;
         $bytes=Storage::disk('local')->get($c->storage_path);if(!is_string($bytes)||!hash_equals($c->file_sha256,hash('sha256',$bytes)))return null;
-        return app(SystemCustomization::class)->renderMail($m,['subject'=>'MRITCONG certificate of participation','body'=>"Your certificate for {$e->title} is attached.\nReference: {$c->reference_code}\nYou may verify its authenticity using the certificate verification page on the official system.",
+        return app(SystemCustomization::class)->renderMail($m,['subject'=>'MRITCONG certificate of participation','body'=>"Attached to this email is your Certificate of Participation for {$e->title} in recognition of your active participation.\nReference: {$c->reference_code}\nYou may verify its authenticity using the certificate verification page on the official system.",
             'bytes'=>$bytes,'name'=>$c->reference_code.'.pdf','mime'=>'application/pdf'],SystemCustomization::mailValues($e,$c->recipient_name)+['registration_reference'=>$r->reference_code,'certificate_reference'=>$c->reference_code]);
     }
 }

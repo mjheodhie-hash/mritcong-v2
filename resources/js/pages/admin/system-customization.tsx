@@ -7,19 +7,22 @@ type Colors = Record<string, string>;
 type Branding = { version: number; status: string; colors: Colors };
 type Template = { id: number; version: number; status: string; subject_template: string; body_template: string; design?: {sender:string;color:string;header:string;footer:string;logo_url?:string|null} };
 type OrganizerContact={organization:string;person:string;phone:string;email:string;website:string};
-type Scope = { edition_id: number | null; colors: Colors; branding: Branding[]; templates: Record<string, Template[]>; media: {logo_url:string|null;banner_url:string|null;organizers:string[];organizer_contact:OrganizerContact} };
+type Scope = { edition_id: number | null; preview_values?: Record<string,string>; colors: Colors; branding: Branding[]; templates: Record<string, Template[]>; media: {logo_url:string|null;banner_url:string|null;organizers:string[];organizer_contact:OrganizerContact} };
 type Props = { configurationEditionId:number|null; scopes: Record<string, Scope>; defaults: Colors; subjects: Record<string, string>; senderDefault:string; variables:Record<string,string[]> };
 const labels: Record<string, string> = { primary_color: 'Headings and footer', secondary_color: 'Buttons and links', accent_color: 'Highlight', muted_accent_color: 'Soft highlight', background_color: 'Page background', surface_color: 'Card background', text_color: 'Body text' };
+const signature='\n\nAUTOMATED EMAIL NOTICE: This is an automatically generated email. Please do not reply to this message, as this inbox is not monitored.\n\nSincerely,\nOrganizing Committee\n{{congress_title}}\n{{host_institution}}';
+const named=(text:string)=>`Dear {{recipient_name}},\n\n${text}\n\n{{required_message}}${signature}`;
+const unnamed=(text:string)=>`Hello,\n\n${text}\n\n{{required_message}}${signature}`;
 const recommended:Record<string,string>={
- committee_invitation:'We look forward to working with you. Please use your private activation link to set up your account.',
- registration_approved:'Thank you for registering. Keep your confirmation and personal QR code ready for congress day.',
- registration_rejected:'Please contact the registration committee if you need help with your registration.',
- competition_approved:'Congratulations! Please review the published mechanics and prepare for your competition.',
- competition_rejected:'Please contact the competition committee if you have questions about your entry.',
- certificate_issued:'Thank you for participating. Keep your certificate for your records.',
- password_reset:'If you did not request this change, you can ignore this message.',
- registration_email_verification:'Enter the code on the registration page to continue. Do not share your code.',
- evaluation_email_verification:'Enter the code on the evaluation page to continue. Thank you for sharing your feedback.',
+ committee_invitation:named('Thank you for helping organize the {{congress_title}}.'),
+ registration_approved:named('Thank you for registering for the {{congress_title}}. We look forward to seeing you.'),
+ registration_rejected:named('Thank you for your interest in the {{congress_title}}.'),
+ competition_approved:named('Congratulations! We look forward to your participation in {{competition_title}}.'),
+ competition_rejected:named('Thank you for your interest in {{competition_title}}.'),
+ certificate_issued:named('Thank you for participating in the {{congress_title}}, held on {{congress_date}}, at {{venue}}.'),
+ password_reset:named('We received a request to update your account password.'),
+ registration_email_verification:unnamed('Thank you for registering for the {{congress_title}}.'),
+ evaluation_email_verification:unnamed('Thank you for sharing your feedback about the {{congress_title}}.'),
 };
 const control = 'mt-1 w-full rounded-lg border bg-card p-2 text-sm';
 
@@ -46,47 +49,18 @@ function checkPalette(c: Colors) {
     }
     return {ok:ratio>=4.5&&contrast(c.primary_color,'#FFFFFF')>=7,action,ratio};
 }
-function hsl(h:number,s:number,l:number) {
-    const a=s*Math.min(l,1-l);
-    const f=(n:number)=>{const k=(n+((h%360+360)%360)/30)%12;return Math.round(255*(l-a*Math.max(-1,Math.min(k-3,9-k,1)))).toString(16).padStart(2,'0');};
-    return ('#'+f(0)+f(8)+f(4)).toUpperCase();
-}
-function baseHue(hex:string) {
-    const [r,g,b]=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255), hi=Math.max(r,g,b),lo=Math.min(r,g,b),d=hi-lo;
-    if(!d) return {h:0,s:0};
-    const h=hi===r?(g-b)/d:hi===g?(b-r)/d+2:(r-g)/d+4;
-    return {h:(h*60+360)%360,s:d/(1-Math.abs(hi+lo-1))};
-}
-function generatePalette(base:string, harmony:string):Colors {
-    const {h,s}=baseHue(base), sat=s===0?0:Math.max(.28,Math.min(.82,s));
-    const shift=harmony==='opposite'?180:harmony==='neighbor'?32:0;
-    return {primary_color:hsl(h,sat*.72,.12),secondary_color:hsl(h,sat,.39),accent_color:hsl(h+shift,sat*.8,.84),muted_accent_color:hsl(h+shift,sat*.46,.90),background_color:hsl(h,sat*.40,.96),surface_color:'#FFFFFF',text_color:hsl(h,sat*.35,.14)};
-}
-const curated = [
-    ['Forest Canopy','#168343','neighbor','Nature'],['Ocean Breeze','#087B96','neighbor','Cool'],['Royal Blue','#2856A6','single','Cool'],['Lavender Dream','#8653BF','neighbor','Cool'],['Midnight Slate','#34445F','single','Neutral'],['Rose Quartz','#B33F78','neighbor','Warm'],['Sunset Glow','#C45A28','neighbor','Warm'],['Golden Sand','#A87B21','single','Warm'],['Sage Garden','#70844C','single','Nature'],['Teal Current','#007C78','opposite','Cool'],['Berry Bliss','#8D3465','opposite','Warm'],['Graphite','#666666','single','Neutral'],
-] as const;
 function ColorField({label,value,onChange}:{label:string;value:string;onChange:(value:string)=>void}) {
     const [text,setText]=useState(value);
     useEffect(()=>setText(value),[value]);
     return <div className="space-y-1"><label className="block text-sm font-medium">{label}</label><div className="flex items-center gap-2"><input aria-label={`${label} color picker`} type="color" className="h-10 w-14 cursor-pointer rounded border" value={value} onChange={e=>onChange(e.target.value)}/><input aria-label={`${label} hex code`} className="min-w-0 flex-1 rounded-lg border bg-card px-2 py-2 font-mono text-sm" maxLength={7} placeholder="#1C8C02" value={text} onChange={e=>{setText(e.target.value);if(validHex(e.target.value))onChange(e.target.value.toUpperCase());}} onBlur={()=>setText(value)}/></div>{!validHex(text)&&<p className="text-xs text-destructive">Enter a color like #123456. Invalid entries are not applied.</p>}</div>;
 }
-function PaletteChooser({colors,defaults,saved,onChange}:{colors:Colors;defaults:Colors;saved:Colors;onChange:(c:Colors)=>void}) {
-    const [category,setCategory]=useState('All');
-    const [base,setBase]=useState('#2856A6');
-    const [harmony,setHarmony]=useState('neighbor');
-    const themes=[{name:'Original MRITCONG',group:'Nature',colors:defaults},...curated.map(([name,seed,rule,group])=>({name,group,colors:generatePalette(seed,rule)}))];
-    const equal=(a:Colors,b:Colors)=>Object.keys(labels).every(k=>a[k]?.toUpperCase()===b[k]?.toUpperCase());
-    const selected=themes.find(t=>equal(colors,t.colors));
+function PaletteChooser({colors,saved,onChange}:{colors:Colors;defaults:Colors;saved:Colors;onChange:(c:Colors)=>void}) {
     const check=checkPalette(colors);
-    const suggested=generatePalette(base,harmony);
-    return <section className="space-y-5 rounded-xl border p-3 sm:p-4">
-        <div><h2 className="text-lg font-semibold">Choose a color theme</h2><p className="text-sm text-muted-foreground">Choose a theme or create your own.</p></div>
-        <div className="flex flex-wrap gap-2" aria-label="Theme categories">{['All','Nature','Cool','Warm','Neutral'].map(group=><button key={group} type="button" aria-pressed={category===group} onClick={()=>setCategory(group)} className={`rounded-full border px-3 py-1.5 text-sm ${category===group?'bg-primary text-primary-foreground':''}`}>{group}</button>)}</div>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">{themes.filter(t=>category==='All'||t.group===category).map(t=><button key={t.name} type="button" aria-pressed={equal(colors,t.colors)} onClick={()=>onChange({...t.colors})} className={`overflow-hidden rounded-lg border p-2 text-left ${equal(colors,t.colors)?'ring-2 ring-primary':''}`}><span className="flex h-9 overflow-hidden rounded border">{Object.keys(labels).map(k=><span key={k} title={`${labels[k]}: ${t.colors[k]}`} className="flex-1" style={{backgroundColor:t.colors[k]}}/>)}</span><span className="mt-2 block text-sm font-medium">{t.name}</span><span className="text-xs text-muted-foreground">{equal(colors,t.colors)?'Selected':t.group}</span></button>)}</div>
-        <div className="space-y-3 rounded-lg border p-3"><h3 className="font-semibold">Create your own theme</h3><p className="text-sm text-muted-foreground">Choose a starting color and combination.</p><div className="grid gap-3 sm:grid-cols-2"><ColorField label="Starting color" value={base} onChange={setBase}/><label className="text-sm font-medium">Color combination<select className={control} value={harmony} onChange={e=>setHarmony(e.target.value)}><option value="single">Same color, different shades</option><option value="neighbor">Similar colors</option><option value="opposite">Contrasting colors</option></select></label></div><div className="flex h-10 overflow-hidden rounded border">{Object.keys(labels).map(k=><span key={k} title={`${labels[k]}: ${suggested[k]}`} className="flex-1" style={{backgroundColor:suggested[k]}}/>)}</div><button type="button" className="rounded-lg border px-3 py-2 text-sm font-semibold" onClick={()=>onChange(suggested)}>Use generated theme</button></div>
-        <details className="rounded-lg border p-3"><summary className="cursor-pointer font-semibold">Fine-tune individual colors (optional)</summary><div className="mt-3 grid gap-3 sm:grid-cols-2">{Object.entries(labels).map(([key,label])=><ColorField key={key} label={label} value={colors[key]} onChange={value=>onChange({...colors,[key]:value})}/>)}</div></details>
-        <div className="flex flex-wrap gap-2"><button type="button" className="rounded-lg border px-3 py-2 text-sm" onClick={()=>onChange({...saved})}>Restore saved colors</button><button type="button" className="rounded-lg border px-3 py-2 text-sm" onClick={()=>onChange({...defaults})}>Use original MRITCONG colors</button></div>
-        <div className="rounded-lg border p-3" role="status"><p className="font-semibold">{selected?.name??'Custom theme'}</p><p className={`text-sm ${check.ok?'text-foreground':'text-destructive'}`}>{check.ok?'Readability check passed.':'Some colors are too similar to read clearly. Choose a different theme or adjust the colors before publishing.'}</p><p className="text-xs text-muted-foreground">Lowest checked text contrast: {check.ratio.toFixed(2)}:1 (target 4.5:1). Headings also require stronger contrast against white. Buttons use an automatically adjusted color for readability.</p></div>
+    return <section className="space-y-4 rounded-xl border p-4">
+        <div><h2 className="text-lg font-semibold">Choose your colors</h2><p className="text-sm text-muted-foreground">Select each color to see changes instantly.</p></div>
+        <div className="flex h-12 overflow-hidden rounded-lg border" aria-label="Current color combination">{Object.entries(labels).map(([key,label])=><span key={key} title={label} className="flex-1" style={{backgroundColor:colors[key]}}/>)}</div>
+        <div className="grid gap-3 sm:grid-cols-2">{Object.entries(labels).map(([key,label])=><ColorField key={key} label={label} value={colors[key]} onChange={value=>onChange({...colors,[key]:value})}/>)}</div>
+        <div className="flex flex-wrap items-center justify-between gap-3"><p role="status" className={`text-sm ${check.ok?'text-foreground':'text-destructive'}`}>{check.ok?'Colors are readable.':'Adjust the colors so all text is easy to read.'}</p><button type="button" className="mrit-workspace-action" onClick={()=>onChange({...saved})}>Reset colors</button></div>
     </section>;
 }
 
@@ -96,7 +70,7 @@ function Editor({ scope, data, fallback, kind, sharedDesign, defaults, subjects,
     const [appearanceTab,setAppearanceTab]=useState<'colors'|'branding'|'organizer'>('colors');
     const history = data.templates[kind] ?? [];
     const current = history.find(t => t.status === 'published')??fallback?.templates[kind]?.find(t=>t.status==='published');
-    const form = useForm({ kind, shared_design:sharedDesign, template_versions:Object.fromEntries(Object.keys(subjects).map(k=>[k,data.templates[k]?.[0]?.version??0])), scope, edition_id: data.edition_id, base_version: branding ? data.branding[0]?.version ?? 0 : history[0]?.version ?? 0, colors: { ...data.colors }, subject: current?.subject_template ?? subjects[kind] ?? '', body: current?.body_template ?? '', sender: current?.design?.sender ?? senderDefault, email_color: current?.design?.color ?? '#032902', email_header: current?.design?.header ?? 'MRITCONG', email_footer: current?.design?.footer ?? '', email_logo:null as File|null, remove_logo:false, system_logo:null as File|null, remove_system_logo:false, system_banner:null as File|null, remove_system_banner:false, organizers:data.media.organizers, update_organizers:branding,organizer_contact:branding?data.media.organizer_contact:null });
+    const form = useForm({ kind, shared_design:sharedDesign, template_versions:Object.fromEntries(Object.keys(subjects).map(k=>[k,data.templates[k]?.[0]?.version??0])), scope, edition_id: data.edition_id, base_version: branding ? data.branding[0]?.version ?? 0 : history[0]?.version ?? 0, colors: { ...data.colors }, subject: current?.subject_template ?? subjects[kind] ?? '', body: current?.body_template ?? '', sender: current?.design?.sender ?? senderDefault, email_color: current?.design?.color ?? '#032902', email_header: current?.design?.header ?? '', email_footer: current?.design?.footer ?? '', email_logo:null as File|null, remove_logo:false, system_logo:null as File|null, remove_system_logo:false, system_banner:null as File|null, remove_system_banner:false, organizers:data.media.organizers, update_organizers:branding,organizer_contact:branding?data.media.organizer_contact:null });
     const [localLogo,setLocalLogo]=useState<string|null>(null);
     const [fileKey,setFileKey]=useState(0);
     const [messageInitial,setMessageInitial]=useState(current?.body_template??'');
@@ -112,6 +86,12 @@ function Editor({ scope, data, fallback, kind, sharedDesign, defaults, subjects,
     const c = form.data.colors;
     const paletteCheck = checkPalette(c);
     const button = { backgroundColor: paletteCheck.action, color: '#FFFFFF' };
+    const requiredPreview=kind==='committee_invitation'?'Hello [recipient], you have been invited to join [committee] for [Congress title]. Your single-use activation link and expiry are generated securely.':kind==='registration_approved'?'Your registration for [Congress title] has been approved. Reference: [reference]. Present the attached private QR code. Do not post it publicly.':kind==='registration_email_verification'?'Your one-time registration verification code and 10-minute expiry are included securely by the system.':kind==='evaluation_email_verification'?'Your one-time evaluation verification code and 10-minute expiry are included securely by the system.':kind==='password_reset'?'A password reset was requested. The private, single-use link and expiry are generated by the system.':kind==='registration_rejected'?'Your registration was not approved. Contact the registration committee for help.':kind==='competition_approved'?'Your competition registration has been approved.':kind==='competition_rejected'?'Your competition registration was not approved.':'Your certificate for [Congress title] is attached. Reference: [reference]. Verify its authenticity on the official system.';
+    const previewValues:Record<string,string>={recipient_name:'Sample Attendee',congress_title:'MIMAROPA Regional IT Congress',host_institution:'Host institution',venue:'Congress venue',congress_date:'Official congress date',required_message:requiredPreview,competition_title:'Sample competition',registration_reference:'Sample reference',competition_reference:'Sample reference',certificate_reference:'Sample reference',committee_role:'Committee',...data.preview_values};
+    const previewText=(text:string)=>text.replace(/\{\{\s*([a-z_]+)\s*\}\}/g,(token,key)=>previewValues[key]??token);
+    const rich=readRich(form.data.body);
+    const previewNodes=(nodes:NonNullable<ReturnType<typeof readRich>>):NonNullable<ReturnType<typeof readRich>>=>nodes.map(node=>typeof node==='string'?previewText(node):{...node,children:previewNodes(node.children)});
+    const hasRequired=form.data.body.includes('{{required_message}}');
     return <form className="space-y-4" noValidate onSubmit={e => { e.preventDefault(); form.post(endpoint, { preserveScroll: true }); }}>
         {branding ? <>
             <div className="flex flex-wrap gap-2" role="group" aria-label="Appearance sections">{(['colors','branding','organizer'] as const).map(t=><button key={t} type="button" aria-pressed={appearanceTab===t} className={`rounded-lg border px-3 py-2 text-sm capitalize ${appearanceTab===t?'bg-primary text-primary-foreground':''}`} onClick={()=>setAppearanceTab(t)}>{t}</button>)}</div>
@@ -133,11 +113,11 @@ function Editor({ scope, data, fallback, kind, sharedDesign, defaults, subjects,
             <ColorField label="Email color" value={form.data.email_color} onChange={value=>form.setData('email_color',value)}/><button type="button" className="rounded-lg border px-3 py-2 text-sm" onClick={()=>form.setData('email_color',data.colors.primary_color)}>Match published system theme</button>
             <div className="space-y-2 rounded-lg border p-3"><label className="block text-sm font-medium">Email logo (optional)<input key={fileKey} type="file" accept=".png,.apng,.jpg,.jpeg,.jpe,.jfif,.gif,.bmp,.webp,.avif,.tif,.tiff,.heic,.heif" className={control} onChange={e=>form.setData({...form.data,email_logo:e.target.files?.[0]??null,remove_logo:false})}/></label><p className="text-sm text-muted-foreground">Choose a clear, square image for the email logo.</p>{logoPreview&&<img src={logoPreview} alt="Email logo preview" className="max-h-24 max-w-24 object-contain"/>}<button type="button" className="rounded border px-3 py-2 text-sm" onClick={()=>{form.setData({...form.data,email_logo:null,remove_logo:true});setFileKey(k=>k+1);}}>Remove logo</button>{form.data.remove_logo&&<button type="button" className="ml-2 text-sm mrit-workspace-action" onClick={()=>form.setData('remove_logo',false)}>Undo removal</button>}</div>
             </div><div hidden={sharedDesign} className="space-y-3">            <label className="block font-medium text-sm">Subject<input required maxLength={150} className={control} placeholder="e.g. Your congress registration update" value={form.data.subject} onChange={e=>form.setData('subject',e.target.value)}/></label>
-            <p className="text-sm">Copy a variable into the subject or message: <span className="flex flex-wrap gap-2">{(variables[kind]??[]).map(v=><code key={v} className="rounded border px-2 py-1">{'{{'+v+'}}'}</code>)}</span></p>
-            <p className="text-sm font-medium">Additional email message</p>
+            <p className="text-sm">Personalize the message using these fields: <span className="flex flex-wrap gap-2">{(variables[kind]??[]).map(v=><code key={v} className="rounded border px-2 py-1">{'{{'+v+'}}'}</code>)}</span></p><p className="text-xs text-muted-foreground">Keep <code>{'{{required_message}}'}</code> where the system should insert the secure links, codes or references.</p>
+            <p className="text-sm font-medium">Email message</p>
             <button type="button" className="mrit-workspace-action" onClick={()=>{const text=recommended[kind]??'';setMessageInitial(text);form.setData('body',text);}}>Use recommended message</button><PolicyRichEditor initial={messageInitial} onChange={value=>form.setData('body',value)}/>
             <label className="block font-medium text-sm">Footer<input maxLength={150} className={control} placeholder="e.g. Contact the official congress secretariat" value={form.data.email_footer} onChange={e=>form.setData('email_footer',e.target.value)}/></label>
-            </div><section className="overflow-hidden rounded-xl border bg-white text-sm text-neutral-900"><div className="border-b p-4"><h2 className="font-bold">Email preview (sample, no email sent)</h2><p>From: {form.data.sender}</p><p className="font-semibold">{form.data.subject}</p></div>{logoPreview&&<img src={logoPreview} alt="Congress logo" className="mx-auto my-3 max-h-24 max-w-24 object-contain"/>}<h3 className="p-4 text-lg font-bold text-white" style={{backgroundColor:form.data.email_color}}>{form.data.email_header}</h3><div className="space-y-3 p-4"><p>{kind==='committee_invitation'?'Hello [recipient], you have been invited to join [committee] for [Congress title]. Your single-use activation link and expiry are generated securely.':kind==='registration_approved'?'Your registration for [Congress title] has been approved. Reference: [reference]. Present the attached private QR code. Do not post it publicly.':kind==='registration_email_verification'?'Your one-time registration verification code and 10-minute expiry are included securely by the system.':kind==='evaluation_email_verification'?'Your one-time evaluation verification code and 10-minute expiry are included securely by the system.':kind==='password_reset'?'A password reset was requested. The private, single-use link and expiry are generated by the system.':kind==='registration_rejected'?'Your registration was not approved. Contact the registration committee for help.':kind==='competition_approved'?'Your competition registration has been approved.':kind==='competition_rejected'?'Your competition registration was not approved.':'Your certificate for [Congress title] is attached. Reference: [reference]. Verify its authenticity on the official system.'}</p>{(kind==='committee_invitation'||kind==='password_reset')&&<span className="inline-block rounded px-3 py-2 text-white" style={{backgroundColor:form.data.email_color}}>{kind==='password_reset'?'Reset password':'Activate personnel account'}</span>}<div className="whitespace-pre-wrap break-words">{readRich(form.data.body)?renderRich(readRich(form.data.body)!):form.data.body}</div><p className="border-t pt-3">{form.data.email_footer}</p></div></section>
+            </div><section className="overflow-hidden rounded-xl border bg-white text-sm text-neutral-900"><div className="border-b p-4"><h2 className="font-bold">Email preview (sample, no email sent)</h2><p>From: {form.data.sender}</p><p className="font-semibold">{previewText(form.data.subject)}</p></div>{logoPreview&&<img src={logoPreview} alt="Congress logo" className="mx-auto my-3 max-h-24 max-w-24 object-contain"/>}{form.data.email_header&&<h3 className="p-4 text-lg font-bold text-white" style={{backgroundColor:form.data.email_color}}>{form.data.email_header}</h3>}<div className="space-y-3 p-4">{!hasRequired&&<p>{requiredPreview}</p>}{(kind==='committee_invitation'||kind==='password_reset')&&<span className="inline-block rounded px-3 py-2 text-white" style={{backgroundColor:form.data.email_color}}>{kind==='password_reset'?'Reset password':'Activate personnel account'}</span>}<div className="whitespace-pre-wrap break-words">{rich?renderRich(previewNodes(rich)):previewText(form.data.body)}</div>{form.data.email_footer&&<p className="border-t pt-3">{form.data.email_footer}</p>}</div></section>
         </>}
         {Object.entries(form.errors).length>0&&<p className="text-sm text-destructive" role="alert">Review the fields in the relevant section.</p>}{Object.entries(form.errors).map(([key,error])=><p key={key} role="alert" className="text-sm text-destructive">{error}</p>)}
         <button disabled={form.processing||(branding&&!paletteCheck.ok)} className="rounded-lg bg-primary px-4 py-2 font-semibold text-primary-foreground disabled:opacity-50">{branding?'Publish appearance':sharedDesign?'Publish design for all emails':'Publish email message'}</button>

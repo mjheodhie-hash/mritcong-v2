@@ -297,3 +297,12 @@
  [data-sidebar=menu-button] { transition:background-color 160ms ease,color 160ms ease; }
  .mrit-report-grid tbody tr:hover { background:var(--accent); }
 }
+
+/* Shared interaction polish: preserve focus and reduced-motion preferences. */
+:is(.mrit-workspace,.mrit-task-dialog,.mrit-public) :is(button,a.mrit-workspace-action) { transition: background-color .15s ease, border-color .15s ease, box-shadow .15s ease; }
+:is(.mrit-workspace,.mrit-task-dialog,.mrit-public) :is(button,a.mrit-workspace-action):focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+:is(.mrit-workspace,.mrit-task-dialog,.mrit-public) summary { list-style: none; display:flex; align-items:center; justify-content:space-between; gap:.75rem; }
+:is(.mrit-workspace,.mrit-task-dialog,.mrit-public) summary::-webkit-details-marker { display:none; }
+:is(.mrit-workspace,.mrit-task-dialog,.mrit-public) summary::after { content:'+'; font-size:1.15em; font-weight:600; }
+:is(.mrit-workspace,.mrit-task-dialog,.mrit-public) details[open]>summary::after { content:'−'; }
+@media(prefers-reduced-motion:reduce) { :is(.mrit-workspace,.mrit-task-dialog,.mrit-public) :is(button,a) { transition:none; } }

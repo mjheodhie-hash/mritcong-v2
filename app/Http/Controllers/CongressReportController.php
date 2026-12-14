@@ -17,7 +17,7 @@ final class CongressReportController extends Controller
         abort_unless($admin || ($current && $user->can('mritcong.registration.reports', $current->id)), 403);
         $editions = DB::table('congress_editions')->where(function ($q) use ($admin, $current) {
             $q->where('id', $current?->id ?? 0);
-            if ($admin) $q->orWhere('status', 'archived');
+            if ($admin) $q->orWhere(fn ($past) => $past->where('status', 'archived')->where('slug', 'not like', 'qa-%')->where('title', '<>', 'Authorized System Functionality Testing'));
         })->orderByDesc('edition_number')->get(['id', 'title', 'status']);
         $requested = $request->query('edition', (string) ($current?->id ?? $editions->first()?->id ?? ''));
         abort_unless(is_string($requested) && ($requested === '' || ctype_digit($requested)), 422);

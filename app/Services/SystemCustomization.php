@@ -185,7 +185,7 @@ final class SystemCustomization
     public static function mailValues(object $edition,string $recipient): array
     {
         return ['recipient_name'=>$recipient,'congress_title'=>$edition->title,'host_institution'=>$edition->host_institution??'',
-            'congress_theme'=>$edition->theme??'','venue'=>$edition->venue??''];
+            'congress_theme'=>$edition->theme??'','venue'=>$edition->venue??'','congress_date'=>empty($edition->congress_date)?'the official congress date':\Carbon\CarbonImmutable::parse($edition->congress_date)->format('F j, Y')];
     }
 
     public static function validMail(string $subject, string $body): bool

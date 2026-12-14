@@ -30,7 +30,8 @@ final class SystemCustomizationController extends Controller
                     return $row;
                 });
             }
-            $scopes[$key]=['edition_id'=>$id,'colors'=>array_replace(SystemCustomization::COLORS,array_intersect_key((array)$effective,SystemCustomization::COLORS)),
+            $previewEdition=$id===null?null:DB::table('congress_editions')->where('id',$id)->first();
+            $scopes[$key]=['edition_id'=>$id,'preview_values'=>$previewEdition?SystemCustomization::mailValues($previewEdition,'Sample Attendee'):[],'colors'=>array_replace(SystemCustomization::COLORS,array_intersect_key((array)$effective,SystemCustomization::COLORS)),
                 'branding'=>$branding->map(fn($r)=>['version'=>$r->version,'status'=>$r->status,'colors'=>array_intersect_key((array)$r,SystemCustomization::COLORS)]),'templates'=>$templates,
                 'media'=>['logo_url'=>SystemCustomization::mediaUrl($effective,'logo'),'banner_url'=>SystemCustomization::mediaUrl($effective,'banner'),'organizers'=>SystemCustomization::organizers($effective),'organizer_contact'=>SystemCustomization::organizerContact($effective)]];
         }
