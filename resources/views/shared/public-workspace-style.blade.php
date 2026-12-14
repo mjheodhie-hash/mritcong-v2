@@ -11,5 +11,12 @@ main button:not(:disabled){background:var(--primary,#176d02);color:var(--primary
 main :focus-visible{outline:2px solid var(--ring,#176d02);outline-offset:3px}
 @media(prefers-reduced-motion:no-preference){main button,main a.mrit-action-link{transition:background-color .16s ease,box-shadow .16s ease,transform .16s ease}main button:not(:disabled):hover{box-shadow:0 3px 10px rgba(0,0,0,.14)}}
 @media(max-width:560px){main{padding:16px}main .row{flex-wrap:wrap}main .row label{flex-basis:100%;min-width:0}}
-@media print{body,main{background:white;box-shadow:none}}
+main>h1{letter-spacing:-.025em;text-wrap:balance}
+main>h1+ p{color:var(--muted-foreground,#526253);line-height:1.65}
+main input::placeholder,main textarea::placeholder{color:var(--muted-foreground,#526253);opacity:.82}
+main fieldset{padding:clamp(12px,2vw,18px);margin-block:12px}
+main legend{font-weight:650;padding-inline:6px}
+@media(prefers-reduced-motion:no-preference){main{animation:mrit-public-appear .2s ease-out both}}
+@keyframes mrit-public-appear{from{opacity:.8;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}
+@media print{body,main{background:white;box-shadow:none;animation:none}}
 </style>

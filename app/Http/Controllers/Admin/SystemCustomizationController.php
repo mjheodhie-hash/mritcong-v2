@@ -182,6 +182,10 @@ final class SystemCustomizationController extends Controller
         \App\Services\WorkspaceNotice::success($branding ? 'System appearance published.' : ($shared?'Email design published for all messages.':'Email message published.'));
         // Refresh the document so root semantic CSS changes immediately, not only on the next login.
         $destination=$target!==null?'/admin/congress-editions/'.$target.'/appearance':'/admin/system-customization';
+        $from=$request->query('from_edition');
+        if($target===null && is_string($from) && preg_match('/\A[1-9][0-9]{0,17}\z/D',$from) && DB::table('congress_editions')->where('id',$from)->whereIn('status',['draft','published'])->exists()) {
+            $destination.='?from_edition='.$from;
+        }
         return $request->header('X-Inertia') ? Inertia::location($destination) : redirect($destination,303);
     }
 }

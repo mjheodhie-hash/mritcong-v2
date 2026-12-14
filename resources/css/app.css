@@ -306,3 +306,35 @@
 :is(.mrit-workspace,.mrit-task-dialog,.mrit-public) summary::after { content:'+'; font-size:1.15em; font-weight:600; }
 :is(.mrit-workspace,.mrit-task-dialog,.mrit-public) details[open]>summary::after { content:'−'; }
 @media(prefers-reduced-motion:reduce) { :is(.mrit-workspace,.mrit-task-dialog,.mrit-public) :is(button,a) { transition:none; } }
+
+/* Shared final polish: existing published palette, readable surfaces and stable actions. */
+.mrit-workspace-header { background:color-mix(in srgb,var(--card) 94%,var(--background)); box-shadow:0 1px 5px color-mix(in srgb,var(--foreground) 5%,transparent); }
+.mrit-workspace-header [data-slot=breadcrumb-list] { column-gap:.45rem; row-gap:.3rem; }
+.mrit-workspace-header [data-slot=breadcrumb-item] { min-width:0; overflow-wrap:anywhere; }
+.mrit-workspace-header [data-slot=breadcrumb-page] { font-weight:700; }
+.mrit-workspace-header [data-slot=breadcrumb-link] { border-radius:.35rem; text-decoration:none; }
+.mrit-workspace-header [data-slot=breadcrumb-link]:hover { text-decoration:underline; text-underline-offset:3px; }
+.mrit-workspace { background:linear-gradient(150deg,color-mix(in srgb,var(--primary) 3%,var(--background)),var(--background) 55%); }
+.mrit-workspace main > header { background:linear-gradient(125deg,var(--card) 64%,color-mix(in srgb,var(--primary) 6%,var(--card))); }
+.mrit-setting-title { display:flex; align-items:center; gap:.75rem; font-weight:750; line-height:1.35; min-width:0; }
+.mrit-setting-icon { display:grid; place-items:center; width:2.5rem; height:2.5rem; flex-shrink:0; border-radius:.8rem; color:var(--primary); background:color-mix(in srgb,var(--primary) 9%,var(--card)); border:1px solid color-mix(in srgb,var(--primary) 14%,var(--border)); }
+.mrit-settings-grid > section { min-width:0; box-shadow:var(--mrit-card-shadow); border-radius:1rem; }
+.mrit-settings-grid > section > :is(a,div) > a { white-space:normal; text-align:left; }
+[data-slot=sidebar-menu-button] { min-height:2.5rem; border-radius:.65rem; }
+[data-slot=sidebar-menu-button][data-active=true] { background:color-mix(in srgb,var(--primary) 11%,var(--sidebar)); color:var(--foreground); font-weight:700; }
+.mrit-workspace main > :is(section,article).rounded-xl { box-shadow:var(--mrit-card-shadow); }
+:is(.mrit-workspace,.mrit-public,.mrit-task-dialog) :is(h1,h2,h3) { text-wrap:balance; }
+:is(.mrit-workspace,.mrit-public,.mrit-task-dialog) :is(button,a).mrit-workspace-action { gap:.4rem; }
+.mrit-task-dialog [data-slot=dialog-title] { font-weight:750; letter-spacing:-.015em; }
+.mrit-task-dialog [data-slot=dialog-description] { line-height:1.5; }
+@media (prefers-reduced-motion:no-preference) {
+    .mrit-setting-icon,[data-slot=sidebar-menu-button] svg { transition:transform .18s var(--mrit-ease); }
+    .mrit-settings-grid > section { transition:border-color .18s,box-shadow .18s; }
+    @media(hover:hover) {
+        .mrit-settings-grid > section:hover { border-color:color-mix(in srgb,var(--primary) 35%,var(--border)); box-shadow:var(--mrit-raised-shadow); }
+        .mrit-settings-grid > section:hover .mrit-setting-icon { transform:translateY(-2px); }
+        [data-slot=sidebar-menu-button]:hover svg { transform:translateX(2px); }
+    }
+}
+@media(max-width:640px) { .mrit-workspace-header [data-slot=breadcrumb-list] { font-size:.75rem; } .mrit-setting-title { gap:.5rem; } }
+@media(prefers-reduced-motion:reduce) { [data-slot=dialog-content],[data-slot=dialog-overlay] { animation:none!important; } }

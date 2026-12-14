@@ -7,7 +7,7 @@ export function NavMain({items,label='Overview'}:{items:NavItem[];label?:string}
     const active=(item:NavItem)=>{
         if(typeof item.href==='string') {
             if(label==='Competitions') { const current=new URL(pageUrl,'https://local.invalid'); const target=new URL(item.href,'https://local.invalid'); return current.pathname===target.pathname && (current.searchParams.get('competition')??'')===(target.searchParams.get('competition')??''); }
-            if(label==='Congress Management') return currentUrl.split('?')[0]===item.href.split('?')[0]||currentUrl.startsWith(`${item.href}/`);
+            if(label==='Congress Management') return currentUrl.split('?')[0]===item.href.split('?')[0]||currentUrl.startsWith(`${item.href}/`)||new URL(pageUrl,'https://workspace.invalid').pathname==='/admin/system-customization';
         }
         return isCurrentUrl(item.href)||(typeof item.href==='string'&&currentUrl.startsWith(`${item.href}/`))||(label==='Account'&&currentUrl.startsWith('/settings/'));
     };

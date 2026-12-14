@@ -642,6 +642,18 @@ final class ConfigurationVersioningTest extends IntegrationTestCase
         $this->assertNull(app(\App\Services\SystemCustomization::class)->currentEdition());
     }
 
+    public function test_global_defaults_return_to_selected_congress_context_without_changing_edition_scope(): void
+    {
+        $this->actingAs($this->admin);
+        $id=$this->createDraft(101);
+        $url='/admin/system-customization?from_edition='.$id;
+        $payload=['kind'=>'branding','scope'=>'global','base_version'=>0,'colors'=>\App\Services\SystemCustomization::COLORS];
+        $this->postJson($url,$payload)->assertRedirect($url);
+        $this->assertDatabaseHas('branding_versions',['congress_edition_id'=>null,'status'=>'published','version'=>1]);
+        $this->assertDatabaseMissing('branding_versions',['congress_edition_id'=>$id]);
+        $this->postJson('/admin/system-customization?from_edition=invalid',array_replace($payload,['base_version'=>1]))->assertRedirect('/admin/system-customization');
+    }
+
     public function test_branding_publication_is_versioned_contrast_checked_and_admin_only(): void
     {
         $url='/admin/system-customization';
