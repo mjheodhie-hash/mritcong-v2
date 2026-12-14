@@ -13,9 +13,11 @@ use Inertia\Inertia;
 
 final class SystemCustomizationController extends Controller
 {
-    public function index(SystemCustomization $custom)
+    public function index(SystemCustomization $custom, ?int $edition=null)
     {
-        $edition=$custom->currentEdition();
+        $target=$edition;
+        if($target!==null) abort_unless(DB::table('congress_editions')->where('id',$target)->whereIn('status',['draft','published'])->exists(),404);
+        $edition=$target??$custom->currentEdition();
         $scopes=[];
         foreach (array_filter(['global'=>null,'edition'=>$edition],fn($id,$key)=>$key==='global'||$id!==null,ARRAY_FILTER_USE_BOTH) as $key=>$id) {
             $branding=$custom->scope('branding_versions',$id)->orderByDesc('version')->get(['version','status',...array_keys(SystemCustomization::COLORS)]);
@@ -32,7 +34,7 @@ final class SystemCustomizationController extends Controller
                 'branding'=>$branding->map(fn($r)=>['version'=>$r->version,'status'=>$r->status,'colors'=>array_intersect_key((array)$r,SystemCustomization::COLORS)]),'templates'=>$templates,
                 'media'=>['logo_url'=>SystemCustomization::mediaUrl($effective,'logo'),'banner_url'=>SystemCustomization::mediaUrl($effective,'banner'),'organizers'=>SystemCustomization::organizers($effective),'organizer_contact'=>SystemCustomization::organizerContact($effective)]];
         }
-        return Inertia::render('admin/system-customization',['scopes'=>$scopes,'defaults'=>SystemCustomization::COLORS,'subjects'=>SystemCustomization::TEMPLATES,'senderDefault'=>config('mail.from.name'),'variables'=>array_map(fn($kind)=>EmailTemplateContent::variables($kind),array_combine(array_keys(SystemCustomization::TEMPLATES),array_keys(SystemCustomization::TEMPLATES)))]);
+        return Inertia::render('admin/system-customization',['configurationEditionId'=>$target,'scopes'=>$scopes,'defaults'=>SystemCustomization::COLORS,'subjects'=>SystemCustomization::TEMPLATES,'senderDefault'=>config('mail.from.name'),'variables'=>array_map(fn($kind)=>EmailTemplateContent::variables($kind),array_combine(array_keys(SystemCustomization::TEMPLATES),array_keys(SystemCustomization::TEMPLATES)))]);
     }
 
     // Published email branding is intentionally public; never return any template text or recipient data.
@@ -63,7 +65,7 @@ final class SystemCustomizationController extends Controller
         return redirect($url ?? ($kind==='icon'?'/brand/mritc-icon.png':'/brand/mritc-logo.webp'))->header('Cache-Control','no-store');
     }
 
-    public function publish(Request $request, SystemCustomization $custom)
+    public function publish(Request $request, SystemCustomization $custom, ?int $edition=null)
     {
         $v=$request->validate(['kind'=>['required',\Illuminate\Validation\Rule::in(['branding',...array_keys(SystemCustomization::TEMPLATES)])],'scope'=>'required|in:global,edition',
             'edition_id'=>'nullable|integer','base_version'=>'required|integer|min:0',
@@ -71,6 +73,8 @@ final class SystemCustomizationController extends Controller
             'system_logo'=>'nullable|file|max:512','remove_system_logo'=>'sometimes|boolean',
             'system_banner'=>'nullable|file|max:2048','remove_system_banner'=>'sometimes|boolean',
             'update_organizers'=>'sometimes|boolean','organizers'=>'nullable|array|max:12','organizers.*'=>'required|string|max:150','organizer_contact'=>'nullable|array:organization,person,phone,email,website','organizer_contact.organization'=>'required_with:organizer_contact|string|max:150','organizer_contact.person'=>'required_with:organizer_contact|string|max:150','organizer_contact.phone'=>['required_with:organizer_contact','string','max:40','regex:/^[+0-9(). -]{7,40}$/D'],'organizer_contact.email'=>'required_with:organizer_contact|email:rfc|max:254','organizer_contact.website'=>['required_with:organizer_contact','url:https','max:500']]);
+        $target=$edition;
+        if($target!==null && ($v['scope']!=='edition'||(int)($v['edition_id']??0)!==$target)) throw ValidationException::withMessages(['scope'=>'Select this congress edition.']);
         $branding=$v['kind']==='branding';
         $systemMedia=[];
         foreach (['logo','banner'] as $kind) {
@@ -110,12 +114,12 @@ final class SystemCustomizationController extends Controller
             } catch (\Throwable) { throw ValidationException::withMessages(['body'=>'Check the subject, sender, color contrast, supported variables and message formatting.']); }
             $data=['subject_template'=>trim($v['subject']),'body_template'=>trim($body),'template_key'=>$v['kind']];
         }
-        DB::transaction(function() use($request,$custom,$v,$branding,$data,$logo,$remove,$systemMedia){
+        DB::transaction(function() use($request,$custom,$v,$branding,$data,$logo,$remove,$systemMedia,$target){
             $admin=DB::table('users')->where('id',$request->user()->id)->where('account_type','super_admin')->where('is_active',true)->whereNotNull('email_verified_at')->lockForUpdate()->first();
             abort_unless($admin,403);
             $edition=null;
             if($v['scope']==='edition') {
-                $current=DB::table('congress_editions')->where('is_current',true)->where('status','published')->lockForUpdate()->first();
+                $current=$target!==null ? DB::table('congress_editions')->where('id',$target)->whereIn('status',['draft','published'])->lockForUpdate()->first() : DB::table('congress_editions')->where('is_current',true)->where('status','published')->lockForUpdate()->first();
                 if(!$current || (int)$current->id!==(int)($v['edition_id']??0)) throw ValidationException::withMessages(['scope'=>'Current edition changed. Reload before publishing.']);
                 $edition=(int)$current->id;
             } elseif (!empty($v['edition_id'])) throw ValidationException::withMessages(['scope'=>'Global configuration cannot target an edition.']);
@@ -145,6 +149,7 @@ final class SystemCustomizationController extends Controller
         });
         \App\Services\WorkspaceNotice::success($branding ? 'System appearance published.' : 'Email template published.');
         // Refresh the document so root semantic CSS changes immediately, not only on the next login.
-        return $request->header('X-Inertia') ? Inertia::location('/admin/system-customization') : redirect('/admin/system-customization',303);
+        $destination=$target!==null?'/admin/congress-editions/'.$target.'/appearance':'/admin/system-customization';
+        return $request->header('X-Inertia') ? Inertia::location($destination) : redirect($destination,303);
     }
 }

@@ -24,7 +24,7 @@ final class CertificatePdf
     }
 
     /** Normalize a single-page approved PDF into the same RGB JPEG used by the existing renderer. */
-    public static function pdfArtwork(string $bytes): string
+    public static function pdfArtwork(string $bytes, bool $firstPageOnly=false): string
     {
         if (!str_starts_with($bytes, '%PDF-') || strlen($bytes)>8388608) throw new \InvalidArgumentException('Upload a valid PDF of at most 8 MB.');
         $dir=sys_get_temp_dir().DIRECTORY_SEPARATOR.'mritcert-'.bin2hex(random_bytes(16));
@@ -35,7 +35,7 @@ final class CertificatePdf
             $env=['LC_ALL'=>'C','LANG'=>'C'];
             $info=new \Symfony\Component\Process\Process(['pdfinfo',$input],null,$env,null,10);
             $info->run();
-            if (!$info->isSuccessful() || !preg_match('/^Pages:\s+1\s*$/m',$info->getOutput()) || !preg_match('/^Encrypted:\s+no\b/m',$info->getOutput())) throw new \InvalidArgumentException('Use a readable, unencrypted PDF with exactly one page.');
+            if (!$info->isSuccessful() || !preg_match($firstPageOnly?'/^Pages:\s+[1-9][0-9]*\s*$/m':'/^Pages:\s+1\s*$/m',$info->getOutput()) || !preg_match('/^Encrypted:\s+no\b/m',$info->getOutput())) throw new \InvalidArgumentException('Use a readable, unencrypted PDF with exactly one page.');
             $render=new \Symfony\Component\Process\Process(['pdftoppm','-f','1','-l','1','-singlefile','-scale-to','2400','-jpeg','-jpegopt','quality=95',$input,$output],null,$env,null,20);
             $render->disableOutput(); $render->run();
             $path=$output.'.jpg';

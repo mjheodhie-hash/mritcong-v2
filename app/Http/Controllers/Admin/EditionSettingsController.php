@@ -234,7 +234,7 @@ class EditionSettingsController extends Controller
             $draft->forceFill($values)->save();
             // Preserve version-specific children while keeping prior versions immutable.
             if ($source) {
-                foreach (['editionPaymentMethods', 'editionInstitutions', 'editionScheduleItems'] as $relation) {
+                foreach (['editionPaymentMethods', 'editionInstitutions'] as $relation) {
                     foreach ($source->$relation()->get() as $child) {
                         $child->replicate()->forceFill(['edition_setting_id' => $draft->id])->save();
                     }

@@ -7,6 +7,10 @@ use App\Http\Controllers\Admin\EditionProgramController;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware(['auth', 'verified', 'can:mritcong.admin'])->prefix('admin/congress-editions')->name('admin.editions.')->group(function () {
+    Route::get('/{edition}/competitions', [\App\Http\Controllers\CompetitionController::class, 'index'])->whereNumber('edition');
+    Route::post('/{edition}/competitions/publish', [\App\Http\Controllers\CompetitionController::class, 'publish'])->whereNumber('edition')->middleware('throttle:6,1');
+    Route::get('/{edition}/appearance', [\App\Http\Controllers\Admin\SystemCustomizationController::class, 'index'])->whereNumber('edition');
+    Route::post('/{edition}/appearance', [\App\Http\Controllers\Admin\SystemCustomizationController::class, 'publish'])->whereNumber('edition')->middleware('throttle:6,1');
     Route::get('/{edition}/evaluation', [\App\Http\Controllers\EvaluationController::class, 'index'])->whereNumber('edition');
     Route::post('/{edition}/evaluation/publish', [\App\Http\Controllers\EvaluationController::class, 'publish'])->whereNumber('edition')->middleware('throttle:6,1');
     Route::get('/{edition}/certificates', [\App\Http\Controllers\CertificateController::class, 'index'])->whereNumber('edition');

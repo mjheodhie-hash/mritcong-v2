@@ -97,7 +97,7 @@ final class PublicHomeTest extends IntegrationTestCase
         $this->edition(101,'draft');
         $p = $this->page();
         self::assertNull($p['edition']);
-        self::assertSame([], $p['schedule']);
+        self::assertArrayNotHasKey('schedule', $p);
         self::assertSame([], $p['competitions']);
         self::assertSame([], $p['publicPolicies']);
         foreach ($p['registration'] as $state) self::assertSame('closed',$state['state']);
@@ -123,7 +123,7 @@ final class PublicHomeTest extends IntegrationTestCase
         self::assertSame('not_configured',$p['registration']['individual']['state']);
     }
 
-    public function test_public_projection_excludes_drafts_hidden_schedule_and_personnel_policies(): void
+    public function test_public_projection_excludes_drafts_retired_schedule_and_personnel_policies(): void
     {
         $edition = $this->edition(101,'published',true);
         $admin = $this->admin();
@@ -149,8 +149,8 @@ final class PublicHomeTest extends IntegrationTestCase
         }
         $p = $this->page();
         self::assertSame('closed',$p['registration']['individual']['state']);
-        self::assertSame(['Visible'],array_column($p['schedule'],'title'));
-        self::assertSame('2035-01-19T09:00:00+08:00',$p['schedule'][0]['starts_at']);
+        self::assertArrayNotHasKey('schedule',$p);
+        $this->assertDatabaseCount('edition_schedule_items',3);
         self::assertSame(['Public competition'],array_column($p['competitions'],'title'));
         self::assertSame(['Public policy'],array_column($p['publicPolicies'],'title'));
         self::assertArrayNotHasKey('created_by',$p['publicPolicies'][0]);

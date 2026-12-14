@@ -132,16 +132,6 @@ class CongressEditionController extends Controller
             $row = $this->lockedEdition($edition, $request);
             abort_unless($row->status === 'draft', 403, 'Only draft editions may be edited in this checkpoint.');
             $data = $this->validated($request, $row);
-            // Keep recorded schedules consistent with any proposed change to edition dates.
-            if ($data['congress_date'] !== $row->congress_date) {
-                $items = \App\Models\EditionScheduleItem::query()->whereHas('editionSetting', fn ($q) => $q->where('congress_edition_id', $edition)->whereIn('status', ['draft', 'published']))->get();
-                foreach ($items as $item) {
-                    $end = ($item->ends_at ?? $item->starts_at)->setTimezone('Asia/Manila')->toDateString();
-                    if ($end > $data['congress_date']) {
-                        throw ValidationException::withMessages(['congress_date' => 'Adjust the program first. Activities cannot end after the congress date.']);
-                    }
-                }
-            }
             DB::table('congress_editions')->where('id', $edition)->update([...$data, 'updated_at' => now()]);
             $this->audit($request, $edition, 'edition.updated', $row);
         });

@@ -41,15 +41,6 @@ class PublicHomeController extends Controller
             $registration[$kind] = ['state' => $state, 'opens_at' => $current ? $opens?->toIso8601String() : null,
                 'closes_at' => $current ? $closes?->toIso8601String() : null];
         }
-        $schedule = $setting ? DB::table('edition_schedule_items')->where('edition_setting_id', $setting->id)
-            ->where('is_visible', true)->orderBy('starts_at')->orderBy('sort_order')->orderBy('id')
-            ->get(['id','title','description','speaker_name','speaker_designation','venue','starts_at','ends_at'])
-            ->map(fn ($item) => [
-                'id' => (int) $item->id, 'title' => $item->title, 'description' => $item->description,
-                'speaker_name' => $item->speaker_name, 'speaker_designation' => $item->speaker_designation, 'venue' => $item->venue,
-                'starts_at' => CarbonImmutable::parse($item->starts_at)->setTimezone('Asia/Manila')->toIso8601String(),
-                'ends_at' => $item->ends_at ? CarbonImmutable::parse($item->ends_at)->setTimezone('Asia/Manila')->toIso8601String() : null,
-            ])->values() : collect();
         $competitions = $edition ? DB::table('competition_versions as v')->join('competitions as c', function ($join) {
             $join->on('v.competition_id', '=', 'c.id')->on('v.congress_edition_id', '=', 'c.congress_edition_id');
         })->where('c.congress_edition_id', $edition->id)->where('c.is_active', true)->where('v.status', 'published')
@@ -79,7 +70,7 @@ class PublicHomeController extends Controller
                 'host'=>$edition->host_institution,'venue'=>$edition->venue,'venue_address'=>$edition->venue_address,
                 'congress_date' => $edition->congress_date, 'legacy_date_range' => $edition->legacy_date_range ? json_decode($edition->legacy_date_range, true, 512, JSON_THROW_ON_ERROR) : null,'status'=>$edition->status,
             ] : null,
-            'registration' => $registration, 'schedule' => $schedule, 'competitions' => $competitions,
+            'registration' => $registration, 'competitions' => $competitions,
             'publicPolicies' => $policies,
             'individualAvailable' => app(\App\Services\IndividualRegistration::class)->configuration() !== null,
         ]);

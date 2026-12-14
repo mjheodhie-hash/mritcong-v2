@@ -65,7 +65,8 @@ final class DashboardController extends Controller
             }
             if ($request->user()->can('mritcong.competition.reports',$id)) {
                 $c=DB::table('competition_registrations')->where('congress_edition_id',$id);
-                $competitionMetrics=['entries'=>(clone $c)->count(),'pending'=>(clone $c)->whereIn('status',['pending','on_hold'])->count(),'approved'=>(clone $c)->where('status','approved')->count()];
+                $approvedPeople=DB::table('competition_members as m')->join('competition_registrations as cr','cr.id','=','m.competition_registration_id')->join('participants as p','p.id','=','m.participant_id')->join('registrations as r','r.id','=','p.registration_id')->where('cr.congress_edition_id',$id)->where('r.congress_edition_id',$id)->where('cr.status','approved')->where('r.status','approved')->whereNull('m.removed_at')->where('m.member_role','contestant')->where('p.status','active')->whereColumn('p.occupant_version','m.occupant_version');
+                $competitionMetrics=['approvedParticipants'=>(clone $approvedPeople)->distinct()->count('p.id'),'entries'=>(clone $c)->count(),'pending'=>(clone $c)->whereIn('status',['pending','on_hold'])->count(),'approved'=>(clone $c)->where('status','approved')->count()];
                 $entries=DB::table('competition_registrations as cr')->join('competition_versions as v','v.id','=','cr.competition_version_id')->where('cr.congress_edition_id',$id);
                 $competitionFilters=$request->validate([
                     'comp_contests'=>'sometimes|array|max:100','comp_contests.*'=>'integer|distinct|min:1',
@@ -83,7 +84,7 @@ final class DashboardController extends Controller
                 }
                 $byContest=(clone $entries)->selectRaw('cr.competition_id, min(v.title) as title, count(*) as total')->groupBy('cr.competition_id')->orderByDesc('total')->orderBy('title')->orderBy('cr.competition_id')->get();
                 $competitionCharts=[
-                    'filters'=>$competitionFilters,'options'=>$competitionOptions,'matching'=>(clone $entries)->count(),
+                    'approvedByContest'=>(clone $approvedPeople)->whereIn('cr.id',(clone $entries)->select('cr.id'))->selectRaw('cr.competition_id as id, count(distinct p.id) as total')->groupBy('cr.competition_id')->get()->map(fn($row)=>['id'=>(int)$row->id,'total'=>(int)$row->total])->values(), 'contestCategories'=>DB::table('competition_versions as v')->join('competitions as c','c.id','=','v.competition_id')->where('v.congress_edition_id',$id)->where('c.congress_edition_id',$id)->where('c.is_active',true)->where('v.status','published')->when($competitionFilters['comp_contests'],fn($q,$values)=>$q->whereIn('v.competition_id',$values))->orderBy('v.title')->get(['v.competition_id as id','v.title as label'])->map(fn($row)=>['id'=>(int)$row->id,'label'=>$row->label])->values(), 'contestStatuses'=>(clone $entries)->selectRaw('cr.competition_id, min(v.title) as title, cr.status, count(*) as total')->groupBy('cr.competition_id','cr.status')->orderBy('title')->orderBy('cr.status')->get()->map(fn($row)=>['id'=>(int)$row->competition_id,'label'=>$row->title,'status'=>$row->status,'total'=>(int)$row->total])->values(), 'filters'=>$competitionFilters,'options'=>$competitionOptions,'matching'=>(clone $entries)->count(),
                     'statuses'=>(clone $entries)->select('cr.status')->selectRaw('count(*) as total')->groupBy('cr.status')->get()->map(fn($row)=>['status'=>$row->status,'total'=>(int)$row->total])->values(),
                     'contests'=>$byContest->take(8)->map(fn($row)=>['label'=>$row->title,'total'=>(int)$row->total])->values(),
                     'remainingContests'=>(int)$byContest->skip(8)->sum('total'),

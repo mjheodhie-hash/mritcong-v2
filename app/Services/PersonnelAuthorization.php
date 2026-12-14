@@ -56,7 +56,7 @@ final class PersonnelAuthorization
 
         $current = $record->status === 'published' && (bool) $record->is_current;
         $read = ['registration.view', 'attendance.view', 'evaluation.view',
-            'certificate.view', 'registration.reports', 'competition.view', 'competition.reports'];
+            'certificate.view', 'registration.reports', 'competition.reports'];
 
         if ($admin) {
             return in_array($ability, $read, true)

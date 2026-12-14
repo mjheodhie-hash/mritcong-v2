@@ -26,7 +26,9 @@ final class WorkspaceContext
         if (! $role) {
             return null;
         }
-        return ['role' => $role, 'currentCongress' => $edition ? [
+        $configurationEdition = $admin ? ($edition?->id ?? DB::table('congress_editions')->where('status','draft')->orderByDesc('edition_number')->value('id')) : null;
+        $competitions = $role === 'competition_committee' && $edition ? DB::table('competition_versions as v')->join('competitions as c','c.id','=','v.competition_id')->where('v.congress_edition_id',$edition->id)->where('c.congress_edition_id',$edition->id)->where('c.is_active',true)->where('v.status','published')->orderBy('v.title')->get(['c.id','v.title'])->map(fn($row)=>['id'=>(int)$row->id,'title'=>$row->title])->values() : [];
+        return ['role' => $role, 'configurationEditionId'=>$configurationEdition===null?null:(int)$configurationEdition, 'congressDay'=>$edition!==null && $edition->congress_date===\Carbon\CarbonImmutable::now('Asia/Manila')->toDateString(), 'competitions'=>$competitions, 'currentCongress' => $edition ? [
             'id' => (int) $edition->id, 'title' => $edition->title,
             'congress_date' => $edition->congress_date, 'legacy_date_range' => $edition->legacy_date_range ? json_decode($edition->legacy_date_range, true, 512, JSON_THROW_ON_ERROR) : null, 'venue' => $edition->venue,
         ] : null];

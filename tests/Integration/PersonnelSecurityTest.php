@@ -507,6 +507,9 @@ final class PersonnelSecurityTest extends IntegrationTestCase
         $this->get('/dashboard', $headers)->assertOk()->assertJsonPath('component', 'dashboard')
             ->assertJsonPath('props.workspace.role', 'system_administrator')
             ->assertJsonPath('props.workspace.currentCongress.id', $this->edition)
+            ->assertJsonPath('props.workspace.configurationEditionId',$this->edition)
+            ->assertJsonPath('props.workspace.competitions',[])
+            ->assertJsonPath('props.competitionMetrics.approvedParticipants',0)
             ->assertJsonPath('props.stats.totalCongresses', 2)
             ->assertJsonPath('props.stats.pastCongresses', 1)
             ->assertJsonPath('props.stats.activeCongresses', 1)
@@ -515,8 +518,18 @@ final class PersonnelSecurityTest extends IntegrationTestCase
             ->assertJsonPath('props.registrationCharts.statuses',[])->assertJsonPath('props.registrationCharts.roles',[])->assertJsonPath('props.registrationCharts.stages.0.kind','individual')->assertJsonPath('props.registrationCharts.stages.1.approved',0)->assertJsonPath('props.competitionCharts.statuses',[])->assertJsonPath('props.competitionCharts.contests',[])->assertJsonPath('props.competitionCharts.members',[])
             ->assertJsonPath('props.recentCongresses.0.id', $this->archived)
             ->assertJsonPath('props.history.0.id', $this->archived)->assertJsonPath('props.history.0.approved',0)->assertJsonPath('props.delivery.enabled',false);
+        $date=DB::table('congress_editions')->where('id',$this->edition)->value('congress_date');
+        $this->travelTo(\Illuminate\Support\Carbon::parse($date.' 12:00:00','Asia/Manila'));
+        self::assertTrue(app(\App\Services\WorkspaceContext::class)->forUser($this->admin)['congressDay']);
+        $this->travelTo(\Illuminate\Support\Carbon::parse($date.' 12:00:00','Asia/Manila')->addDay());
+        self::assertFalse(app(\App\Services\WorkspaceContext::class)->forUser($this->admin)['congressDay']);
+        $this->travelTo(Carbon::parse('2035-01-10 10:00:00', 'Asia/Manila'));
+        $this->get('/admin/congress-editions/'.$this->edition.'/competitions',$headers)->assertOk()->assertJsonPath('props.configurationEditionId',$this->edition)->assertJsonPath('props.entries',null);
+        $this->get('/admin/congress-editions/'.$this->edition.'/appearance',$headers)->assertOk()->assertJsonPath('props.configurationEditionId',$this->edition);
+        $this->get('/manage/competitions')->assertRedirect('/admin/congress-editions/'.$this->edition.'/competitions');
+        $this->get('/manage/competitions/export')->assertForbidden();
         DB::table('congress_editions')->where('id', $this->edition)->update(['status' => 'archived', 'is_current' => false, 'archived_at' => now()]);
-        $this->get('/dashboard', $headers)->assertOk()->assertJsonPath('props.workspace.currentCongress', null)
+        $this->get('/dashboard', $headers)->assertOk()->assertJsonPath('props.workspace.currentCongress', null)->assertJsonPath('props.workspace.congressDay',false)
             ->assertJsonPath('props.stats.activeCongresses', 0)->assertJsonPath('props.stats.pastCongresses', 2)->assertJsonPath('props.registrationMetrics',null)->assertJsonPath('props.competitionMetrics',null);
     }
 
@@ -535,6 +548,8 @@ final class PersonnelSecurityTest extends IntegrationTestCase
         $this->membership($this->edition, self::COMP);
         $this->get('/dashboard', $headers)->assertOk()->assertJsonPath('props.workspace.role', self::COMP)
             ->assertJsonPath('props.stats', null)->assertJsonPath('props.recentCongresses', [])->assertJsonPath('props.registrationMetrics',null)->assertJsonPath('props.registrationCharts',null)->assertJsonPath('props.attendeeAnalytics',null)->assertJsonPath('props.competitionMetrics.entries',0)->assertJsonPath('props.competitionCharts.statuses',[])->assertJsonPath('props.competitionCharts.contests',[])->assertJsonPath('props.competitionCharts.members',[]);
+        $this->getJson('/admin/congress-editions/'.$this->edition.'/competitions')->assertForbidden();
+        $this->getJson('/admin/congress-editions/'.$this->edition.'/appearance')->assertForbidden();
         $this->getJson('/admin/congress-editions')->assertForbidden();
         $this->get('/manage/reports/xlsx')->assertForbidden();
         $this->get('/manage/reports/print')->assertForbidden();

@@ -38,7 +38,7 @@ function Editor({ edition, nextEditionNumber, close }: { edition?: Edition; next
         <h2 className="mb-4 text-lg font-semibold">{edition ? 'Edit draft edition' : 'Create congress edition'}</h2>
         <p className="mb-4 text-sm text-muted-foreground">Use confirmed organizer information only. Unconfirmed optional fields may be left blank in drafts.</p>
         <p className="mb-4 rounded-md bg-muted p-3 text-sm"><strong>Congress title</strong><br/>{editionTitle(form.data.edition_number)}<br/><span className="text-muted-foreground">Automatically generated</span></p>
-        <p className="mb-3 text-sm text-muted-foreground">Congress year: {form.data.congress_date.slice(0,4) || 'Select a date'}. Schedule pre-congress activities separately in the program.</p>
+        <p className="mb-3 text-sm text-muted-foreground">Congress year: {form.data.congress_date.slice(0,4) || 'Select a date'}.</p>
         {edition && !edition.congress_date && edition.legacy_date_range && <p className="mb-3 text-sm text-amber-800">Recorded dates differ. Select the confirmed official congress date before saving.</p>}
         <div className="grid gap-4 md:grid-cols-2">{fields.map(({key,label,type,required,long,placeholder}) => <label key={key} className={`block text-sm font-medium ${long ? 'md:col-span-2' : ''}`}>
             <span className="mb-1 block">{label}{required ? ' *' : ''}</span>

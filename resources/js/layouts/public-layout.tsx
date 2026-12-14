@@ -7,7 +7,6 @@ const sections = [
     { label: 'Home', id: 'home' },
     { label: 'About', id: 'about' },
     { label: 'Competitions', id: 'competitions' },
-    { label: 'Schedule', id: 'schedule' },
     { label: 'How it Works', id: 'how' },
 ];
 
@@ -119,7 +118,6 @@ export default function PublicLayout({ children }: PropsWithChildren) {
                         <nav aria-label="Footer navigation">
                             <a href="/#about">About</a>
                             <a href="/#competitions">Competitions</a>
-                            <a href="/#schedule">Schedule</a>
                             <a href="/#how">How it Works</a>
                             <a href="/#register">Register</a>
                         </nav>

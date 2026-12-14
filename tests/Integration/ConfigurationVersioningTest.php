@@ -367,6 +367,12 @@ final class ConfigurationVersioningTest extends IntegrationTestCase
         $this->saveSettings($id);
         $active = $this->institution(true);
         $inactive = $this->institution(false);
+        DB::table('institutions')->where('id', $active)->update(['city_municipality'=>'TEST ONLY Calapan City','province'=>'TEST ONLY province','directory_request_address'=>'TEST ONLY school address']);
+        $directory = collect($this->program($id)['institutions'])->keyBy('id');
+        self::assertSame('TEST ONLY Calapan City', $directory[$active]['city_municipality']);
+        self::assertSame('TEST ONLY school address', $directory[$active]['address']);
+        self::assertArrayNotHasKey('province', $directory[$active]);
+        self::assertNull($directory[$inactive]['address']);
         $url = self::URL.'/'.$id.'/program/institutions';
         $data = ['revision' => $this->program($id)['revision'], 'eligible_ids' => [$active]];
         $this->putJson($url, array_replace($data, ['eligible_ids' => [$inactive]]))->assertUnprocessable()->assertJsonValidationErrors('eligible_ids');
@@ -380,27 +386,22 @@ final class ConfigurationVersioningTest extends IntegrationTestCase
         self::assertSame(2, $this->auditCount($id, 'edition.institutions_updated'));
     }
 
-    public function test_schedule_dates_visibility_update_delete_and_edition_date_guard(): void
+    public function test_retired_schedule_routes_do_not_modify_legacy_records_or_block_draft_date(): void
     {
         $this->actingAs($this->admin);
         $id = $this->createDraft();
         $this->saveSettings($id);
         $url = self::URL.'/'.$id.'/program/schedule';
-        $data = $this->scheduleData($id, ['starts_at'=>'2035-01-19T09:00','ends_at'=>'2035-01-19T10:00']);
-        $this->postJson($url, array_replace($data, ['ends_at' => '2035-01-19T08:00']))->assertUnprocessable()->assertJsonValidationErrors('ends_at');
-        $this->postJson($url, array_replace($data, ['starts_at' => '2035-01-21T09:00', 'ends_at' => '2035-01-21T10:00']))->assertUnprocessable()->assertJsonValidationErrors('starts_at');
-        $this->postJson($url, $data)->assertRedirect(self::URL.'/'.$id.'/program');
-        $item = DB::table('edition_schedule_items')->sole();
-        self::assertSame('2035-01-19 01:00', Carbon::parse($item->starts_at)->utc()->format('Y-m-d H:i'));
-        self::assertSame('2035-01-19T09:00', $this->program($id)['schedule'][0]['starts_at']);
-        $this->patchJson(self::URL.'/'.$id, [...$this->fields(101, ['congress_date' => '2035-01-18']), 'revision' => $this->revision($id)])->assertUnprocessable()->assertJsonValidationErrors('congress_date');
-        $this->patchJson($url.'/'.$item->id, $this->scheduleData($id, ['title' => 'TEST ONLY revised', 'is_visible' => false]))->assertRedirect(self::URL.'/'.$id.'/program');
-        $this->assertDatabaseHas('edition_schedule_items', ['id' => $item->id, 'title' => 'TEST ONLY revised', 'is_visible' => false]);
-        $delete = ['revision' => $this->program($id)['revision'], 'confirmed' => true];
-        $this->deleteJson($url.'/'.$item->id, array_replace($delete, ['confirmed' => false]))->assertUnprocessable()->assertJsonValidationErrors('confirmed');
-        $this->deleteJson($url.'/'.$item->id, $delete)->assertRedirect(self::URL.'/'.$id.'/program');
-        $this->assertDatabaseCount('edition_schedule_items', 0);
-        self::assertSame(1, $this->auditCount($id, 'edition.schedule_removed'));
+        $item = DB::table('edition_schedule_items')->insertGetId(['edition_setting_id'=>$this->draftId($id),'title'=>'TEST ONLY legacy','is_visible'=>true,'starts_at'=>'2035-01-19 01:00:00+00','created_at'=>now(),'updated_at'=>now()]);
+        $data = $this->scheduleData($id);
+        $this->postJson($url, $data)->assertStatus(410);
+        $this->patchJson($url.'/'.$item, $data)->assertStatus(410);
+        $this->deleteJson($url.'/'.$item, ['revision'=>$data['revision'],'confirmed'=>true])->assertStatus(410);
+        self::assertArrayNotHasKey('schedule', $this->program($id, '?section=schedule'));
+        $this->patchJson(self::URL.'/'.$id, [...$this->fields(101, ['congress_date' => '2035-01-18']), 'revision' => $this->revision($id)])->assertRedirect(self::URL);
+        $this->assertDatabaseHas('edition_schedule_items',['id'=>$item,'title'=>'TEST ONLY legacy','is_visible'=>true]);
+        $this->assertDatabaseCount('edition_schedule_items',1);
+        self::assertSame(0, $this->auditCount($id, 'edition.schedule_removed'));
     }
 
     public function test_new_settings_version_copies_children_and_preserves_published_history(): void
@@ -416,14 +417,14 @@ final class ConfigurationVersioningTest extends IntegrationTestCase
         $this->postJson(self::URL.'/'.$id.'/settings/publish', $stale)->assertUnprocessable()->assertJsonValidationErrors('revision');
         $inst = $this->institution(true);
         $this->assign($id, [$inst]);
-        $this->postJson($programUrl.'/schedule', $this->scheduleData($id))->assertRedirect($programUrl);
+        DB::table('edition_schedule_items')->insert(['edition_setting_id'=>$v1,'title'=>'TEST ONLY session','is_visible'=>true,'starts_at'=>'2035-01-20 01:00:00+00','created_at'=>now(),'updated_at'=>now()]);
         $this->publishSettings($id);
         self::assertFalse($this->payment($id)['editable']);
         self::assertFalse($this->program($id)['editable']);
         $this->saveSettings($id, ['regular_fee' => '200.00']);
         $v2 = $this->draftId($id);
         self::assertNotSame($v1, $v2);
-        foreach (['edition_payment_methods', 'edition_institutions', 'edition_schedule_items'] as $table) {
+        foreach (['edition_payment_methods', 'edition_institutions'] as $table) {
             $old = (array) DB::table($table)->where('edition_setting_id', $v1)->sole();
             $new = (array) DB::table($table)->where('edition_setting_id', $v2)->sole();
             self::assertNotSame($old['id'], $new['id']);
@@ -435,9 +436,8 @@ final class ConfigurationVersioningTest extends IntegrationTestCase
         $this->postJson($paymentUrl.'/'.$oldMethod->id, $this->methodData($id))->assertNotFound();
         $this->postJson($paymentUrl.'/'.$newMethod->id, $this->methodData($id, ['provider_name' => 'TEST ONLY new provider']))->assertRedirect($paymentUrl);
         $this->assign($id, []);
-        $newItem = DB::table('edition_schedule_items')->where('edition_setting_id', $v2)->sole();
-        $this->deleteJson($programUrl.'/schedule/'.$newItem->id, ['revision' => $this->program($id)['revision'], 'confirmed' => true])->assertRedirect($programUrl);
-        // The unnamed route throttles share an authenticated user's counter.
+        $this->assertDatabaseMissing('edition_schedule_items', ['edition_setting_id' => $v2]);
+        // Retired schedule requests no longer count toward this workflow. Explicitly verify the existing shared publication throttle.
         $this->postJson(self::URL.'/'.$id.'/settings/publish', $this->confirm($this->settings($id)))->assertStatus(429);
         $this->assertDatabaseHas('edition_settings', ['id' => $v2, 'status' => 'draft']);
         $this->travel(61)->seconds();
@@ -467,7 +467,7 @@ final class ConfigurationVersioningTest extends IntegrationTestCase
         $this->postJson($url.'/archive', $this->confirmation($id))->assertRedirect(self::URL);
         $this->putJson($url.'/settings', $settings)->assertForbidden();
         $this->postJson($url.'/payment-methods', $payment)->assertForbidden();
-        $this->postJson($url.'/program/schedule', $schedule)->assertForbidden();
+        $this->postJson($url.'/program/schedule', $schedule)->assertStatus(410);
         self::assertFalse($this->program($id)['editable']);
         $committee = $this->personnel('committee');
         $this->acknowledge($committee);
@@ -548,6 +548,41 @@ final class ConfigurationVersioningTest extends IntegrationTestCase
         $this->publishSettings($id);
         $this->patchJson(self::URL.'/'.$id,[...$this->fields(101,['congress_date'=>'2035-01-21']),'revision'=>$this->revision($id)])->assertRedirect(self::URL);
         $this->assertDatabaseHas('congress_editions',['id'=>$id,'congress_date'=>'2035-01-21']);
+    }
+
+    public function test_draft_edition_competition_and_appearance_are_independent(): void
+    {
+        $this->actingAs($this->admin);
+        $a=$this->createDraft(101);$b=$this->createDraft(102);
+        $url=self::URL.'/'.$a.'/appearance';
+        $payload=['kind'=>'branding','scope'=>'edition','edition_id'=>$a,'base_version'=>0,'colors'=>\App\Services\SystemCustomization::COLORS];
+        $this->postJson($url,array_replace($payload,['edition_id'=>$b]))->assertUnprocessable();
+        $this->postJson($url,$payload)->assertRedirect($url);
+        $this->assertDatabaseHas('branding_versions',['congress_edition_id'=>$a,'status'=>'published','version'=>1]);
+        $this->assertDatabaseMissing('branding_versions',['congress_edition_id'=>$b]);
+        $this->postJson($url,$payload)->assertUnprocessable();
+        $template=['kind'=>'competition_approved','scope'=>'edition','edition_id'=>$a,'base_version'=>0,'subject'=>'TEST ONLY competition','body'=>'TEST ONLY notice'];
+        $this->postJson($url,$template)->assertRedirect($url);
+        $this->assertDatabaseHas('email_template_versions',['congress_edition_id'=>$a,'template_key'=>'competition_approved','version'=>1]);
+        $this->assertDatabaseMissing('email_template_versions',['congress_edition_id'=>$b]);
+        $comp=self::URL.'/'.$a.'/competitions';
+        $entry=['title'=>'TEST ONLY contest','format'=>'individual','min_members'=>1,'max_members'=>1,'opens'=>'2035-01-10T10:00','closes'=>'2035-01-19T17:00','mechanics'=>'TEST ONLY rules','terms'=>'TEST ONLY terms','refund'=>'TEST ONLY refund','expected_version'=>0,'free_confirmed'=>true,'confirmed'=>true];
+        $this->postJson($comp.'/publish',$entry)->assertRedirect($comp);
+        $this->assertDatabaseHas('competition_versions',['congress_edition_id'=>$a,'status'=>'published','version'=>1]);
+        $this->assertDatabaseMissing('competition_versions',['congress_edition_id'=>$b]);
+        $this->assertDatabaseHas('congress_editions',['id'=>$a,'status'=>'draft','is_current'=>false]);
+        $v=DB::table('competition_versions')->where('congress_edition_id',$a)->sole();
+        $revision=array_replace($entry,['competition_id'=>$v->competition_id,'expected_version'=>1]);
+        $this->postJson(self::URL.'/'.$b.'/competitions/publish',$revision)->assertNotFound();
+        // Six shared publication attempts have been used, including invalid requests.
+        $this->postJson($comp.'/publish',$revision)->assertStatus(429);
+        $this->assertDatabaseHas('competition_versions',['id'=>$v->id,'status'=>'published','version'=>1]);
+        $this->assertDatabaseMissing('competition_versions',['congress_edition_id'=>$a,'version'=>2]);
+        $this->travel(61)->seconds();
+        $this->postJson($comp.'/publish',$revision)->assertRedirect($comp);
+        $this->assertDatabaseHas('competition_versions',['id'=>$v->id,'status'=>'retired']);
+        $this->assertDatabaseHas('competition_versions',['congress_edition_id'=>$a,'version'=>2,'status'=>'published']);
+        $this->assertNull(app(\App\Services\SystemCustomization::class)->currentEdition());
     }
 
     public function test_branding_publication_is_versioned_contrast_checked_and_admin_only(): void

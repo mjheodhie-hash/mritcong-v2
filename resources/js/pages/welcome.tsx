@@ -6,10 +6,9 @@ import PolicyDocument from '@/components/policy-document';
 
 type Edition = { number: number; year: number; title: string; theme: string | null; is_qa: boolean; description: string | null; host: string | null; venue: string | null; venue_address: string | null; congress_date: string | null; legacy_date_range: {start_date: string | null; end_date: string | null} | null; status: 'published' | 'archived' };
 type RegistrationState = { state: 'archived' | 'closed' | 'not_configured' | 'scheduled' | 'configured_open'; opens_at: string | null; closes_at: string | null };
-type ScheduleItem = { id: number; title: string; description: string | null; speaker_name: string | null; speaker_designation: string | null; venue: string | null; starts_at: string; ends_at: string | null };
 type Competition = { title: string; format: string; mechanics: string | null; venue: string | null };
 type Policy = { audience: string; title: string; version: number; content: string };
-type Props = { edition: Edition | null; registration: Record<'individual' | 'bulk' | 'competition', RegistrationState>; schedule: ScheduleItem[]; competitions: Competition[]; publicPolicies: Policy[]; individualAvailable: boolean; bannerUrl: string | null; organizers: string[]; organizerContact: {organization:string;person:string;phone:string;email:string;website:string} };
+type Props = { edition: Edition | null; registration: Record<'individual' | 'bulk' | 'competition', RegistrationState>; competitions: Competition[]; publicPolicies: Policy[]; individualAvailable: boolean; bannerUrl: string | null; organizers: string[]; organizerContact: {organization:string;person:string;phone:string;email:string;website:string} };
 const dateLabel = (value: string) => new Intl.DateTimeFormat('en-PH', { dateStyle: 'long', timeZone: 'Asia/Manila' }).format(new Date(`${value}T12:00:00+08:00`));
 const timeLabel = (value: string) => new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Manila' }).format(new Date(value));
 const registrationLabel = (state: RegistrationState) => ({ archived: 'Past Congress · Closed', closed: 'Closed', not_configured: 'Not available yet', scheduled: 'Scheduled', configured_open: 'Check registration requirements' }[state.state]);
@@ -23,7 +22,7 @@ const steps = [
     { title: 'Attend and complete evaluation', description: 'Follow the official attendance, evaluation and certificate requirements for the edition.', Icon: GraduationCap },
 ];
 
-export default function Welcome({ edition, registration, schedule, competitions, publicPolicies, individualAvailable, bannerUrl, organizers, organizerContact }: Props) {
+export default function Welcome({ edition, registration, competitions, publicPolicies, individualAvailable, bannerUrl, organizers, organizerContact }: Props) {
     return (
         <PublicLayout>
             <Head title="Home" />
@@ -73,12 +72,6 @@ export default function Welcome({ edition, registration, schedule, competitions,
                     </div>
                     {competitions.length > 0 && <div className="mrit-feature-grid mrit-competition-list">{competitions.map((competition, i) => <article className="mrit-public-card" key={i}><span className="mrit-icon-tile"><Trophy size={22} aria-hidden="true" /></span><h3>{competition.title}</h3><p>{competition.format === 'team' ? 'Team competition' : 'Individual competition'}</p>{competition.venue && <p>{competition.venue}</p>}{competition.mechanics && <details><summary>Competition Rules</summary><p className="mrit-policy-text">{competition.mechanics}</p></details>}</article>)}</div>}
                     <a className="mrit-button mrit-button--lime" href="/register/competition">Competition registration information <ArrowRight size={18} aria-hidden="true" /></a>
-                </div>
-            </section>
-            <section id="schedule" className="mrit-section">
-                <div className="mrit-container">
-                    <div className="mrit-section-heading"><span className="mrit-eyebrow">Schedule</span><h2>Congress program</h2><p>{edition?.status === 'archived' ? 'Past congress schedule · Philippine time (PHT)' : 'Pre-congress and congress activities · Philippine time (PHT)'}</p></div>
-                    {schedule.length ? <div className="mrit-schedule-list">{schedule.map(item => <article className="mrit-public-card mrit-schedule-item" key={item.id}><div className="mrit-schedule-time"><CalendarDays size={20} aria-hidden="true" /><time dateTime={item.starts_at}>{timeLabel(item.starts_at)}</time>{item.ends_at && <time dateTime={item.ends_at}>to {timeLabel(item.ends_at)}</time>}</div><div><h3>{item.title}</h3>{item.description && <p>{item.description}</p>}{item.speaker_name && <p>{item.speaker_name}{item.speaker_designation ? ` · ${item.speaker_designation}` : ''}</p>}{item.venue && <p>{item.venue}</p>}</div></article>)}</div> : <div className="mrit-notice"><span className="mrit-icon-tile"><CalendarDays size={22} aria-hidden="true" /></span><div><strong>Program information</strong><p>No schedule has been published for this congress.</p></div></div>}
                 </div>
             </section>
             <section id="how" className="mrit-section mrit-section--tint">

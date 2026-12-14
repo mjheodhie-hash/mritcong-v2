@@ -1,4 +1,5 @@
-import { Head, useForm } from '@inertiajs/react';
+import WorkspaceBack from '@/components/workspace-back';
+import { Head, Link, useForm } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
 import PolicyRichEditor, { readRich, renderRich } from '@/components/policy-rich-text';
 
@@ -7,7 +8,7 @@ type Branding = { version: number; status: string; colors: Colors };
 type Template = { id: number; version: number; status: string; subject_template: string; body_template: string; design?: {sender:string;color:string;header:string;footer:string;logo_url?:string|null} };
 type OrganizerContact={organization:string;person:string;phone:string;email:string;website:string};
 type Scope = { edition_id: number | null; colors: Colors; branding: Branding[]; templates: Record<string, Template[]>; media: {logo_url:string|null;banner_url:string|null;organizers:string[];organizer_contact:OrganizerContact} };
-type Props = { scopes: Record<string, Scope>; defaults: Colors; subjects: Record<string, string>; senderDefault:string; variables:Record<string,string[]> };
+type Props = { configurationEditionId:number|null; scopes: Record<string, Scope>; defaults: Colors; subjects: Record<string, string>; senderDefault:string; variables:Record<string,string[]> };
 const labels: Record<string, string> = { primary_color: 'Headings and footer', secondary_color: 'Buttons and links', accent_color: 'Highlight', muted_accent_color: 'Soft highlight', background_color: 'Page background', surface_color: 'Card background', text_color: 'Body text' };
 const control = 'mt-1 w-full rounded-lg border bg-card p-2 text-sm';
 
@@ -79,7 +80,7 @@ function PaletteChooser({colors,defaults,saved,onChange}:{colors:Colors;defaults
 }
 
 
-function Editor({ scope, data, kind, defaults, subjects, senderDefault, variables }: { scope: string; data: Scope; kind: string; defaults: Colors; subjects: Props['subjects']; senderDefault:string; variables:Props['variables'] }) {
+function Editor({ scope, data, kind, defaults, subjects, senderDefault, variables, endpoint }: { scope: string; data: Scope; kind: string; defaults: Colors; subjects: Props['subjects']; senderDefault:string; variables:Props['variables'];endpoint:string }) {
     const branding = kind === 'branding';
     const history = data.templates[kind] ?? [];
     const current = history.find(t => t.status === 'published');
@@ -98,7 +99,7 @@ function Editor({ scope, data, kind, defaults, subjects, senderDefault, variable
     const c = form.data.colors;
     const paletteCheck = checkPalette(c);
     const button = { backgroundColor: paletteCheck.action, color: '#FFFFFF' };
-    return <form className="space-y-5" onSubmit={e => { e.preventDefault(); form.post('/admin/system-customization', { preserveScroll: true }); }}>
+    return <form className="space-y-5" onSubmit={e => { e.preventDefault(); form.post(endpoint, { preserveScroll: true }); }}>
         {branding ? <>
             <p className="text-sm text-muted-foreground">Choose the system colors, logo, homepage banner and organizing organizations. Global settings apply unless the current congress has its own published appearance. The fonts remain fixed.</p>
             <PaletteChooser colors={c} defaults={defaults} saved={data.colors} onChange={colors=>form.setData('colors',colors)}/>
@@ -128,7 +129,7 @@ function Editor({ scope, data, kind, defaults, subjects, senderDefault, variable
         <button disabled={form.processing||(branding&&!paletteCheck.ok)} className="rounded-lg bg-primary px-4 py-2 font-semibold text-primary-foreground disabled:opacity-50">Publish {branding?'appearance':'email template'}</button>
     </form>;
 }
-export default function SystemCustomization({ scopes, defaults, subjects, senderDefault, variables }: Props) {
-    const [scope,setScope]=useState('global'); const [kind,setKind]=useState('branding'); const data=scopes[scope]??scopes.global;
-    return <><Head title="System Appearance & Email"/><main className="mx-auto max-w-4xl space-y-5 p-4 sm:p-6"><h1 className="font-heading text-3xl font-bold">System Appearance & Email</h1><p className="text-muted-foreground">Choose the colors, images and email designs for the system or current congress.</p><label className="block text-sm font-medium">Apply settings to<select className={control} value={scope} onChange={e=>setScope(e.target.value)}><option value="global">Default system appearance</option>{scopes.edition&&<option value="edition">Current congress</option>}</select></label><div className="flex flex-wrap gap-2">{[['branding','Appearance'],['committee_invitation','Committee invitation email'],['registration_approved','Registration approval email'],['certificate_issued','Certificate email'],['registration_rejected','Registration rejection email'],['competition_approved','Competition approval email'],['competition_rejected','Competition rejection email'],['password_reset','Password recovery email'],['registration_email_verification','Registration email verification'],['evaluation_email_verification','Evaluation email verification']].map(([key,label])=><button key={key} type="button" aria-pressed={kind===key} className={`rounded-lg border px-3 py-2 text-sm font-semibold ${kind===key?'bg-primary text-primary-foreground':''}`} onClick={()=>setKind(key)}>{label}</button>)}</div><section className="rounded-xl border bg-card p-4 sm:p-6"><Editor key={`${scope}-${kind}-${data.branding[0]?.version??0}-${data.templates[kind]?.[0]?.version??0}`} scope={scope} kind={kind} data={data} defaults={defaults} subjects={subjects} senderDefault={senderDefault} variables={variables}/></section></main></>;
+export default function SystemCustomization({ scopes, defaults, subjects, senderDefault, variables, configurationEditionId }: Props) {
+    const [defaultScope,setScope]=useState('global'); const scope=configurationEditionId?'edition':defaultScope; const [kind,setKind]=useState('branding'); const data=scopes[scope]??scopes.global;
+    return <><Head title="Appearance & Email"/><main className="mx-auto max-w-4xl space-y-5 p-4 sm:p-6"><h1 className="font-heading text-3xl font-bold">Appearance & Email</h1>{configurationEditionId&&<WorkspaceBack href={`/admin/congress-editions/${configurationEditionId}/settings`}/>}<p className="text-muted-foreground">{configurationEditionId?'Choose colors, images and email designs for this edition. Other editions keep their own settings.':'Choose the default system appearance and email designs.'}</p>{configurationEditionId&&<Link href="/admin/system-customization" className="mrit-workspace-action">System-wide defaults</Link>}{!configurationEditionId&&<label className="block text-sm font-medium">Apply settings to<select className={control} value={scope} onChange={e=>setScope(e.target.value)}><option value="global">Default system appearance</option>{scopes.edition&&<option value="edition">Current congress</option>}</select></label>}<div className="flex flex-wrap gap-2">{[['branding','Appearance'],['committee_invitation','Committee invitation email'],['registration_approved','Registration approval email'],['certificate_issued','Certificate email'],['registration_rejected','Registration rejection email'],['competition_approved','Competition approval email'],['competition_rejected','Competition rejection email'],['password_reset','Password recovery email'],['registration_email_verification','Registration email verification'],['evaluation_email_verification','Evaluation email verification']].map(([key,label])=><button key={key} type="button" aria-pressed={kind===key} className={`rounded-lg border px-3 py-2 text-sm font-semibold ${kind===key?'bg-primary text-primary-foreground':''}`} onClick={()=>setKind(key)}>{label}</button>)}</div><section className="rounded-xl border bg-card p-4 sm:p-6"><Editor endpoint={configurationEditionId?`/admin/congress-editions/${configurationEditionId}/appearance`:'/admin/system-customization'} key={`${configurationEditionId??'global'}-${scope}-${kind}-${data.branding[0]?.version??0}-${data.templates[kind]?.[0]?.version??0}`} scope={scope} kind={kind} data={data} defaults={defaults} subjects={subjects} senderDefault={senderDefault} variables={variables}/></section></main></>;
 }
