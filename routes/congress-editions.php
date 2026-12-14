@@ -25,7 +25,9 @@ Route::middleware(['auth', 'verified', 'can:mritcong.admin'])->prefix('admin/con
     Route::delete('/{edition}/program/schedule/{item}', [EditionProgramController::class, 'deleteSchedule'])->whereNumber(['edition','item'])->middleware('throttle:12,1')->name('program.schedule.delete');
     Route::get('/{edition}/payment-methods', [EditionPaymentMethodController::class, 'show'])->whereNumber('edition')->name('payment-methods.show');
     Route::post('/{edition}/payment-methods', [EditionPaymentMethodController::class, 'store'])->whereNumber('edition')->middleware('throttle:12,1')->name('payment-methods.store');
+    Route::post('/{edition}/payment-methods/reorder', [EditionPaymentMethodController::class, 'reorder'])->whereNumber('edition')->middleware('throttle:12,1')->name('payment-methods.reorder');
     Route::post('/{edition}/payment-methods/{method}', [EditionPaymentMethodController::class, 'update'])->whereNumber(['edition','method'])->middleware('throttle:12,1')->name('payment-methods.update');
+    Route::delete('/{edition}/payment-methods/{method}', [EditionPaymentMethodController::class, 'remove'])->whereNumber(['edition','method'])->middleware('throttle:12,1')->name('payment-methods.remove');
     Route::get('/{edition}/payment-methods/{method}/qr', [EditionPaymentMethodController::class, 'qr'])->whereNumber(['edition','method'])->name('payment-methods.qr');
     Route::get('/{edition}/settings', [EditionSettingsController::class, 'show'])->whereNumber('edition')->name('settings.show');
     Route::put('/{edition}/settings', [EditionSettingsController::class, 'save'])->whereNumber('edition')->name('settings.save');

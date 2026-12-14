@@ -1,5 +1,5 @@
 import { Link, usePage } from '@inertiajs/react';
-import { CalendarDays, ClipboardList, FileText, Globe, LayoutGrid, Mail, Settings, UsersRound, X, ScanLine, Award, ChartNoAxesCombined, Trophy, Wallet } from 'lucide-react';
+import { CalendarDays, ClipboardList, FileText, Globe, LayoutGrid, Mail, Settings, UsersRound, X, ScanLine, Award, ChartNoAxesCombined, Trophy, Wallet, History } from 'lucide-react';
 import AppLogo from '@/components/app-logo';
 import { NavMain } from '@/components/nav-main';
 import { NavUser } from '@/components/nav-user';
@@ -38,7 +38,7 @@ function SidebarContents() {
             {workspace?.role === "competition_committee" && <NavMain label="Competitions" items={[{title:"All competitions",href:"/manage/competitions",icon:Trophy},...workspace.competitions.map(c=>({title:c.title,href:`/manage/competitions?competition=${c.id}`,icon:Trophy}))]} />}
             {admin && <>
                 <NavMain label="Congress Management" items={[{ title: 'Congress Editions', href: '/admin/congress-editions', icon: CalendarDays },...(base?[{title:'Registration settings',href:`${base}/settings`,icon:ClipboardList},{title:'Payment methods',href:`${base}/payment-methods`,icon:Wallet},{title:'Institutions',href:`${base}/program`,icon:UsersRound},{title:'Competition settings',href:`${base}/competitions`,icon:Trophy},{title:'Evaluation questionnaire',href:`${base}/evaluation`,icon:FileText},{title:'Certificate artwork',href:`${base}/certificates`,icon:Award},{title:'Appearance & Email',href:`${base}/appearance`,icon:Settings}]:[{title:'Appearance & Email defaults',href:'/admin/system-customization',icon:Settings}])]}  />
-                <NavMain label="System Settings" items={[{title:"Privacy Policies",href:"/admin/registration-privacy",icon:FileText}]} />
+                <NavMain label="System Settings" items={[{title:"Privacy Policies",href:"/admin/registration-privacy",icon:FileText},{title:"Audit Logs",href:"/admin/audit-logs",icon:History}]} />
                 <NavMain label="Personnel" items={[{ title: 'Personnel Management', href: '/admin/personnel', icon: UsersRound }, { title: 'Committee Invitations', href: '/admin/committee-invitations', icon: Mail }]} />
             </>}
             <NavMain label="Account" items={account} />

@@ -272,3 +272,17 @@
 .mrit-editor-actions > button { min-height:44px; }
 .mrit-task-dialog [data-slot=dialog-header] { text-align:left; padding-inline-end:2.5rem; padding-bottom:.75rem; border-bottom:1px solid var(--border); }
 @media(max-width:640px) { .mrit-editor-actions { align-items:stretch; flex-direction:column; } .mrit-editor-actions > button { width:100%; } }
+
+/* Phase 08: selected controls and readable data grids. Primary is validated for white text. */
+:is(.mrit-workspace,.mrit-task-dialog) :is(button,a,[role=button]).bg-primary,
+:is(.mrit-workspace,.mrit-task-dialog) :is(button,a)[aria-pressed=true].aria-pressed\:bg-primary { color: var(--primary-foreground) !important; }
+.mrit-workspace .mrit-report-grid { max-height: 65vh; overflow: auto; }
+.mrit-workspace .mrit-report-grid table { width: max-content; min-width: 100%; table-layout: auto; }
+.mrit-workspace .mrit-report-grid :is(th,td) { white-space: nowrap; word-break: normal; overflow-wrap: normal; vertical-align: top; padding: .65rem .8rem; }
+.mrit-workspace .mrit-report-grid thead th { position: sticky; top: 0; z-index: 2; background: var(--muted); }
+.mrit-workspace .mrit-report-grid tbody tr:nth-child(even) { background: color-mix(in srgb,var(--muted) 35%,var(--card)); }
+.mrit-workspace .mrit-report-grid :is(th,td):first-child { position: sticky; left: 0; background: var(--card); z-index: 1; }
+.mrit-workspace .mrit-report-grid thead th:first-child { z-index: 3; background: var(--muted); }
+.mrit-workspace .mrit-report-grid td { max-width: 24rem; }
+.mrit-workspace .mrit-report-grid td:has(.mrit-wrap-cell) { white-space: normal; min-width: 15rem; }
+.mrit-workspace .mrit-report-grid .mrit-wrap-cell { overflow-wrap: anywhere; }

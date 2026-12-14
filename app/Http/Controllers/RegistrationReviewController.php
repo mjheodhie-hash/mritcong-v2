@@ -379,11 +379,12 @@ class RegistrationReviewController extends Controller
 
     public function review(Request $request, int $registration)
     {
-        $v=$request->validate(['decision'=>'required|in:approved,rejected,on_hold','claim_id'=>'nullable|integer','reason'=>'required|string|max:1000',
+        $v=$request->validate(['decision'=>'required|in:approved,rejected,on_hold','claim_id'=>'nullable|integer','reason'=>'required_unless:decision,approved|nullable|string|max:1000',
             'verified_reference'=>'nullable|string|max:255',
             'verified_amount'=>['nullable','regex:/^\d{1,7}(?:\.\d{1,2})?$/D'],
             'verified_paid_at'=>'nullable|date_format:Y-m-d\TH:i',
             'confirmed'=>'exclude_unless:decision,approved|required|accepted','distinct_people_confirmed'=>'nullable|boolean','duplicate_evidence'=>'nullable|string|max:1000','roster_review_version'=>'nullable|string|size:64','internal_evidence_confirmed'=>'nullable|boolean']);
+        if ($v['decision']==='approved' && blank($v['reason']??null)) $v['reason']='Approval confirmed by authorized personnel.';
         DB::transaction(function()use($request,$registration,$v){
             $actor=DB::table('users')->where('id',$request->user()->id)->where('is_active',true)->whereNotNull('email_verified_at')->lockForUpdate()->first();
             abort_unless($actor,403);

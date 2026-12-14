@@ -304,14 +304,16 @@ final class ConfigurationVersioningTest extends IntegrationTestCase
         $url = self::URL.'/'.$id.'/payment-methods';
         $data = $this->methodData($id);
         $this->postJson($url, array_replace($data, ['account_number' => null]))->assertUnprocessable()->assertJsonValidationErrors('account_number');
-        $this->postJson($url, array_replace($data, ['instructions' => null]))->assertUnprocessable()->assertJsonValidationErrors('instructions');
         $this->postJson($url, array_replace($data, ['confirmed' => false]))->assertUnprocessable()->assertJsonValidationErrors('confirmed');
         $this->assertDatabaseCount('edition_payment_methods', 0);
-        $this->postJson($url, $data)->assertRedirect($url);
+        $withoutExtras=array_diff_key($data,array_flip(['reason','password','instructions','sort_order','is_active']));
+        $this->postJson($url, $withoutExtras)->assertRedirect($url);
         $method = DB::table('edition_payment_methods')->sole();
+        self::assertNull($method->instructions);
+        self::assertTrue(\App\Services\PaymentMethods::available($this->draftId($id))->contains('id',$method->id));
         $this->postJson($url, $data)->assertUnprocessable()->assertJsonValidationErrors('revision');
         $this->postJson($url.'/'.$method->id, $this->methodData($id, ['is_active' => false]))->assertRedirect($url);
-        $this->assertDatabaseHas('edition_payment_methods', ['id' => $method->id, 'is_active' => false]);
+        $this->assertDatabaseHas('edition_payment_methods', ['id' => $method->id, 'is_active' => true]);
         self::assertSame(1, $this->auditCount($id, 'edition.payment_method_created'));
         self::assertSame(1, $this->auditCount($id, 'edition.payment_method_updated'));
         foreach (DB::table('audit_logs')->whereIn('action', ['edition.payment_method_created', 'edition.payment_method_updated'])->get() as $audit) {
@@ -319,6 +321,61 @@ final class ConfigurationVersioningTest extends IntegrationTestCase
             self::assertStringNotContainsString('TEST ONLY recipient', $audit->before_values.$audit->after_values);
             self::assertStringNotContainsString('TEST ONLY instructions', $audit->before_values.$audit->after_values);
         }
+    }
+
+    public function test_remove_payment_method_preserves_published_history(): void
+    {
+        $this->actingAs($this->admin);
+        $id=$this->createDraft(); $this->saveSettings($id);
+        $url=self::URL.'/'.$id.'/payment-methods';
+        $this->postJson($url,$this->methodData($id))->assertRedirect($url);
+        $this->postJson($url,$this->methodData($id,['method_type'=>'e_wallet','provider_name'=>'GCash']))->assertRedirect($url);
+        $old=$this->draftId($id); $this->publishSettings($id);
+        $this->saveSettings($id); $draft=$this->draftId($id);
+        $method=DB::table('edition_payment_methods')->where('edition_setting_id',$draft)->where('provider_name','TEST ONLY bank')->sole();
+        $remaining=DB::table('edition_payment_methods')->where('edition_setting_id',$draft)->where('provider_name','GCash')->sole();
+        $revision=$this->payment($id)['revision'];
+        $this->deleteJson($url.'/'.$method->id,['revision'=>$revision,'confirmed'=>false])->assertUnprocessable()->assertJsonValidationErrors('confirmed');
+        $this->deleteJson($url.'/'.$method->id,['revision'=>$revision,'confirmed'=>true])->assertRedirect($url);
+        $this->assertDatabaseHas('edition_payment_methods',['id'=>$method->id,'is_active'=>false]);
+        self::assertCount(2,\App\Services\PaymentMethods::available($old));
+        self::assertCount(1,\App\Services\PaymentMethods::available($draft));
+        self::assertCount(1,$this->payment($id)['methods']);
+        $this->deleteJson($url.'/'.$method->id,['revision'=>$revision,'confirmed'=>true])->assertUnprocessable()->assertJsonValidationErrors('revision');
+        $this->postJson($url.'/'.$method->id,$this->methodData($id))->assertNotFound();
+        $this->postJson($url.'/reorder',['revision'=>$this->payment($id)['revision'],'ids'=>[(int)$remaining->id],'confirmed'=>true])->assertRedirect($url);
+        self::assertSame(1,$this->auditCount($id,'edition.payment_method_removed'));
+        $this->assertDatabaseCount('edition_payment_methods',4);
+    }
+
+    public function test_payment_order_rcbc_qr_and_audit_view(): void
+    {
+        Storage::fake('local');
+        $this->actingAs($this->admin);
+        $id=$this->createDraft(); $this->saveSettings($id);
+        $url=self::URL.'/'.$id.'/payment-methods';
+        $data=array_diff_key($this->methodData($id,['provider_name'=>'RCBC']),array_flip(['reason','password','instructions','sort_order']));
+        $data['qr']=UploadedFile::fake()->image('rcbc.png',128,128);
+        $this->post($url,$data,['Accept'=>'application/json'])->assertRedirect($url);
+        $rcbc=DB::table('edition_payment_methods')->sole();
+        self::assertTrue(\App\Services\IndividualRegistration::hasPaymentQr($rcbc));
+        $this->get($url.'/'.$rcbc->id.'/qr')->assertOk()->assertHeader('Content-Type','image/png');
+        $this->postJson($url,$this->methodData($id,['provider_name'=>'GCash','method_type'=>'e_wallet']))->assertRedirect($url);
+        $ids=DB::table('edition_payment_methods')->where('edition_setting_id',$this->draftId($id))->orderBy('sort_order')->pluck('id')->map(fn($id)=>(int)$id)->all();
+        $revision=$this->payment($id)['revision']; $reverse=array_reverse($ids);
+        $this->postJson($url.'/reorder',['revision'=>$revision,'ids'=>[$ids[0]],'confirmed'=>true])->assertUnprocessable()->assertJsonValidationErrors('ids');
+        $this->postJson($url.'/reorder',['revision'=>$revision,'ids'=>$reverse,'confirmed'=>false])->assertUnprocessable()->assertJsonValidationErrors('confirmed');
+        $this->postJson($url.'/reorder',['revision'=>$revision,'ids'=>$reverse,'confirmed'=>true])->assertRedirect($url);
+        self::assertSame($reverse,DB::table('edition_payment_methods')->where('edition_setting_id',$this->draftId($id))->orderBy('sort_order')->pluck('id')->map(fn($id)=>(int)$id)->all());
+        $this->postJson($url.'/reorder',['revision'=>$revision,'ids'=>$ids,'confirmed'=>true])->assertUnprocessable()->assertJsonValidationErrors('revision');
+        self::assertSame(1,$this->auditCount($id,'edition.payment_methods_reordered'));
+        $response=$this->get('/admin/audit-logs?module=editions&edition='.$id,['X-Inertia'=>'true','X-Inertia-Version'=>(string)app(\App\Http\Middleware\HandleInertiaRequests::class)->version(request())]);
+        $response->assertOk()->assertJsonPath('component','admin/audit-logs');
+        self::assertTrue(collect($response->json('props.rows.data'))->contains('action','edition.payment_methods_reordered'));
+        self::assertStringNotContainsString('TEST-IDENTIFIER',$response->getContent());
+        $committee=$this->personnel('committee');$this->acknowledge($committee);$this->establishCommitteeSession($committee);
+        $this->getJson('/admin/audit-logs')->assertForbidden();
+        Storage::disk('local')->deleteDirectory('payment-qr');
     }
 
     public function test_private_qr_validation_retrieval_and_immutable_replacement(): void

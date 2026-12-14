@@ -13,9 +13,15 @@ final class PaymentMethods
             ->where('is_active', true)->whereIn('method_type', ['bank_transfer', 'e_wallet', 'cash'])
             ->orderBy('sort_order')->orderBy('id')
             ->get(['id', 'method_type', 'provider_name', 'account_name', 'account_number', 'instructions', 'payment_qr_path'])
-            ->filter(fn ($method) => filled($method->provider_name) && filled($method->instructions)
+            ->filter(fn ($method) => filled($method->provider_name)
                 && ($method->method_type === 'cash' || (filled($method->account_name) && filled($method->account_number))))
             ->values();
+    }
+
+    public static function supportsQr(string $type, string $provider): bool
+    {
+        $name=strtolower(trim($provider));
+        return ($type==='e_wallet' && $name==='gcash') || ($type==='bank_transfer' && $name==='rcbc');
     }
 
     public static function fingerprint(object $method): string

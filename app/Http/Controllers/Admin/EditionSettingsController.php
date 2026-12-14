@@ -275,7 +275,7 @@ class EditionSettingsController extends Controller
                 throw ValidationException::withMessages(['confirmed'=>'Competition Registration requires published competition mechanics with configured fees and valid opening and closing times.']);
             }
             if (($draft->public_competition_enabled || $draft->internal_competition_enabled) && DB::table('competition_versions')->where('congress_edition_id',$edition)->where('status','published')->where('fee_centavos','>',0)->exists() && \App\Services\PaymentMethods::available((int)$draft->id)->isEmpty()) {
-                throw ValidationException::withMessages(['confirmed'=>'Paid competition registration requires an active payment method with instructions.']);
+                throw ValidationException::withMessages(['confirmed'=>'Paid competition registration requires a configured payment method.']);
             }
             if (($draft->bulk_substitution_enabled || $draft->individual_substitution_enabled) && ((!(($draft->email_options['automatic_readiness'] ?? false) === true) && !$draft->substitution_closes_at) || blank($draft->substitution_policy) || blank($draft->no_refund_policy))) {
                 throw ValidationException::withMessages(['confirmed'=>'Attendee replacements require the applicable published rules. Older settings also require their original cutoff.']);

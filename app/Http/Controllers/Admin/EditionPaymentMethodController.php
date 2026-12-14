@@ -14,7 +14,7 @@ use Inertia\Inertia;
 
 class EditionPaymentMethodController extends Controller
 {
-    private const TYPES = ['bank_transfer', 'e_wallet', 'cash', 'other'];
+    private const TYPES = ['bank_transfer', 'e_wallet', 'cash'];
     private const FIELDS = ['method_type','provider_name','account_name','account_number','instructions','is_active','sort_order'];
 
     private function settings(int $edition)
@@ -48,20 +48,17 @@ class EditionPaymentMethodController extends Controller
             'versions' => $rows->map(fn ($s) => ['version' => $s->version, 'status' => $s->status->value])->values(),
             'editable' => in_array($event->status, ['draft','published'], true) && $selected && $draft && $selected->id === $draft->id && $rows->filter(fn ($s) => $s->status->value === 'draft')->count() === 1,
             'revision' => $this->revision($event, $selected, $methods),
-            'methods' => $methods->map(fn ($m) => array_merge($m->only(['id', ...self::FIELDS]), ['qr_url' => $m->payment_qr_path ? route('admin.editions.payment-methods.qr', [$edition, $m->id]) : null]))->values(),
+            'methods' => $methods->filter(fn ($m) => $m->is_active)->map(fn ($m) => array_merge($m->only(['id', ...self::FIELDS]), ['qr_url' => $m->payment_qr_path ? route('admin.editions.payment-methods.qr', [$edition, $m->id]) : null]))->values(),
         ]);
     }
 
     private function validated(Request $request): array
     {
         return $request->validate([
-            'revision' => ['required','string','size:64'], 'reason' => ['required','string','max:1000'],
-            'password' => ['required','current_password'], 'confirmed' => ['accepted'],
+            'revision' => ['required','string','size:64'], 'confirmed' => ['accepted'],
             'method_type' => ['required','in:'.implode(',', self::TYPES)],
             'provider_name' => ['required','string','max:255'],
             'account_name' => ['nullable','string','max:255'], 'account_number' => ['nullable','string','max:255'],
-            'instructions' => ['nullable','string','max:10000'], 'is_active' => ['required','boolean'],
-            'sort_order' => ['required','integer','between:0,10000'],
             'qr' => ['nullable','file','max:5120'],
             'remove_qr' => ['required','boolean'],
         ]);
@@ -105,12 +102,9 @@ class EditionPaymentMethodController extends Controller
     private function save(Request $request, int $edition, ?int $id)
     {
         $v = $this->validated($request);
-        if ($request->hasFile('qr') && ($v['method_type']!=='e_wallet' || strtolower(trim($v['provider_name']))!=='gcash')) throw ValidationException::withMessages(['qr'=>'Only the GCash payment method supports a payment QR image.']);
+        if ($request->hasFile('qr') && !\App\Services\PaymentMethods::supportsQr($v['method_type'], $v['provider_name'])) throw ValidationException::withMessages(['qr'=>'Choose GCash or RCBC to upload a payment QR.']);
         if ($request->hasFile('qr') && $request->boolean('remove_qr')) throw ValidationException::withMessages(['qr' => 'Choose either replace or remove, not both.']);
-        if ($request->boolean('is_active')) {
-            if (in_array($v['method_type'], ['bank_transfer','e_wallet'], true) && (blank($v['account_name'] ?? null) || blank($v['account_number'] ?? null))) throw ValidationException::withMessages(['account_number' => 'Active bank and wallet methods require the authorized receiving account name and identifier.']);
-            if (blank($v['instructions'] ?? null)) throw ValidationException::withMessages(['instructions' => 'Active methods require payment instructions.']);
-        }
+        if (in_array($v['method_type'], ['bank_transfer','e_wallet'], true) && (blank($v['account_name'] ?? null) || blank($v['account_number'] ?? null))) throw ValidationException::withMessages(['account_number' => 'Enter the authorized receiving account name and number.']);
         DB::transaction(function () use ($request, $edition, $id, $v) {
             abort_unless(DB::table('users')->where('id', $request->user()->id)->where('account_type','super_admin')->where('is_active',true)->whereNotNull('email_verified_at')->lockForUpdate()->first(), 403);
             $event = DB::table('congress_editions')->where('id', $edition)->lockForUpdate()->first();
@@ -122,16 +116,17 @@ class EditionPaymentMethodController extends Controller
             $methods = $this->methods($draft);
             if (!hash_equals($this->revision($event,$draft,$methods),$v['revision'])) throw ValidationException::withMessages(['revision' => 'The configuration changed. Reload before saving.']);
             $method = $id === null ? new EditionPaymentMethod : $methods->firstWhere('id',$id);
-            abort_unless($method,404);
-            if ($id === null && $methods->count() >= 50) throw ValidationException::withMessages(['provider_name' => 'A settings version may contain at most 50 payment methods.']);
+            abort_unless($method && ($id === null || $method->is_active),404);
+            if ($id === null && $methods->where('is_active',true)->count() >= 50) throw ValidationException::withMessages(['provider_name' => 'A settings version may contain at most 50 available payment methods.']);
             $before = $id === null ? null : $this->auditSnapshot($method);
             $values = array_intersect_key($v,array_flip(self::FIELDS));
-            foreach (['account_name','account_number','instructions'] as $field) $values[$field] = $v[$field] ?? null;
-            $values['is_active'] = $request->boolean('is_active');
+            foreach (['account_name','account_number'] as $field) $values[$field] = $v[$field] ?? null;
+            $values['instructions'] = $method->instructions;
+            $values['is_active'] = true;
             $values['edition_setting_id'] = $draft->id;
-            $values['sort_order'] = (int) $v['sort_order'];
+            $values['sort_order'] = $id === null ? (int) ($methods->where('is_active',true)->max('sort_order') ?? -1) + 1 : (int) $method->sort_order;
             if ($request->hasFile('qr')) $values['payment_qr_path'] = $this->storeQr($request);
-            elseif ($request->boolean('remove_qr') || $v['method_type']!=='e_wallet' || strtolower(trim($v['provider_name']))!=='gcash') $values['payment_qr_path'] = null;
+            elseif ($request->boolean('remove_qr') || !\App\Services\PaymentMethods::supportsQr($v['method_type'], $v['provider_name']) || ($id !== null && ($method->provider_name !== $v['provider_name'] || $method->method_type !== $v['method_type'] || (string)$method->account_number !== (string)($v['account_number'] ?? '') || (string)$method->account_name !== (string)($v['account_name'] ?? '')))) $values['payment_qr_path'] = null;
             // QR files are immutable. Old files are retained for published versions and rollback.
             $method->forceFill($values)->save();
             DB::table('audit_logs')->insert([
@@ -139,8 +134,52 @@ class EditionPaymentMethodController extends Controller
                 'actor_type' => 'personnel', 'actor_role' => 'super_admin', 'module' => 'editions',
                 'action' => $id === null ? 'edition.payment_method_created' : 'edition.payment_method_updated', 'subject_type' => 'edition_payment_method', 'subject_id' => (string) $method->id,
                 'result' => 'success', 'before_values' => $before ? json_encode($before,JSON_THROW_ON_ERROR) : null, 'after_values' => json_encode($this->auditSnapshot($method),JSON_THROW_ON_ERROR),
-                'reason' => $v['reason'], 'occurred_at' => now(),
+                'reason' => null, 'occurred_at' => now(),
             ]);
+        });
+        return redirect()->route('admin.editions.payment-methods.show',$edition);
+    }
+
+    public function reorder(Request $request, int $edition)
+    {
+        $v = $request->validate(['revision'=>'required|string|size:64','ids'=>'required|array|min:1|max:50','ids.*'=>'required|integer|distinct|min:1','confirmed'=>'accepted']);
+        DB::transaction(function () use ($request,$edition,$v) {
+            abort_unless(DB::table('users')->where('id',$request->user()->id)->where('account_type','super_admin')->where('is_active',true)->whereNotNull('email_verified_at')->lockForUpdate()->first(),403);
+            $event=DB::table('congress_editions')->where('id',$edition)->lockForUpdate()->first();
+            abort_unless($event,404);
+            abort_unless(in_array($event->status,['draft','published'],true),403);
+            $drafts=$this->settings($edition)->filter(fn($s)=>$s->status->value==='draft');
+            abort_unless($drafts->count()===1,409);
+            $draft=$drafts->first(); $methods=$this->methods($draft);
+            if(!hash_equals($this->revision($event,$draft,$methods),$v['revision'])) throw ValidationException::withMessages(['revision'=>'Reload before saving the order.']);
+            $methods=$methods->where('is_active',true);
+            $ids=array_map('intval',$v['ids']); $before=$methods->pluck('id')->map(fn($id)=>(int)$id)->all();
+            if(count($ids)!==count($before)||array_diff($ids,$before)) throw ValidationException::withMessages(['ids'=>'Include every payment method exactly once.']);
+            if($before===$ids)return;
+            foreach($ids as $position=>$id)$methods->firstWhere('id',$id)->forceFill(['sort_order'=>$position])->save();
+            DB::table('audit_logs')->insert(['public_id'=>(string)Str::uuid(),'congress_edition_id'=>$edition,'actor_user_id'=>$request->user()->id,'actor_type'=>'personnel','actor_role'=>'super_admin','module'=>'editions','action'=>'edition.payment_methods_reordered','subject_type'=>'edition_setting','subject_id'=>(string)$draft->id,'result'=>'success','before_values'=>json_encode(['ordered_ids'=>$before],JSON_THROW_ON_ERROR),'after_values'=>json_encode(['ordered_ids'=>$ids],JSON_THROW_ON_ERROR),'occurred_at'=>now()]);
+        });
+        return redirect()->route('admin.editions.payment-methods.show',$edition);
+    }
+
+    public function remove(Request $request, int $edition, int $method)
+    {
+        $v = $request->validate(['revision'=>'required|string|size:64','confirmed'=>'accepted']);
+        DB::transaction(function () use ($request,$edition,$method,$v) {
+            abort_unless(DB::table('users')->where('id',$request->user()->id)->where('account_type','super_admin')->where('is_active',true)->whereNotNull('email_verified_at')->lockForUpdate()->first(),403);
+            $event=DB::table('congress_editions')->where('id',$edition)->lockForUpdate()->first();
+            abort_unless($event,404);
+            abort_unless(in_array($event->status,['draft','published'],true),403);
+            $drafts=$this->settings($edition)->filter(fn($s)=>$s->status->value==='draft');
+            abort_unless($drafts->count()===1,409);
+            $draft=$drafts->first(); $methods=$this->methods($draft);
+            if(!hash_equals($this->revision($event,$draft,$methods),$v['revision'])) throw ValidationException::withMessages(['revision'=>'Reload before removing this payment method.']);
+            $row=$methods->firstWhere('id',$method);
+            abort_unless($row && $row->is_active,404);
+            $before=$this->auditSnapshot($row);
+            // Keep historical references and immutable QR files; change only this draft.
+            $row->forceFill(['is_active'=>false])->save();
+            DB::table('audit_logs')->insert(['public_id'=>(string)Str::uuid(),'congress_edition_id'=>$edition,'actor_user_id'=>$request->user()->id,'actor_type'=>'personnel','actor_role'=>'super_admin','module'=>'editions','action'=>'edition.payment_method_removed','subject_type'=>'edition_payment_method','subject_id'=>(string)$row->id,'result'=>'success','before_values'=>json_encode($before,JSON_THROW_ON_ERROR),'after_values'=>json_encode($this->auditSnapshot($row),JSON_THROW_ON_ERROR),'occurred_at'=>now()]);
         });
         return redirect()->route('admin.editions.payment-methods.show',$edition);
     }

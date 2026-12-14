@@ -118,7 +118,7 @@ final class IndividualRegistration
         return ((int)$p[0])*100+(int)str_pad($p[1]??'',2,'0');
     }
 
-    public static function hasPaymentQr(?object $method): bool {return $method && strtolower(trim((string)$method->provider_name))==='gcash' && filled($method->payment_qr_path??null);}
+    public static function hasPaymentQr(?object $method): bool {return $method && PaymentMethods::supportsQr((string)$method->method_type,(string)$method->provider_name) && filled($method->payment_qr_path??null);}
     private function fail(string $message, string $field = 'registration'): never
     {
         throw ValidationException::withMessages([$field=>$message]);
