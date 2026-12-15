@@ -28,10 +28,10 @@ Route::middleware(['auth','verified','can:mritcong.admin'])->group(function () {
 });
 
 Route::prefix('track-registration')->controller(\App\Http\Controllers\RegistrationTrackingController::class)->group(function(){
-    Route::get('/','show')->middleware('throttle:30,1,tracking-show:')->name('tracking.show');
-    Route::post('/acknowledge','acknowledge')->middleware('throttle:10,1,tracking-ack:')->block(10,10);
-    Route::post('/request','requestCode')->middleware('throttle:5,1,tracking-request:')->block(10,10);
-    Route::post('/verify','verifyCode')->middleware('throttle:10,1,tracking-verify:')->block(10,10);
-    Route::post('/restart','restart')->middleware('throttle:10,1,tracking-restart:')->block(10,10);
-    Route::post('/payment','resubmitPayment')->middleware('throttle:5,1,tracking-payment:')->block(10,10);
+    Route::get('/','show')->middleware('throttle:30,1,tracking-show:')->name('tracking.show')->block(60,10);
+    Route::post('/acknowledge','acknowledge')->middleware('throttle:10,1,tracking-ack:')->block(60,10);
+    Route::post('/request','requestCode')->middleware('throttle:5,1,tracking-request:')->block(60,10);
+    Route::post('/verify','verifyCode')->middleware('throttle:10,1,tracking-verify:')->block(60,10);
+    Route::post('/restart','restart')->middleware('throttle:10,1,tracking-restart:')->block(60,10);
+    Route::post('/payment','resubmitPayment')->middleware('throttle:5,1,tracking-payment:')->block(60,10);
 });

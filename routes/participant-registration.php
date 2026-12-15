@@ -6,24 +6,24 @@ use App\Http\Controllers\Admin\ParticipantPrivacyController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('register/{kind}/email')->where(['kind'=>'individual|bulk|competition'])->group(function(){
-    Route::get('/',[\App\Http\Controllers\RegistrationEmailController::class,'show'])->middleware('throttle:30,1,registration-email-show:');
-    Route::post('/request',[\App\Http\Controllers\RegistrationEmailController::class,'requestCode'])->middleware('throttle:5,1,registration-email-request:')->block(10,10);
-    Route::post('/verify',[\App\Http\Controllers\RegistrationEmailController::class,'verify'])->middleware('throttle:10,1,registration-email-verify:')->block(10,10);
+    Route::get('/',[\App\Http\Controllers\RegistrationEmailController::class,'show'])->middleware('throttle:30,1,registration-email-show:')->block(60,10);
+    Route::post('/request',[\App\Http\Controllers\RegistrationEmailController::class,'requestCode'])->middleware('throttle:5,1,registration-email-request:')->block(60,10);
+    Route::post('/verify',[\App\Http\Controllers\RegistrationEmailController::class,'verify'])->middleware('throttle:10,1,registration-email-verify:')->block(60,10);
 });
 
 Route::prefix('register/individual')->name('individual.')->group(function(){
-    Route::get('/',[IndividualRegistrationController::class,'show'])->name('show');
-    Route::post('/acknowledge',[IndividualRegistrationController::class,'acknowledge'])->middleware('throttle:15,1')->name('acknowledge');
-    Route::post('/',[IndividualRegistrationController::class,'store'])->middleware('throttle:8,1')->name('store');
-    Route::post('/restart',[IndividualRegistrationController::class,'restart'])->name('restart');
-    Route::get('/qr/{method}',[IndividualRegistrationController::class,'qr'])->whereNumber('method')->middleware('throttle:30,1')->name('qr');
+    Route::get('/',[IndividualRegistrationController::class,'show'])->name('show')->block(60,10);
+    Route::post('/acknowledge',[IndividualRegistrationController::class,'acknowledge'])->middleware('throttle:15,1')->name('acknowledge')->block(60,10);
+    Route::post('/',[IndividualRegistrationController::class,'store'])->middleware('throttle:8,1')->name('store')->block(60,10);
+    Route::post('/restart',[IndividualRegistrationController::class,'restart'])->name('restart')->block(60,10);
+    Route::get('/qr/{method}',[IndividualRegistrationController::class,'qr'])->whereNumber('method')->middleware('throttle:30,1')->name('qr')->block(60,10);
 });
 Route::middleware(['auth','verified','can:mritcong.workspace'])->prefix('manage/registrations/internal-individual')->name('internal-individual.')->group(function(){
-    Route::get('/',[IndividualRegistrationController::class,'show'])->name('show');
-    Route::post('/acknowledge',[IndividualRegistrationController::class,'acknowledge'])->middleware('throttle:15,1,internal-ack:')->name('acknowledge');
-    Route::post('/',[IndividualRegistrationController::class,'store'])->middleware('throttle:8,1,internal-store:')->name('store');
-    Route::post('/restart',[IndividualRegistrationController::class,'restart'])->name('restart');
-    Route::get('/qr/{method}',[IndividualRegistrationController::class,'qr'])->whereNumber('method')->middleware('throttle:30,1,internal-qr:')->name('qr');
+    Route::get('/',[IndividualRegistrationController::class,'show'])->name('show')->block(60,10);
+    Route::post('/acknowledge',[IndividualRegistrationController::class,'acknowledge'])->middleware('throttle:15,1,internal-ack:')->name('acknowledge')->block(60,10);
+    Route::post('/',[IndividualRegistrationController::class,'store'])->middleware('throttle:8,1,internal-store:')->name('store')->block(60,10);
+    Route::post('/restart',[IndividualRegistrationController::class,'restart'])->name('restart')->block(60,10);
+    Route::get('/qr/{method}',[IndividualRegistrationController::class,'qr'])->whereNumber('method')->middleware('throttle:30,1,internal-qr:')->name('qr')->block(60,10);
 });
 Route::middleware(['auth','verified','can:mritcong.workspace'])->prefix('manage/registrations')->group(function(){
     Route::get('/',[RegistrationReviewController::class,'index'])->name('registrations.index');
@@ -39,7 +39,7 @@ Route::match(['get','post'],'/certificate/verify',[\App\Http\Controllers\Certifi
     ->middleware('throttle:20,1,certificate-verify:');
 
 Route::get('/certificate/download',[\App\Http\Controllers\CertificateController::class,'personal'])
-    ->middleware('throttle:20,1,certificate-personal:');
+    ->middleware('throttle:20,1,certificate-personal:')->block(60,10);
 
 Route::middleware(['auth','verified','can:mritcong.workspace'])
     ->prefix('manage/certificates')
@@ -68,20 +68,20 @@ Route::middleware(['auth','verified','can:mritcong.workspace'])
         ->whereNumber('certificate')
         ->middleware(['can:mritcong.admin','throttle:10,1,certificate-revoke:']);
 });
-Route::get('/evaluation/group/open',[\App\Http\Controllers\EvaluationController::class,'group'])->middleware('throttle:30,1,evaluation-group-view:');
-Route::get('/evaluation/open',[\App\Http\Controllers\EvaluationController::class,'legacy'])->middleware('throttle:30,1,evaluation-link-view:');
-Route::get('/evaluation/group',[\App\Http\Controllers\EvaluationController::class,'group'])->middleware('throttle:30,1,evaluation-group-view:');
-Route::post('/evaluation/group',[\App\Http\Controllers\EvaluationController::class,'groupAccess'])->middleware('throttle:10,1,evaluation-group-access:');
-Route::post('/evaluation/group/exit',[\App\Http\Controllers\EvaluationController::class,'groupExit'])->middleware('throttle:10,1,evaluation-group-exit:');
-Route::get('/evaluation',[\App\Http\Controllers\EvaluationController::class,'show'])->name('evaluation.show');
-Route::post('/evaluation/access',[\App\Http\Controllers\EvaluationController::class,'access'])->middleware('throttle:10,1');
-Route::post('/evaluation/email/request',[\App\Http\Controllers\EvaluationController::class,'requestCode'])->middleware('throttle:5,1,evaluation-email-request:')->block(10,10);
-Route::post('/evaluation/email/verify',[\App\Http\Controllers\EvaluationController::class,'verifyCode'])->middleware('throttle:10,1,evaluation-email-verify:')->block(10,10);
-Route::post('/evaluation/exit',[\App\Http\Controllers\EvaluationController::class,'exit'])->middleware('throttle:10,1,evaluation-email-exit:')->block(10,10);
-Route::post('/evaluation/delivery/request',[\App\Http\Controllers\EvaluationController::class,'requestDeliveryVerification'])->middleware('throttle:5,1,certificate-email-request:');
-Route::post('/evaluation/delivery/correct',[\App\Http\Controllers\EvaluationController::class,'correctDeliveryEmail'])->middleware('throttle:5,1,certificate-email-correct:');
-Route::post('/evaluation/delivery/verify',[\App\Http\Controllers\EvaluationController::class,'verifyDeliveryEmail'])->middleware('throttle:10,1,certificate-email-verify:');
-Route::post('/evaluation/submit',[\App\Http\Controllers\EvaluationController::class,'submit'])->middleware('throttle:10,1,evaluation-submit:');
+Route::get('/evaluation/group/open',[\App\Http\Controllers\EvaluationController::class,'group'])->middleware('throttle:30,1,evaluation-group-view:')->block(60,10);
+Route::get('/evaluation/open',[\App\Http\Controllers\EvaluationController::class,'legacy'])->middleware('throttle:30,1,evaluation-link-view:')->block(60,10);
+Route::get('/evaluation/group',[\App\Http\Controllers\EvaluationController::class,'group'])->middleware('throttle:30,1,evaluation-group-view:')->block(60,10);
+Route::post('/evaluation/group',[\App\Http\Controllers\EvaluationController::class,'groupAccess'])->middleware('throttle:10,1,evaluation-group-access:')->block(60,10);
+Route::post('/evaluation/group/exit',[\App\Http\Controllers\EvaluationController::class,'groupExit'])->middleware('throttle:10,1,evaluation-group-exit:')->block(60,10);
+Route::get('/evaluation',[\App\Http\Controllers\EvaluationController::class,'show'])->name('evaluation.show')->block(60,10);
+Route::post('/evaluation/access',[\App\Http\Controllers\EvaluationController::class,'access'])->middleware('throttle:10,1')->block(60,10);
+Route::post('/evaluation/email/request',[\App\Http\Controllers\EvaluationController::class,'requestCode'])->middleware('throttle:5,1,evaluation-email-request:')->block(60,10);
+Route::post('/evaluation/email/verify',[\App\Http\Controllers\EvaluationController::class,'verifyCode'])->middleware('throttle:10,1,evaluation-email-verify:')->block(60,10);
+Route::post('/evaluation/exit',[\App\Http\Controllers\EvaluationController::class,'exit'])->middleware('throttle:10,1,evaluation-email-exit:')->block(60,10);
+Route::post('/evaluation/delivery/request',[\App\Http\Controllers\EvaluationController::class,'requestDeliveryVerification'])->middleware('throttle:5,1,certificate-email-request:')->block(60,10);
+Route::post('/evaluation/delivery/correct',[\App\Http\Controllers\EvaluationController::class,'correctDeliveryEmail'])->middleware('throttle:5,1,certificate-email-correct:')->block(60,10);
+Route::post('/evaluation/delivery/verify',[\App\Http\Controllers\EvaluationController::class,'verifyDeliveryEmail'])->middleware('throttle:10,1,certificate-email-verify:')->block(60,10);
+Route::post('/evaluation/submit',[\App\Http\Controllers\EvaluationController::class,'submit'])->middleware('throttle:10,1,evaluation-submit:')->block(60,10);
 Route::middleware(['auth','verified','can:mritcong.workspace'])->group(function(){
     Route::get('/manage/evaluation',[\App\Http\Controllers\EvaluationController::class,'index'])->name('evaluation.index');
     Route::get('/manage/evaluation/share-qr',[\App\Http\Controllers\EvaluationController::class,'shareQr'])->middleware('throttle:30,1,evaluation-share-qr:')->name('evaluation.share-qr');
@@ -108,22 +108,22 @@ Route::middleware(['auth','verified','can:mritcong.workspace'])->group(function(
 });
 
 Route::middleware(['auth','verified','can:mritcong.workspace'])->prefix('manage/registrations/internal-bulk')->name('internal-bulk.')->group(function(){
-    Route::get('/',[\App\Http\Controllers\BulkRegistrationController::class,'show'])->name('show');
-    Route::post('/acknowledge',[\App\Http\Controllers\BulkRegistrationController::class,'acknowledge'])->middleware('throttle:10,1,internal-bulk-agree:')->name('acknowledge');
-    Route::post('/preview',[\App\Http\Controllers\BulkRegistrationController::class,'preview'])->middleware('throttle:20,1,internal-bulk-preview:')->name('preview');
-    Route::post('/',[\App\Http\Controllers\BulkRegistrationController::class,'store'])->middleware('throttle:10,1,internal-bulk-submit:')->name('store');
-    Route::post('/restart',[\App\Http\Controllers\BulkRegistrationController::class,'restart'])->middleware('throttle:10,1,internal-bulk-restart:')->name('restart');
-    Route::get('/payment-qr/{method}',[\App\Http\Controllers\BulkRegistrationController::class,'qr'])->whereNumber('method')->middleware('throttle:30,1,internal-bulk-qr:')->name('qr');
+    Route::get('/',[\App\Http\Controllers\BulkRegistrationController::class,'show'])->name('show')->block(60,10);
+    Route::post('/acknowledge',[\App\Http\Controllers\BulkRegistrationController::class,'acknowledge'])->middleware('throttle:10,1,internal-bulk-agree:')->name('acknowledge')->block(60,10);
+    Route::post('/preview',[\App\Http\Controllers\BulkRegistrationController::class,'preview'])->middleware('throttle:20,1,internal-bulk-preview:')->name('preview')->block(60,10);
+    Route::post('/',[\App\Http\Controllers\BulkRegistrationController::class,'store'])->middleware('throttle:10,1,internal-bulk-submit:')->name('store')->block(60,10);
+    Route::post('/restart',[\App\Http\Controllers\BulkRegistrationController::class,'restart'])->middleware('throttle:10,1,internal-bulk-restart:')->name('restart')->block(60,10);
+    Route::get('/payment-qr/{method}',[\App\Http\Controllers\BulkRegistrationController::class,'qr'])->whereNumber('method')->middleware('throttle:30,1,internal-bulk-qr:')->name('qr')->block(60,10);
 });
 
 Route::prefix('register/bulk')->group(function(){
-    Route::get('/',[\App\Http\Controllers\BulkRegistrationController::class,'show']);
-    Route::post('/acknowledge',[\App\Http\Controllers\BulkRegistrationController::class,'acknowledge'])->middleware('throttle:10,1,bulk-agree:');
-    Route::post('/preview',[\App\Http\Controllers\BulkRegistrationController::class,'preview'])->middleware('throttle:20,1,bulk-preview:');
-    Route::post('/',[\App\Http\Controllers\BulkRegistrationController::class,'store'])->middleware('throttle:10,1,bulk-submit:');
-    Route::post('/restart',[\App\Http\Controllers\BulkRegistrationController::class,'restart'])->middleware('throttle:10,1,bulk-restart:');
+    Route::get('/',[\App\Http\Controllers\BulkRegistrationController::class,'show'])->block(60,10);
+    Route::post('/acknowledge',[\App\Http\Controllers\BulkRegistrationController::class,'acknowledge'])->middleware('throttle:10,1,bulk-agree:')->block(60,10);
+    Route::post('/preview',[\App\Http\Controllers\BulkRegistrationController::class,'preview'])->middleware('throttle:20,1,bulk-preview:')->block(60,10);
+    Route::post('/',[\App\Http\Controllers\BulkRegistrationController::class,'store'])->middleware('throttle:10,1,bulk-submit:')->block(60,10);
+    Route::post('/restart',[\App\Http\Controllers\BulkRegistrationController::class,'restart'])->middleware('throttle:10,1,bulk-restart:')->block(60,10);
     Route::get('/template/{type}',[\App\Http\Controllers\BulkRegistrationController::class,'template'])->middleware('throttle:30,1,bulk-template:');
-    Route::get('/payment-qr/{method}',[\App\Http\Controllers\BulkRegistrationController::class,'qr'])->whereNumber('method')->middleware('throttle:30,1,bulk-qr:');
+    Route::get('/payment-qr/{method}',[\App\Http\Controllers\BulkRegistrationController::class,'qr'])->whereNumber('method')->middleware('throttle:30,1,bulk-qr:')->block(60,10);
 });
 Route::middleware(['auth','verified','can:mritcong.workspace'])->prefix('manage/registrations')->group(function(){
     Route::get('/{registration}/roster',[RegistrationReviewController::class,'roster'])->whereNumber('registration')->middleware('throttle:30,1,bulk-roster:');
@@ -134,22 +134,22 @@ Route::middleware(['auth','verified','can:mritcong.workspace'])->prefix('manage/
 });
 
 Route::prefix('register/competition')->group(function(){
-    Route::get('/',[\App\Http\Controllers\CompetitionController::class,'show']);
-    Route::get('/payment-qr/{method}',[\App\Http\Controllers\CompetitionController::class,'paymentQr'])->whereNumber('method')->middleware('throttle:30,1,competition-payment-qr:');
-    Route::post('/acknowledge',[\App\Http\Controllers\CompetitionController::class,'acknowledge'])->middleware('throttle:15,1,competition-agreement:');
-    Route::post('/',[\App\Http\Controllers\CompetitionController::class,'store'])->middleware('throttle:8,1,competition-submit:');
-    Route::post('/restart',[\App\Http\Controllers\CompetitionController::class,'restart'])->middleware('throttle:15,1,competition-restart:');
+    Route::get('/',[\App\Http\Controllers\CompetitionController::class,'show'])->block(60,10);
+    Route::get('/payment-qr/{method}',[\App\Http\Controllers\CompetitionController::class,'paymentQr'])->whereNumber('method')->middleware('throttle:30,1,competition-payment-qr:')->block(60,10);
+    Route::post('/acknowledge',[\App\Http\Controllers\CompetitionController::class,'acknowledge'])->middleware('throttle:15,1,competition-agreement:')->block(60,10);
+    Route::post('/',[\App\Http\Controllers\CompetitionController::class,'store'])->middleware('throttle:8,1,competition-submit:')->block(60,10);
+    Route::post('/restart',[\App\Http\Controllers\CompetitionController::class,'restart'])->middleware('throttle:15,1,competition-restart:')->block(60,10);
 });
 Route::middleware(['auth','verified','can:mritcong.workspace'])->prefix('manage/competitions')->group(function(){
     Route::get('/',[\App\Http\Controllers\CompetitionController::class,'index']);
     Route::get('/export',[\App\Http\Controllers\CompetitionController::class,'csv'])->middleware('throttle:15,1,competition-export:');
     Route::get('/{entry}/submission/{submission}',[\App\Http\Controllers\CompetitionController::class,'supporting'])->whereNumber(['entry','submission'])->middleware('throttle:60,1,competition-submission:');
     Route::prefix('internal')->group(function(){
-        Route::get('/',[\App\Http\Controllers\CompetitionController::class,'show']);
-        Route::get('/payment-qr/{method}',[\App\Http\Controllers\CompetitionController::class,'paymentQr'])->whereNumber('method')->middleware('throttle:30,1,competition-internal-payment-qr:');
-        Route::post('/acknowledge',[\App\Http\Controllers\CompetitionController::class,'acknowledge'])->middleware('throttle:15,1,competition-internal-agreement:');
-        Route::post('/',[\App\Http\Controllers\CompetitionController::class,'store'])->middleware('throttle:8,1,competition-internal-submit:');
-        Route::post('/restart',[\App\Http\Controllers\CompetitionController::class,'restart'])->middleware('throttle:15,1,competition-internal-restart:');
+        Route::get('/',[\App\Http\Controllers\CompetitionController::class,'show'])->block(60,10);
+        Route::get('/payment-qr/{method}',[\App\Http\Controllers\CompetitionController::class,'paymentQr'])->whereNumber('method')->middleware('throttle:30,1,competition-internal-payment-qr:')->block(60,10);
+        Route::post('/acknowledge',[\App\Http\Controllers\CompetitionController::class,'acknowledge'])->middleware('throttle:15,1,competition-internal-agreement:')->block(60,10);
+        Route::post('/',[\App\Http\Controllers\CompetitionController::class,'store'])->middleware('throttle:8,1,competition-internal-submit:')->block(60,10);
+        Route::post('/restart',[\App\Http\Controllers\CompetitionController::class,'restart'])->middleware('throttle:15,1,competition-internal-restart:')->block(60,10);
     });
     Route::post('/publish',[\App\Http\Controllers\CompetitionController::class,'publish'])->middleware(['can:mritcong.admin','throttle:6,1,competition-publish:']);
     Route::post('/{participant}/access',[\App\Http\Controllers\CompetitionController::class,'issue'])->whereNumber('participant')->middleware('throttle:60,1,competition-access:');

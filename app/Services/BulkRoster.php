@@ -76,7 +76,7 @@ final class BulkRoster
             if($role==='')self::fail("Row $line: {$name}'s role must be filled.");
             $role=mb_strtolower($role);if(!in_array($role,['student','faculty','professional','other'],true))self::fail("Row $line: {$name}'s role must be Student, Faculty, Professional or Other.");
             if($phone==='')self::fail("Row $line: {$name}'s contact number must be filled.");
-            if(!preg_match('/^[+0-9(). -]{7,40}$/D',$phone)||strlen(preg_replace('/\D/','',$phone))<7)self::fail("Row $line: {$name}'s contact number is invalid.");
+            if(!WorkflowInput::contactNumber($phone))self::fail("Row $line: {$name}'s contact number is invalid.");
             $detail=$extended?($row['cells'][7]??''):'';
             $fields=$extended?ParticipantDetails::normalize(['role'=>$role,'role_detail'=>$detail,'education_level'=>$row['cells'][4]??'','program'=>$row['cells'][5]??'','year_level'=>$row['cells'][6]??''],true,'roster',"Row $line: "):[];
             $members[]=['full_name'=>$name,'email'=>$email,'contact_number'=>$phone,'role'=>$role,'role_detail'=>$detail?:null]+$fields;
@@ -110,7 +110,7 @@ final class BulkRoster
             if($requireEmails&&$email==='')self::fail("Row $line: enter the attendee's email address.");
             if($email!==''&&(mb_strlen($email)>($requireEmails?254:255)||!filter_var($email,FILTER_VALIDATE_EMAIL)||preg_match('/^[=+@-]/',$email)))self::fail("Row $line: invalid email.");
             if($requireEmails){$email=RegistrationEmailVerification::normalize($email);if(isset($emails[$email]))self::fail("Row $line: email is already used by another attendee in this roster.");$emails[$email]=true;}
-            if($phone!==''&&(!preg_match('/^[+0-9(). -]{7,40}$/D',$phone)||strlen(preg_replace('/\D/','',$phone))<7))self::fail("Row $line: invalid contact number.");
+            if($phone!==''&&(!WorkflowInput::contactNumber($phone)))self::fail("Row $line: invalid contact number.");
             if(!in_array($role,['student','faculty','professional','other','unknown'],true)) {if(isset($columns['year_level_or_role'])){$detail=$r['year_level_or_role'];$role='unknown';}else self::fail("Row $line: invalid participant role.");}
             $members[]=['full_name'=>$name,'email'=>$email?:null,'contact_number'=>$phone?:null,'role'=>$role,'role_detail'=>$detail];if(count($members)>$max)self::fail("Roster exceeds $max participants.");
         }

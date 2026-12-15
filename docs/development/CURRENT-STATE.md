@@ -1,22 +1,14 @@
 # Current development state
 
-Updated 2026-12-15 (Philippine time). Phase 12 is a source candidate, not an installed or deployed release.
+Phase 12 is completed and synchronized according to the supplied December 15, 2026 installation and hosted reports. Phase 13 is a source candidate until the guarded installer and acceptance gates pass.
 
-## Authoritative baseline
+- Branch: `feature/post-defense-redevelopment`.
+- Authoritative baseline: `e3eb83fb58d65a5c357807fc4b0f87dc61b1bd78`.
+- Phase 12: 230 automated tests, 8,168 assertions, 58 standalone startup checks, 36 compiled Blade views, frontend build/types and 8 record-list checks passed. Isolated test schema restored to 13 migrations and 55 tables, no retained records. Temporary full schema has 26 migrations and 59 tables.
+- Production: Railway Apache Docker, Supabase PostgreSQL, private volume, Laravel 13/PHP 8.5, React/Inertia, Tailwind, Brevo API. Initial Phase 12 deployment `8f42ee57-d821-4b29-891e-42e857673101` succeeded; later public deployment succeeded (exact later ID not supplied). HTTP 200 for homepage and /up after synchronization; 28 configuration checks and 8 public-access checks passed. Sender authorized, password reset email received in inbox and recorded accepted in 4 seconds, one attempt. No delivery webhook receipt was established.
+- Keep `MRITCONG_PUBLIC_ACCESS=true`, existing credentials, TLS, volume and cutoff `2026-12-05T22:57:28Z`. Operational Brevo recipients come from authorized workflows; no `MRITCONG_QA_RECIPIENTS` required now or at Phase 18.
+- Current attendance supports entry only. Historical snack data is retained; disabled snack operations are not defects to re-enable implicitly.
 
-- Project: MRITCONG-v2; branch `feature/post-defense-redevelopment`.
-- Baseline commit `c2b683c3baec3972e787ba704d2332f49eee4b5a` (Phase 11).
-- Reported Phase 11 regression: 34 unit + 126 integration tests; 7,878 assertions; 36 compiled Blade views, frontend build and type checking passed.
-- Production schema: 26 migrations, 59 public tables in the verified isolated test equivalent. The actual production ledger remains subject to hosted preflight.
-- Stack: Laravel 13 / PHP 8.5, React/Inertia, Tailwind, Vite Plus, Supabase PostgreSQL, Railway Apache Docker, attached private volume, Brevo transactional API and dedicated database queue.
-- Previously active deployment `0f7bb581-0d0d-49cc-b4e9-7e26ee051631` reported HTTP 200 after restart. Replacement deployments failed generic mail/queue preflight. Not a fresh health check.
-- The active container lacked both `BREVO_API_KEY` and `MRITCONG_MAIL_NOT_BEFORE` in SSH, PHP user and PID 1; Railway dashboard shows both configured and pending changes. The worker was not detected. The exact failed condition in replacement containers is not established.
-- Keep `MRITCONG_PUBLIC_ACCESS=false`, existing APP_KEY, TLS settings, volume, migration ledger and original cutoff `2026-12-05T22:57:28Z`. Never copy credentials into documentation.
+## Phase 13 candidate
 
-## Phase 12 changes
-
-Named configuration failures; expected mail mode and raw/resolved environment consistency; consistent privilege drop and HOME for preflight/worker; explicit read-only sender check; configuration regression and fake HTTP sender tests. No migration, dependencies, UI or outbox behavior changed. The package does not automatically deploy or send mail.
-
-## Verification
-
-Standalone matrix: 58 cases passed in PHP 8.4. PHP 8.5 + vendor + local PostgreSQL integration and frontend checks must pass via the guarded installer. Hosted sender verification and controlled workflow evidence are pending. Update this file in a subsequent commit with actual results and new commit/deployment IDs; do not fabricate a successful result.
+Shared token/phone/lifetime checks; public challenge scope rechecked under edition lock; registration/evaluation/tracking session serialization; safe 409 lock timeout response; no-store registration forms; invalid/missing message time rejection; enhanced guest, stale challenge and database lock regression. No database migration, dependency or hosted environment changes. See FUNCTIONAL-VERIFICATION.md for coverage and outstanding acceptance. Standalone 29 input and 58 startup cases passed in the package-building environment. Full Laravel/Pest/Blade/TypeScript, database contention and browser execution remain pending. Record actual results and new commit/deployment IDs before closing the phase.

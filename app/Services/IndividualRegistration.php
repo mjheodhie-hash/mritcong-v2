@@ -99,7 +99,7 @@ final class IndividualRegistration
         return is_array($ticket) && isset($ticket['revision'],$ticket['key'],$ticket['at'])
             && is_string($ticket['revision']) && hash_equals($c['revision'],$ticket['revision'])
             && is_string($ticket['key']) && Str::isUuid($ticket['key'])
-            && $ticket['at'] <= now()->timestamp && $ticket['at'] >= now()->subHours(2)->timestamp;
+            && WorkflowInput::withinLifetime($ticket['at'],now()->timestamp,7200);
     }
 
     public static function normalize(string $value): string

@@ -104,6 +104,7 @@ final class QaMailPolicy
 
     public function allowsRegistrationVerification(object $edition,string $email,$createdAt): bool
     {
+        if (!$createdAt instanceof \DateTimeInterface && (!is_string($createdAt) || trim($createdAt)==='')) return false;
         try { return $this->allowsEdition($edition) && $this->allowsRecipient($email) && ($createdAt instanceof \DateTimeInterface ? DateTimeImmutable::createFromInterface($createdAt) : new DateTimeImmutable((string)$createdAt,new DateTimeZone('UTC'))) >= $this->cutoff(); }
         catch (\Throwable) { return false; }
     }
@@ -114,9 +115,11 @@ final class QaMailPolicy
             || !in_array($message->kind, ['committee_invitation', 'registration_approved', 'certificate_issued', 'password_reset', 'registration_rejected', 'competition_approved', 'competition_rejected', 'email_verification'], true)
             || !$this->allowsRecipient((string) $message->recipient_email)) return false;
         if ($message->kind === 'email_verification' && (($message->recipient_type ?? null) !== 'member' || empty($message->participant_id) || empty($message->registration_id) || empty($message->occupant_version))) return false;
+        $createdAt = $message->created_at ?? null;
+        if (!$createdAt instanceof \DateTimeInterface && (!is_string($createdAt) || trim($createdAt)==='')) return false;
         try {
-            $created = new DateTimeImmutable((string) $message->created_at, new DateTimeZone('UTC'));
-            return !empty($message->created_at) && $created >= $this->cutoff();
+            $created = $createdAt instanceof \DateTimeInterface ? DateTimeImmutable::createFromInterface($createdAt) : new DateTimeImmutable($createdAt, new DateTimeZone('UTC'));
+            return $created >= $this->cutoff();
         } catch (\Throwable) { return false; }
     }
 

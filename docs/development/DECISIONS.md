@@ -11,3 +11,15 @@
 | Provider check is explicit, read-only and outside startup | No provider network dependency during boot; no automatic message or retry. |
 | Preserve cutoff, rolling budget, current-edition and recipient guards | Avoid historical, duplicate or unintended messages. |
 | Package is a guarded patch over exact local HEAD | The shared source ZIP omitted several tracked spreadsheets, storage placeholders and .npmrc; the local committed source is authoritative. |
+
+## Phase 13
+
+| Decision | Rationale |
+|---|---|
+| Continue from synchronized Phase 12 `e3eb83f` | Successful local and hosted evidence. |
+| Keep public website and operational Brevo configuration | No environment edits or recipient allowlist required for routine phases or Phase 18. |
+| Share contact, token and lifetime checks | Prevent malformed input conversion and inconsistent validation. |
+| Serialize selected session-changing routes with 60-second lease / 10-second wait | Reduce overlapping form/session updates; timeout returns safe conflict response. Not a global concurrency guarantee. |
+| Recheck public challenge eligibility under current-edition lock | Reject stale/closed forms and changed evaluation/lookup authorization. |
+| Preserve retired snack routes and historical data | Existing entry-only rule; do not change business policy during verification. |
+| Keep schema and locked dependencies | Targeted fixes; unrelated redesign and load work deferred. |

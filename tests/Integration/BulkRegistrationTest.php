@@ -183,6 +183,7 @@ final class BulkRegistrationTest extends IntegrationTestCase
             [$header."TEST ONLY One,one@example.invalid,Student,09123456789\n",'Please use Individual Registration instead.'],
             [$header."TEST ONLY One,one@example.invalid,,09123456789\n","TEST ONLY One's role must be filled"],
             [$header."TEST ONLY One,one@example.invalid,Student,\n","TEST ONLY One's contact number must be filled"],
+            [$header."TEST ONLY One,one@example.invalid,Student,0912+345678\n","TEST ONLY One's contact number is invalid"],
             [$header.",one@example.invalid,Student,09123456789\n",'Full name is required'],
             [$header."TEST ONLY One,one@example.invalid,Unknown,09123456789\n",'role must be Student'],
             [$header."TEST ONLY One,one@example.invalid,Student,09123456789\nTEST ONLY Two,ONE@example.invalid,Faculty,09123456780\n",'already used on row 2'],
@@ -584,6 +585,10 @@ final class BulkRegistrationTest extends IntegrationTestCase
         $this->postJson($base.'/acknowledge',array_replace($agreement,['authority'=>false]))->assertUnprocessable();$this->postJson($base.'/acknowledge',$agreement)->assertRedirect($base);
         $session=$this->app['session']->driver();$ticket=$session->get($sessionKey);self::assertIsArray($ticket);$this->withCookie($session->getName(),$session->getId())->withCredentials();
         $entry=['additional_answers'=>['q0'=>'Sample entry answer'],'ticket_key'=>$ticket['key'],'contact_name'=>'TEST ONLY representative','contact_email'=>'contestant@example.invalid','contact_number'=>'09000000000','codes'=>[$code],'coach_code'=>$coachCode,'team_name'=>$counted?'TEST ONLY team':null];
+        if (!$internal && !$hasCoach && !$paid && !$documents && $scenario===null) {
+            $this->postJson($base,array_replace($entry,['contact_number'=>'not a number']))->assertUnprocessable()->assertJsonValidationErrors('contact_number');
+            $this->assertDatabaseCount('competition_registrations',0);
+        }
         if(!$internal){
             if($scenario==='self') $entry['contact_email']=$p->email;
             $this->postJson($base,$entry)->assertUnprocessable()->assertJsonValidationErrors('email');

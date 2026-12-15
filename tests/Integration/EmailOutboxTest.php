@@ -345,6 +345,14 @@ final class EmailOutboxTest extends IntegrationTestCase
         app()->instance(\Illuminate\Http\Client\Factory::class,$http);
         config(['mail.default'=>'array','mail.mailers'=>['array'=>['transport'=>'array'],'brevo'=>['transport'=>'brevo','key'=>'TEST ONLY']],
             'mail.operational.not_before'=>now()->utc()->format('Y-m-d\TH:i:s\Z'), 'mritcong-access.personnel_host'=>'staff.example.com']);
+        // Production-mode policy derives recipients from workflow records, even if stale test configuration exists.
+        config(['mail.qa'=>['enabled'=>true,'recipients'=>'unrelated@example.invalid','edition_slug'=>'qa-obsolete']]);
+        $policy=\App\Services\QaMailPolicy::current();
+        $edition=DB::table('congress_editions')->where('id',$this->edition)->first();
+        self::assertTrue($policy->operational());
+        self::assertTrue($policy->allowsRegistrationVerification($edition,'newperson@example.invalid',now()));
+        self::assertTrue($policy->allowsRegistrationVerification($edition,'another@example.invalid',now()));
+        foreach ([null,'','   ',false] as $missingTime) self::assertFalse($policy->allowsRegistrationVerification($edition,'newperson@example.invalid',$missingTime));
         Mail::purge('brevo');
         self::assertTrue(app(CommitteeInvitations::class)->readiness()['ready']);
         $this->runJob($old);
@@ -356,6 +364,9 @@ final class EmailOutboxTest extends IntegrationTestCase
         $job->fire();
         $this->runJob($message);
         $this->assertTerminal($message,'accepted');
+        $candidate=DB::table('email_messages')->where('id',$message->id)->first();
+        self::assertTrue($policy->allowsMessage($candidate,$edition));
+        foreach ([null,'','   ',false] as $missingTime) { $invalid=clone $candidate; $invalid->created_at=$missingTime; self::assertFalse($policy->allowsMessage($invalid,$edition)); }
         self::assertCount(1,$http->recorded());
         self::assertSame('newperson@example.invalid',$http->recorded()[0][0]->data()['to'][0]['email']);
         self::assertTrue($http->recorded()[0][0]->hasHeader('api-key', 'TEST ONLY'));

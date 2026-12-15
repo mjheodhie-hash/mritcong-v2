@@ -235,6 +235,39 @@ final class IndividualRegistrationTest extends IntegrationTestCase
         self::assertNull($service->configuration());
     }
 
+    public function test_malformed_ticket_does_not_cause_server_error_or_create_registration(): void
+    {
+        $c=app(IndividualRegistration::class)->configuration();
+        $this->postJson('/register/individual/acknowledge',['revision'=>$c['revision'],'privacy'=>true,'terms'=>true,'refund'=>true])->assertRedirect();
+        $session=$this->app['session']->driver();
+        $this->withCookie($session->getName(),$session->getId())->withCredentials();
+        $this->postJson('/register/individual',$this->details(['ticket_key'=>['invalid']]))->assertUnprocessable()->assertJsonValidationErrors('registration');
+        $this->assertDatabaseCount('registrations',0);
+        Queue::assertNothingPushed();
+    }
+
+    public function test_email_challenge_rechecks_public_deadline_inside_transaction(): void
+    {
+        $c=app(IndividualRegistration::class)->configuration();
+        $ticket=app(IndividualRegistration::class)->ticket($c)+['edition'=>$this->edition];
+        $edition=DB::table('congress_editions')->where('id',$this->edition)->first();
+        $email=$this->details()['email'];
+        config(['app.url'=>'https://mritcong.example.com','app.debug'=>false,'mritcong-delivery.enabled'=>true,'mail.from.address'=>'sender@example.invalid','mail.from.name'=>'TEST ONLY','mail.default'=>'smtp','mail.mailers'=>['smtp'=>['transport'=>'array','host'=>'smtp.example.invalid','username'=>'sender@example.invalid','password'=>'TEST ONLY']]]);
+        $service=app(\App\Services\RegistrationEmailVerification::class);
+        $service->request($ticket,$edition,'individual',$email);
+        $job=Queue::pushed(\App\Jobs\SendRegistrationVerification::class)->last();
+        self::assertNotNull($job);
+        DB::table('edition_settings')->where('id',$this->setting)->update(['individual_closes_at'=>now()]);
+        self::assertFalse($service->verify($ticket,$edition,'individual',$job->code));
+        $this->assertDatabaseHas('registration_email_verifications',['ticket_key'=>$ticket['key'],'verified_at'=>null,'attempts'=>0]);
+        $stale=app(IndividualRegistration::class)->ticket($c)+['edition'=>$this->edition];
+        try { $service->request($stale,$edition,'individual','another@example.invalid'); self::fail('Closed registration accepted an OTP request.'); }
+        catch (ValidationException $ex) { self::assertArrayHasKey('email',$ex->errors()); }
+        Queue::assertPushed(\App\Jobs\SendRegistrationVerification::class,1);
+        $this->assertDatabaseCount('registration_email_verifications',1);
+        $this->assertDatabaseCount('registrations',0);
+    }
+
     public function test_registration_email_code_expiry_attempt_limits_and_qa_scope(): void
     {
         $base='/register/individual/email';$email=$this->details()['email'];

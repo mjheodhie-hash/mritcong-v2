@@ -46,6 +46,11 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->authenticateSessions();
     })
     ->withExceptions(function (Exceptions $exceptions): void {
+        $exceptions->render(function (\Illuminate\Contracts\Cache\LockTimeoutException $exception, Request $request) {
+            $message = 'Another request is still being processed. Wait a moment, then reload and check the result before trying again.';
+            $response = $request->expectsJson() ? response()->json(['message'=>$message],409) : response($message,409);
+            return $response->header('Cache-Control','private, no-store');
+        });
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) =>
                 $request->is('api/*') || $request->expectsJson(),

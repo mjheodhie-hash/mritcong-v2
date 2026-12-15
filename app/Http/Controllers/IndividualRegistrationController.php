@@ -51,7 +51,7 @@ class IndividualRegistrationController extends Controller
                 'receiptLimit'=>min((int)$c['s']->receipt_max_bytes,5*1024*1024),'evidenceLimit'=>min((int)$c['s']->supporting_document_max_bytes,5*1024*1024),
             ]:null,'agreed'=>(bool)$agreed,'ticketKey'=>$agreed?$ticket['key']:null,
             'completed'=>$request->session()->has($this->key($request,IndividualRegistration::DONE)) ? ['reference'=>$request->session()->get($this->key($request,IndividualRegistration::DONE))['reference']] : null,
-        ]);
+        ])->toResponse($request)->header('Cache-Control','private, no-store')->header('Referrer-Policy','no-referrer');
     }
 
     public function acknowledge(Request $request, IndividualRegistration $service)
@@ -72,9 +72,9 @@ class IndividualRegistrationController extends Controller
         $ticket=$request->session()->get($this->key($request,IndividualRegistration::TICKET));
         // The random key is bound to the session, not a public lookup credential.
         $done=$request->session()->get($this->key($request,IndividualRegistration::DONE));
-        if ($done && hash_equals($done['key'],(string)$request->input('ticket_key'))) return redirect()->route($this->routeName($request,'show'),[],303);
+        if ($done && \App\Services\WorkflowInput::sameToken($done['key'],$request->input('ticket_key'))) return redirect()->route($this->routeName($request,'show'),[],303);
         $c=$service->configuration(false,'individual',$actor);
-        if (!$c || !$service->validTicket($ticket,$c) || !hash_equals($ticket['key'],(string)$request->input('ticket_key')))
+        if (!$c || !$service->validTicket($ticket,$c) || !\App\Services\WorkflowInput::sameToken($ticket['key'],$request->input('ticket_key')))
             throw ValidationException::withMessages(['registration'=>'Please read the current agreements before registering.']);
         $v=$request->validate(['additional_answers'=>'nullable|array|max:15','ticket_key'=>'required|uuid','full_name'=>'required|string|max:255','email'=>'required|email:rfc|max:255',
             'contact_number'=>['required','string','max:40','regex:/^[+0-9().\s-]{7,40}$/D'],
@@ -84,7 +84,7 @@ class IndividualRegistrationController extends Controller
             'receipt'=>($c['fee']>0?'required':'prohibited').'|nullable|file|max:5120']);
         \App\Services\ParticipantDetails::normalize($v,true);
         if(!$actor)Verification::requireEmail($ticket,$c['edition'],'individual',$v['email']);
-        if (strlen(preg_replace('/\D/','',$v['contact_number'])) < 7) throw ValidationException::withMessages(['contact_number'=>'Enter a valid contact number.']);
+        if (!\App\Services\WorkflowInput::contactNumber($v['contact_number'])) throw ValidationException::withMessages(['contact_number'=>'Enter a valid contact number.']);
         if ($actor) $v += $request->validate(['internal_category'=>['required',\Illuminate\Validation\Rule::in($service->internalCategories($c))],'internal_reason'=>'required|string|min:10|max:1000','evidence_confirmed'=>'required|accepted','acknowledged_at'=>'required|date_format:Y-m-d\TH:i','evidence'=>'required|file|mimes:pdf|max:5120']);
         $record=$service->submit($v,$ticket,$request->file('receipt'),null,$actor,$actor?$request->file('evidence'):null);
         $request->session()->forget($this->key($request,IndividualRegistration::TICKET));

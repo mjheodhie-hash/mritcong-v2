@@ -23,6 +23,17 @@ final class RegistrationEmailVerification
         else { $c=app(IndividualRegistration::class)->configuration(false,$kind);abort_unless($c && app(IndividualRegistration::class)->validTicket($ticket,$c),409,'The registration policies changed. Start registration again.'); }
         return [$ticket,$e];
     }
+    private static function publicRegistrationCurrent(object $edition, array $ticket, string $kind): bool
+    {
+        if ((int)($ticket['edition']??0)!==(int)$edition->id || !WorkflowInput::withinLifetime($ticket['at']??null,now()->timestamp,7200)) return false;
+        if ($kind==='competition') {
+            return is_int($ticket['expires']??null) && $ticket['expires']>=now()->timestamp
+                && app(\App\Http\Controllers\CompetitionController::class)->verificationRevision($edition,$ticket);
+        }
+        $c=app(IndividualRegistration::class)->configuration(false,$kind);
+        return $c && (int)$c['edition']->id===(int)$edition->id && app(IndividualRegistration::class)->validTicket($ticket,$c);
+    }
+
     public static function proof(?array $ticket,?object $e,string $kind): ?object
     {
         if(!$ticket||!$e||(int)($ticket['edition']??0)!==(int)$e->id||!isset($ticket['key'],$ticket['revision']))return null;
@@ -52,6 +63,7 @@ final class RegistrationEmailVerification
         DB::transaction(function()use($ticket,$edition,$kind,$email){
             $e=DB::table('congress_editions')->where('id',$edition->id)->lockForUpdate()->first();
             abort_unless($e && $e->status==='published' && $e->is_current && self::allowed($e,$email,now()),409,'Email verification is currently unavailable.');
+            if(in_array($kind,['individual','bulk','competition'],true) && !self::publicRegistrationCurrent($e,$ticket,$kind)) throw ValidationException::withMessages(['email'=>'Registration changed or closed. Start registration again.']);
             if($kind===EvaluationEmailAccess::KIND){
                 $p=EvaluationEmailAccess::candidate($e,$email);
                 if(!$p || (int)$p->id!==(int)($ticket['participant_id']??0) || (int)$p->occupant_version!==(int)($ticket['occupant_version']??0) || !hash_equals(EvaluationEmailAccess::revision($e,$p),$ticket['revision']))throw ValidationException::withMessages(['email'=>'Evaluation access is unavailable.']);
@@ -75,10 +87,17 @@ final class RegistrationEmailVerification
     }
     public function verify(array $ticket,object $edition,string $kind,string $code): bool
     {
+        if (!preg_match('/\A[0-9]{6}\z/D',$code)) return false;
         return DB::transaction(function()use($ticket,$edition,$kind,$code){
+            // Same edition -> verification lock order as request; recheck scope after acquiring the lock.
+            $e=DB::table('congress_editions')->where('id',$edition->id)->where('status','published')->where('is_current',true)->lockForUpdate()->first();
+            if (!$e) return false;
+            if (in_array($kind,['individual','bulk','competition'],true) && !self::publicRegistrationCurrent($e,$ticket,$kind)) return false;
+            if ($kind==='tracking' && (int)(app(RegistrationPrivacy::class)->resolve((int)$e->id,'participant')?->id??0)!==(int)($ticket['policy_id']??-1)) return false;
             $q=DB::table('registration_email_verifications')->where('ticket_key',$ticket['key'])->where('congress_edition_id',$edition->id)->where('kind',$kind)->where('revision',$ticket['revision']);
             $row=$q->lockForUpdate()->first();
             if(!$row||$row->verified_at||!$row->code_hash||$row->attempts>=5||CarbonImmutable::parse($row->expires_at)->lte(now()))return false;
+            if ($kind===EvaluationEmailAccess::KIND && !EvaluationEmailAccess::matches($e,$row)) return false;
             if(!hash_equals($row->code_hash,self::digest($row->ticket_key,$row->email,$code))){$q->update(['attempts'=>$row->attempts+1,'updated_at'=>now()]);return false;}
             $q->update(['verified_at'=>now(),'code_hash'=>null,'updated_at'=>now()]);return true;
         });

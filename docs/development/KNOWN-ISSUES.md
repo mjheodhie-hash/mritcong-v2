@@ -1,9 +1,10 @@
 # Known issues and verification gaps
 
-- Phase 11 replacement deployments reported generic invalid Brevo/queue configuration. Active deployment lacks required mail variables; dashboard changes pending. Exact failure on replacement containers remains unknown; Phase 12 reports individual failed conditions. Do not bypass guard.
-- Provider key authorization, active sender, actual transactional acceptance, inbox delivery and worker lifetime require hosted evidence. HTTP 200 alone does not establish email readiness.
-- Review pending Railway changes (including deployment source branch) before deployment. Preserve prior working release and record IDs.
-- Source handover excluded XLSX files including binary regression fixtures. Installer uses exact local Git archive, checks the referenced fixtures and retains all other committed templates; uploaded CSVs are synthetic references only.
-- Complete role/public workflow, mobile/browser, camera, certificate, table selection/export and concurrency review remains open. Existing report selection limit of 50 IDs, XLSX limit of 10,000, printable limit of 2,000 are review candidates, not Phase 12 changes.
-- Legacy QA and Resend dependency cleanup needs a separate dependency and security audit. Do not delete safeguards solely because names contain QA.
-- Local build environment used for package creation lacks PHP 8.5, Composer, PostgreSQL and PowerShell; full installer execution, Pest, Blade compilation, Docker and hosted verification are pending.
+- Phase 12 resolved the observed startup, mail configuration and authorization failures. Exact historical root cause of failed replacement containers was not proven. Do not remove diagnostic guards.
+- Password reset receipt is verified, but its plain layout, provider-rewritten sender address, and NULL delivered_at remain presentation/provider-reporting review items. Other email kinds still require functional acceptance. No production synthetic messages.
+- Phase 13 static review found and addresses selected input, stale eligibility, session overlap and invalid mail timestamp risks. It does not establish an exhaustive security audit or production concurrency guarantee. Browser, camera permissions, physical scanner, accessibility, actual cross-role workflow, storage/network failure and parallel multi-session tests remain pending. Use isolated staging/local data.
+- Session locks cover listed routes sharing a session, with a finite lease. Separate-session capacity/approval races still rely on existing database guards; real parallel end-to-end load is outstanding. Phase 15 must test operational volume and saturation.
+- Report selection limit 50 IDs, XLSX cap 10,000 and printable cap 2,000 require separate analytics/performance review. No increase without tests.
+- Historical snack checkpoint operations are disabled intentionally. Do not treat legacy tables as active functionality.
+- Legacy QA/Resend cleanup requires dependency and security audit in Phase 16. No production recipient allowlist is required; do not delete working authorization safeguards merely because names contain QA.
+- Shared source archive omitted committed binary fixtures and .npmrc; installer uses full local Git archive. PHP 8.5, Composer, PostgreSQL, Windows PowerShell and npm dependencies are not available to the package builder; full installer, Pest, Blade compilation and frontend gate pending.

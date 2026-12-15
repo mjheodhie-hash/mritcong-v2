@@ -184,7 +184,7 @@ class RegistrationReviewController extends Controller
             'role_detail'=>'nullable|string|max:255','education_level'=>'nullable|string|max:32','program'=>'nullable|string|max:255','year_level'=>'nullable|string|max:32',
             'expected_occupant_version'=>'required|integer|min:1','expected_revision'=>'required|integer|min:0','reason'=>'required|string|max:1000','confirmed'=>'required|accepted']);
         $name=trim($v['full_name']);$phone=trim($v['contact_number']);$detail=trim((string)($v['role_detail']??''));
-        if($name===''||preg_match('/^[=+@-]|[\x00-\x1f\x7f]/u',$name)||strlen(preg_replace('/\D/','',$phone))<7||trim($v['reason'])==='')$this->rosterError('Enter valid corrected details and a verified evidence reference.');
+        if($name===''||preg_match('/^[=+@-]|[\x00-\x1f\x7f]/u',$name)||!\App\Services\WorkflowInput::contactNumber($phone)||trim($v['reason'])==='')$this->rosterError('Enter valid corrected details and a verified evidence reference.');
         DB::transaction(function()use($request,$participant,$v,$name,$phone,$detail){
             $actor=DB::table('users')->where('id',$request->user()->id)->where('is_active',true)->whereNotNull('email_verified_at')->lockForUpdate()->first();abort_unless($actor,403);
             $e=$this->edition($request,true);abort_unless($e&&$request->user()->can('mritcong.registration.manage',$e->id),403);
@@ -216,7 +216,7 @@ class RegistrationReviewController extends Controller
     {
         $v=$request->validate(['full_name'=>'required|string|max:255','email'=>'required|email:rfc|max:254','contact_number'=>['present','nullable','string','max:40','regex:/^[+0-9(). -]{7,40}$/D'],'expected_revision'=>'required|integer|min:0','reason'=>'required|string|max:1000','confirmed'=>'required|accepted']);
         $name=trim($v['full_name']);$email=isset($v['email'])?mb_strtolower(trim($v['email'])):null;$phone=$v['contact_number']??null;
-        if($name===''||preg_match('/^[=+@-]|[\x00-\x1f\x7f]/u',$name)||($email&&preg_match('/^[=+@-]/',$email))||($phone&&strlen(preg_replace('/\D/','',$phone))<7)||trim($v['reason'])==='')$this->rosterError('Enter valid corrected details and the verified evidence reference.');
+        if($name===''||preg_match('/^[=+@-]|[\x00-\x1f\x7f]/u',$name)||($email&&preg_match('/^[=+@-]/',$email))||($phone&&!\App\Services\WorkflowInput::contactNumber($phone))||trim($v['reason'])==='')$this->rosterError('Enter valid corrected details and the verified evidence reference.');
         DB::transaction(function()use($request,$registration,$participant,$v,$name,$email,$phone){
             $actor=DB::table('users')->where('id',$request->user()->id)->where('is_active',true)->whereNotNull('email_verified_at')->lockForUpdate()->first();abort_unless($actor,403);
             $e=$this->edition($request,true);abort_unless($e,404);
@@ -289,7 +289,7 @@ class RegistrationReviewController extends Controller
                 if(DB::table('email_messages')->where(fn($q)=>$q->where('participant_id',$p->id)->orWhere(fn($q)=>$q->where('registration_id',$r->id)->whereNull('participant_id')->where('recipient_type','individual')))->whereIn('status',['pending','retry_wait','sending','uncertain'])->exists())$this->rosterError('Resolve outstanding personal email delivery before replacing this attendee.');
                 if(!empty($p->additional_fields))$this->rosterError('Custom participant data requires separate review.');
                 $name=trim($item['full_name']);$email=isset($item['email'])?mb_strtolower(trim($item['email'])):null;$phone=$item['contact_number']??null;$normalized=IndividualRegistration::normalize($name);
-                if($name===''||preg_match('/^[=+@-]|[\x00-\x1f\x7f]/u',$name)||($email&&preg_match('/^[=+@-]/',$email))||($phone&&strlen(preg_replace('/\D/','',$phone))<7)||in_array($normalized,$names,true))$this->rosterError('Enter a distinct new attendee with valid details. Same-person corrections and repeated names require separate review.');
+                if($name===''||preg_match('/^[=+@-]|[\x00-\x1f\x7f]/u',$name)||($email&&preg_match('/^[=+@-]/',$email))||($phone&&!\App\Services\WorkflowInput::contactNumber($phone))||in_array($normalized,$names,true))$this->rosterError('Enter a distinct new attendee with valid details. Same-person corrections and repeated names require separate review.');
                 if($email&&DB::table('participants')->where('registration_id',$r->id)->where('status','active')->whereRaw('lower(email) = ?',[$email])->exists())$this->rosterError('Replacement email already belongs to an existing roster record.');
                 foreach($plans as $plan)if($email&&$plan['after']['email']===$email)$this->rosterError('Replacement emails must be distinct when provided.');
                 $this->ensureNoExternalDuplicate($r,$name,$email);$names[]=$normalized;
