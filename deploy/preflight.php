@@ -3,7 +3,7 @@
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
-use App\Services\QaMailPolicy;
+use App\Services\HostedStartupConfiguration;
 use App\Services\DeliveryTransport;
 
 require __DIR__.'/../vendor/autoload.php';
@@ -14,25 +14,49 @@ function stopDeployment(string $reason): never {
 }
 try {
     $app->make(Kernel::class)->bootstrap();
-    if (!app()->isProduction() || config('app.debug') || !config('session.secure') || config('database.default') !== 'pgsql' || config('mail.default') !== 'array') {
-        stopDeployment('unsafe application configuration');
-    }
-    if (config('session.driver') !== 'database' || config('queue.default') !== 'database' || config('cache.default') !== 'database') {
-        stopDeployment('use the database session, queue and cache stores');
-    }
-    $mail = filled(config('mail.operational.not_before')) || filled(config('mail.mailers.brevo.key'));
-    if ($mail) {
-        if (!DeliveryTransport::configured() || config('mritcong-delivery.enabled') !== true
-            || config('mritcong-invitations.enabled') !== true
-            || (int) config('queue.connections.database.retry_after') <= 60
-            || !in_array(config('queue.connections.database.connection'), [null, 'pgsql'], true)
-            || config('queue.connections.database.table') !== 'jobs'
-            || config('hashing.driver') !== 'argon2id' || !in_array('argon2id', password_algos(), true)) {
-            stopDeployment('invalid Brevo or queue configuration');
+    $configurationOnly = false;
+    $expectedMode = null;
+    foreach (array_slice($argv, 1) as $argument) {
+        if ($argument === '--configuration-only' && !$configurationOnly) {
+            $configurationOnly = true;
+        } elseif (in_array($argument, ['--expect-mail=enabled', '--expect-mail=disabled'], true) && $expectedMode === null) {
+            $expectedMode = substr($argument, strlen('--expect-mail='));
+        } else {
+            stopDeployment('unknown or repeated preflight argument');
         }
-    } elseif (config('mritcong-delivery.enabled') !== false || config('mritcong-invitations.enabled') !== false) {
-        stopDeployment('mail delivery is not configured');
     }
+    $environment = [];
+    foreach (['BREVO_API_KEY', 'MRITCONG_MAIL_NOT_BEFORE'] as $name) {
+        $value = getenv($name);
+        $environment[$name] = $value === false ? null : $value;
+    }
+    $result = HostedStartupConfiguration::inspect(
+        static fn (string $key): mixed => config($key),
+        now()->timestamp,
+        in_array('argon2id', password_algos(), true),
+        $expectedMode,
+        $environment,
+    );
+    $result['checks']['Laravel runtime environment must be production'] = app()->isProduction();
+    $mail = $result['mode'] === 'enabled';
+    if ($mail) {
+        // Keep the existing application transport guard as an independent final check.
+        $result['checks']['Operational delivery transport must be ready'] = DeliveryTransport::configured();
+    }
+    fwrite(STDOUT, 'Resolved email mode (before validation): '.$result['mode'].PHP_EOL);
+    $failures = 0;
+    foreach ($result['checks'] as $description => $passed) {
+        if (!$passed) {
+            fwrite(STDERR, '[FAIL] '.$description.PHP_EOL);
+            ++$failures;
+        } elseif ($configurationOnly) {
+            fwrite(STDOUT, '[PASS] '.$description.PHP_EOL);
+        }
+    }
+    if ($failures) stopDeployment('configuration validation failed ('.$failures.' checks); review the named settings privately');
+    fwrite(STDOUT, ($mail ? 'Email configuration ready; provider authorization and delivery not yet verified.' : 'Email disabled; no hosted mail worker required.').PHP_EOL);
+    fwrite(STDOUT, 'Configuration validation passed; no provider request made.'.PHP_EOL);
+    if ($configurationOnly) exit(0);
     // Resolve the actual key without displaying it; invalid key lengths fail closed.
     app('encrypter');
     $disk = Storage::disk('local');

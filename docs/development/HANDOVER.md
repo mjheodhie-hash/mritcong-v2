@@ -1,0 +1,5 @@
+# Conversation and developer handover
+
+Start with CURRENT-STATE, REQUIREMENTS, DECISIONS, KNOWN-ISSUES, ROADMAP, TESTING and DEPLOYMENT in this directory. Record actual new commit, test counts, deployment ID/status and redacted diagnostic outcomes after each phase. Do not include secrets, actual attendee records, payment evidence, private QR or certificate files. Use the authoritative current Git checkpoint and a sanitized source archive for future conversation handovers; retain safe .npmrc, blank templates and synthetic test fixtures when sharing. Never share .env, vendor, node_modules, runtime storage, database dumps or credential-bearing files.
+
+Phase 12 uses an exact-baseline patch; the supplied shared archive was missing legitimate tracked files, so testing and deployment must use local Git's complete committed source. Source changes and release documentation are included, but successful execution is not yet attested. Preserve the consolidated installation and verification approach and update the roadmap only after reviewing actual results.

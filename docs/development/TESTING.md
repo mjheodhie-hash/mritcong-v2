@@ -1,0 +1,11 @@
+# Testing and acceptance
+
+## Phase 12 local gate
+
+Use the separate guarded installer against exact Phase 11 HEAD. It exports committed files into a disposable `mritcong-v2-testing` folder, applies the patch there, and tests before staging the main project. No operational `.env`, Supabase connection, real key or email is allowed. Local PostgreSQL identity must be 127.0.0.1:55432, database `mritcong_testing`, non-elevated owner `mritcong_tester`. Existing `Safety.php` and `schema.php` checks are mandatory. Direct psql read-only check precedes the original guarded check where psql is available. No database reset. A temporary 26-migration schema must be restored to the empty 13-migration baseline even on test failure; if restoration fails, stop and investigate rather than reset.
+
+Run standalone `php scripts/verify-hosted-startup.php` (58 cases), all unit tests, existing offline Brevo transport and QA policy checks, compiled Blade lint, guarded integration suite, schema restoration, frontend build, TypeScript and record-list verification. Fake HTTP sender tests must not contact Brevo. Do not assume a test count guarantees the suite ran; use actual output. Dependencies remain locked. Prior baseline is 160 automated tests; new Pest cases add 58 startup and 12 sender cases (expected 230 total if all run). Standalone checks are not additional unique Pest tests.
+
+## Hosted gate
+
+After local installation and approved pending-variable review, deploy the exact committed source once. Inspect new deployment ID/status and logs. Full startup preflight must pass; worker must launch on `mritcong-mail` only. Confirm /up HTTP 200, restricted access, migration ledger/volume, then run configuration-only and sender diagnostics. Provider read-only success is not proof of delivery. Use one explicitly authorized controlled real recipient with an ordinary supported current-edition workflow; confirm a single provider acceptance and actual receipt. No bulk or synthetic sends, historical outbox replay, automatic retry or duplicate tests in production. If a pending eligible backlog is present, review it privately before enabling the worker. Do not advance phase until hosted results are recorded.

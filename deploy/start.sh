@@ -8,11 +8,14 @@ fail(){ printf '%s\n' "Startup blocked: $1" >&2; exit 1; }
 # Generic Laravel mail remains in memory; only new, scoped Brevo jobs are sent.
 [[ "${MAIL_MAILER:-}" == array ]] || fail 'Default mailer must remain array.'
 mail_queue=''
+expected_mail=disabled
 if [[ -n "${MRITCONG_MAIL_NOT_BEFORE:-}" || -n "${BREVO_API_KEY:-}" ]]; then
-    [[ -n "${BREVO_API_KEY:-}" && -n "${MRITCONG_MAIL_NOT_BEFORE:-}" ]] || fail 'Brevo requires a key and UTC cutover boundary.'
+    [[ -n "${BREVO_API_KEY:-}" ]] || fail 'BREVO_API_KEY is missing from the startup environment.'
+    [[ -n "${MRITCONG_MAIL_NOT_BEFORE:-}" ]] || fail 'MRITCONG_MAIL_NOT_BEFORE is missing from the startup environment.'
     budget_limit="${MRITCONG_BREVO_DAILY_ATTEMPT_LIMIT:-300}"
     [[ "$budget_limit" =~ ^[1-9][0-9]{0,2}$ ]] && (( budget_limit <= 300 )) || fail 'Set the Brevo rolling request limit to 1-300.'
     mail_queue='mritcong-mail'
+    expected_mail=enabled
 fi
 [[ -n "${APP_KEY:-}" && -n "${DB_PASSWORD:-}" ]] || fail 'Missing required application or database secret.'
 [[ "${APP_URL:-}" =~ ^https://[a-zA-Z0-9-]+\.up\.railway\.app/?$ ]] || fail 'Set APP_URL to the exact generated HTTPS Railway domain.'
@@ -61,7 +64,13 @@ case "${MRITCONG_RELEASE_MIGRATION:-}" in
     *) fail 'Unknown release migration instruction.' ;;
 esac
 # No seed, key generation or automatic outbox recovery on startup.
-runuser -u www-data -- php deploy/preflight.php
+# Use the same privilege drop and HOME for preflight and the actual worker.
+# A missing environment must not silently turn an explicitly enabled deployment off.
+app_php() {
+    setpriv --reuid=www-data --regid=www-data --init-groups -- \
+        env HOME=/var/www USER=www-data LOGNAME=www-data php "$@"
+}
+app_php deploy/preflight.php "--expect-mail=$expected_mail"
 
 # Ensure Apache uses only the PHP-compatible MPM.
 a2dismod mpm_event mpm_worker
@@ -89,7 +98,7 @@ shutdown() {
     wait "$worker_pid" 2>/dev/null || true
 }
 trap 'shutdown; exit 0' TERM INT
-printf 'Scoped hosted email worker started: %s\n' "$mail_queue"
+printf 'Scoped hosted email worker launched: %s (provider delivery not yet verified)\n' "$mail_queue"
 set +e
 wait -n "$web_pid" "$worker_pid"
 set -e

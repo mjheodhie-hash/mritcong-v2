@@ -1,0 +1,40 @@
+# Railway deployment and email runbook
+
+## Safety and configuration
+
+Preserve APP_KEY, verified Supabase session pooler and TLS settings, private storage volume and restricted access credentials. `DB_URL` and `MRITCONG_RELEASE_MIGRATION` must be absent/empty. No migrations for Phase 12. `MRITCONG_PUBLIC_ACCESS=false` during verification. Review all staged Railway changes and verify production service/branch. Keep generic `MAIL_MAILER=array`, `QUEUE_CONNECTION=database`, `DB_QUEUE_CONNECTION=pgsql` (or absent), `DB_QUEUE_TABLE=jobs`, `DB_QUEUE_RETRY_AFTER=90`, `HASH_DRIVER=argon2id`, `SESSION_DRIVER=database`, `CACHE_STORE=database`. Use the existing authorized Brevo key and sender; `MRITCONG_MAIL_NOT_BEFORE=2026-12-05T22:57:28Z`, daily limit 300 or lower. Do not move cutoff backwards or share secrets. Both variables absent means disabled; one missing means startup blocked. No separate production delivery/invitation toggles.
+
+Review pending eligible outbox/jobs privately before activating email. Activation starts the dedicated worker and may process already queued eligible messages newer than the cutoff. No manual retry, drain or queue clearing. If there is a backlog or uncertainty, keep mail disabled and resolve first. Keep the previous successful deployment available. After installer reports MAIN SOURCE INSTALLED, commit reviewed staged changes. Use exact commit `git archive` for release (not the shared sanitized archive). Deploy the verified revision only after confirming the staged configuration is intended. Railway requires reviewing and deploying its staged changes to apply them (https://docs.railway.com/deployments/staged-changes). Do not assume a CLI source upload also applies a staged changeset. Coordinate the actual connected GitHub branch, commit, auto-deploy setting and staged configuration before initiating a replacement; avoid simultaneous GitHub and CLI releases. If a source-only deployment is necessary first, keep mail disabled until the exact Phase 12 source is verified, then apply the reviewed mail configuration in a separate controlled activation. Do not use a branch mismatch or old revision as a substitute.
+
+## Diagnostics
+
+Use Windows PowerShell to connect: `railway ssh --service mritcong-v2 --environment production`. Only after the Linux root prompt appears, execute:
+
+```sh
+cd /var/www/html
+setpriv --reuid=www-data --regid=www-data --init-groups -- env HOME=/var/www USER=www-data LOGNAME=www-data php deploy/preflight.php --configuration-only --expect-mail=enabled
+setpriv --reuid=www-data --regid=www-data --init-groups -- env HOME=/var/www USER=www-data LOGNAME=www-data php deploy/verify-brevo-sender.php --read-only
+pgrep -f '[p]hp artisan queue:work database --queue=mritcong-mail'
+```
+
+The first check is configuration only; the normal startup also checks encryption, database identity-related configuration, ledger, administrator, privacy and private files. The second calls `GET https://api.brevo.com/v3/senders` once and prints only a fixed result. It does not send email or establish inbox delivery. Official API reference: https://developers.brevo.com/reference/get-senders. Never paste `env`, `printenv`, `phpinfo`, unrestricted `railway variables`, raw provider responses or `/proc/*/environ` output into chat. Exit SSH with `exit`.
+
+If a new startup fails, collect only named diagnostic messages and deployment ID, keep previous release online, and correct the identified mismatch privately. Do not bypass guards, reset production, or regenerate keys blindly. A passing diagnostic from the older container does not verify the replacement. Roll back to the known working deployment using Railway if necessary; no database rollback is indicated by Phase 12. Recheck HTTP and access after recovery.
+
+## Pre-activation backlog review (existing deployment)
+
+Run this read-only SQL in the correct Supabase project's SQL Editor before applying pending mail settings. It deliberately reports counts only, conservatively including potentially eligible pending/sending/retry/uncertain records. It does not reveal recipients or message payloads.
+
+```sql
+BEGIN READ ONLY;
+SELECT count(*) AS existing_dedicated_queue_jobs
+FROM public.jobs WHERE queue = 'mritcong-mail';
+SELECT status, count(*) AS records
+FROM public.email_messages
+WHERE created_at >= TIMESTAMPTZ '2026-12-05 22:57:28+00'
+  AND status IN ('pending','sending','retry_wait','uncertain')
+GROUP BY status ORDER BY status;
+ROLLBACK;
+```
+
+If any row/count is nonzero, review the scope with the organizer before activation; do not delete jobs or move the cutoff to hide the result. Counts are a point-in-time check; stop personnel from creating new requests during the controlled activation. This query does not prove each listed message is eligible and it does not inspect separate legacy queues, which the worker must never drain.
