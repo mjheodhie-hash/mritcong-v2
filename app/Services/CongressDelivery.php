@@ -158,16 +158,13 @@ final class CongressDelivery
         $intro='A password reset was requested for your MRITCONG account. Open the private link below to set a new password.';
         $minutes=(int)config('auth.passwords.users.expire',60);
         $end='This link is valid for up to '.$minutes.' minutes and can only be used once. If you did not request a reset, ignore this email.';
-        $safe=htmlspecialchars($link,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
-        $content=['subject'=>'Reset your MRITCONG password','body'=>"{$intro}\n\n{$link}\n\n{$end}",'html'=>'<!doctype html><html><body><h2>Reset your password</h2><p>'.$intro.'</p><p><a href="'.$safe.'">Reset password</a></p><p>'.$end.'</p></body></html>'];
+        $content=['subject'=>'Reset your MRITCONG password','body'=>"{$intro}\n\n{$link}\n\n{$end}"];
         $rendered=app(SystemCustomization::class)->renderMail($m,$content,SystemCustomization::mailValues($edition,$user->name));
         if (!$rendered) return null;
-        if ($m->email_template_version_id) {
-            if (!isset($rendered['additional_html'])) {
-                $rendered['html']='<!doctype html><html><body><p>'.nl2br(htmlspecialchars($rendered['body'],ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8')).'</p></body></html>';
-            }
-            $rendered['html']=str_replace('</body>','<p style="padding:16px"><a href="'.$safe.'">Reset password</a></p></body>',$rendered['html']);
-        }
+        $rendered['html']=EmailPresentation::withResetAction(
+            $rendered['html']??EmailPresentation::plain($rendered['subject'],$rendered['body']),
+            $link,$rendered['color']??'#032902'
+        );
         return $rendered;
     }
     /** Re-resolve recipient, live credential and evidence before claiming/sending. No arbitrary addresses or paths. */

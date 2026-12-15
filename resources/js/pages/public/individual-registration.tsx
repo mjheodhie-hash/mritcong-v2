@@ -1,3 +1,4 @@
+import { validContactNumber } from '@/lib/workflow-presentation';
 import ChoiceField from '@/components/choice-field';
 import RegistrationProgress from '@/components/registration-progress';
 import { Head, Link, router, useForm } from '@inertiajs/react';
@@ -16,7 +17,7 @@ const input = 'mt-1 block w-full rounded-lg border border-border bg-card px-3 py
 const primary = 'mrit-button mrit-button--primary disabled:cursor-not-allowed disabled:opacity-50';
 const money = (c: number) => new Intl.NumberFormat('en-PH', { style:'currency', currency:'PHP' }).format(c/100);
 function Field({label,children,error}:{label:string;children:ReactNode;error?:string}) {
-    return <label className="block text-sm font-semibold">{label}{children}{error && <span className="mt-1 block text-sm text-red-700">{error}</span>}</label>;
+    return <label className="block text-sm font-semibold">{label}{children}{error && <span role="alert" className="mt-1 block text-sm text-red-700">{error}</span>}</label>;
 }
 function Notice({title,content,close}:{title:string;content:string;close:()=>void}) {
     const dialog=useRef<HTMLDialogElement>(null);
@@ -44,7 +45,7 @@ function RegistrationForm({c,keyValue,internal,path,verifiedEmail}:{verifiedEmai
     const [review,setReview]=useState(false);
     const [schoolSearch,setSchoolSearch]=useState('');
     const contact=form.data.contact_number;
-    const contactError=contact!==''&&(!/^[+0-9().\s-]{7,40}$/.test(contact)||contact.replace(/\D/g,'').length<7)?'Enter a valid contact number (at least 7 digits).':undefined;
+    const contactError=contact!==''&&!validContactNumber(contact)?'Enter a valid contact number (at least 7 digits).':undefined;
     const nameError=form.data.full_name!==''&&!form.data.full_name.trim()?'Enter your full name.':undefined;
     const method=c.methods.find(m=>String(m.id)===form.data.payment_method_id);
     const school=c.institutions.find(i=>String(i.id)===form.data.institution_id);
@@ -96,7 +97,7 @@ function RegistrationForm({c,keyValue,internal,path,verifiedEmail}:{verifiedEmai
 export default function IndividualRegistration({configuration:c,agreed,ticketKey,completed,internal,verifiedEmail}:Props) {
     const path=internal?'/manage/registrations/internal-individual':'/register/individual';
     const Layout=internal?AppLayout:PublicLayout;
-    return <Layout><Head title="Individual Registration"/><section className="mrit-section"><div className="mrit-container max-w-3xl"><Link href={internal?"/manage/registrations":"/#register"} className="text-sm font-semibold text-primary underline">{internal?'Back to Registrations and Payments':'Back to Registration Options'}</Link><div className="my-5"><h1 className="font-heading text-3xl font-extrabold text-brand-deep">Individual Registration</h1>{internal&&<p className="mt-2 text-sm font-medium text-primary">Staff-assisted registration</p>}{c&&<p className="mt-2">{c.title}</p>}</div>{(c||completed)&&<RegistrationProgress internal={internal} step={completed?2:agreed&&ticketKey?1:0}/>}<article className="mrit-public-card">
+    return <Layout><Head title="Individual Registration"/><section className="mrit-section"><div className="mrit-container max-w-3xl"><Link href={internal?"/manage/registrations":"/#register"} className="mrit-button mrit-button--outline">{internal?'Back to Registrations and Payments':'Back to Registration Options'}</Link><div className="my-5"><h1 className="font-heading text-3xl font-extrabold text-brand-deep">Individual Registration</h1>{internal&&<p className="mt-2 text-sm font-medium text-primary">Staff-assisted registration</p>}{c&&<p className="mt-2">{c.title}</p>}</div>{(c||completed)&&<RegistrationProgress internal={internal} step={completed?2:agreed&&ticketKey?1:0}/>}<article className="mrit-public-card">
         {completed?<div className="space-y-3"><h2 className="font-heading text-xl font-bold">Registration submitted</h2><p>Your reference number:</p><p className="break-all font-heading text-2xl font-bold text-primary">{completed.reference}</p><p>Save this number. Your registration is pending payment review. It is not yet approved.</p>{!internal&&<a className="mrit-button mrit-button--outline" href="/track-registration">Track Registration</a>}<button type="button" className="mrit-button mrit-button--outline" onClick={()=>router.post(path+'/restart')}>Start another registration</button></div>
         :!c?<div><h2 className="font-heading text-xl font-bold">Registration is unavailable</h2><p className="mt-2">{internal?"Staff-assisted registration is disabled or the published requirements are incomplete. Contact the administrator.":"There is no open individual registration with complete published requirements. Check the congress information for updates."}</p></div>
         :agreed&&ticketKey?<RegistrationForm key={ticketKey} c={c} keyValue={ticketKey} verifiedEmail={verifiedEmail} internal={internal} path={path}/>:<Agreements key={c.revision} c={c} internal={internal} path={path}/>}

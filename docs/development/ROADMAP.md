@@ -1,14 +1,13 @@
 # Development roadmap
 
-Phases 01–11: previous redevelopment. Phase 12: completed, deployed and synchronized at e3eb83f. Public site and actual password reset email verified.
+Phases 01–11 completed according to prior verified handover. Phase 12 completed and synchronized at `e3eb83f`. Phase 13 completed and synchronized at `0acf47b` with 264 automated tests, 8,306 assertions, 14 hosted manual checks, successful GitHub-triggered deployment and three HTTP 200 endpoint checks.
 
 | Phase | Scope | Gate |
 |---|---|---|
-| 13 | Comprehensive functional verification (candidate) | Guarded full regression, functional corrections, isolated role and participant acceptance; production smoke checks. |
-| 14 | Final UI/UX and workflow refinement | Desktop, tablet, mobile, accessibility, email appearance and simplified workflows. |
+| 14 | Final UI/UX and workflow refinement (candidate) | Guarded full regression, desktop/tablet/mobile, accessibility, camera, certificate and email presentation acceptance. |
 | 15 | Analytics, reports and performance | Accurate counts, full filtered exports, realistic parallel workloads. |
 | 16 | Source cleanup and security hardening | Evidence-backed removals, obsolete QA configuration cleanup, no safeguard loss. |
 | 17 | Documentation and handover | Technical documentation, ERD/Draw.io, user and operational guides, testing and demonstration materials. |
-| 18 | Operational readiness and official release | Backups/recovery, complete configuration, final approval, operational checks with no manual recipient allowlist or MRITCONG_QA_RECIPIENTS update. |
+| 18 | Operational readiness and official release | Backups/recovery, complete configuration, final approval, operational checks without a manual recipient allowlist or MRITCONG_QA_RECIPIENTS update. |
 
-Later scopes are proposed; reconcile with actual source, verified results and user priorities. Keep public availability during normal releases. Do not claim the official release is ready solely because the homepage works.
+Reconcile future scope with actual source and verified results. Keep public availability during normal releases. Physical devices, browser concurrency, certificate fidelity, accessibility and operational volume require separate evidence. Do not certify official release from automated tests or homepage health alone.

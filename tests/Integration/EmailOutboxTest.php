@@ -144,6 +144,7 @@ final class EmailOutboxTest extends IntegrationTestCase
         self::assertTrue(str_contains($html, 'Registration Committee'));
         self::assertTrue(str_contains($html, 'TEST ONLY congress'));
         self::assertTrue(str_contains($html, 'Activate personnel account'));
+        self::assertStringContainsString('max-width:600px',$html);
         self::assertTrue(str_contains($html, 'https://mritcong.example.com/personnel/invitations/'.$invitation->public_id.'#'.$token));
         self::assertTrue(str_contains($html, 'January 12, 2035, 10:00 AM PHT'));
         $this->runJob($message);

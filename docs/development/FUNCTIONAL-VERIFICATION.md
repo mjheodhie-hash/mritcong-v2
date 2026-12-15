@@ -37,3 +37,7 @@ This is a source-based review and consolidated acceptance plan, not a record of 
 5. After approved deployment, run only nonmutating public smoke checks and authorized personnel read-only checks on production; record exact deployment and commit. Any live email test must be separately authorized, single controlled recipient. Do not open registrations or create new test editions to satisfy this checklist.
 
 Record PASS/FAIL/NOT RUN for every row with evidence. Phase 13 is not operational certification until the remaining gates are evaluated. Later phases address UI polish, export scalability, load and source cleanup.
+
+## Phase 13 execution evidence
+
+User reported 264 passing Pest cases, 8,306 assertions, 36 compiled Blade templates, frontend build/types, session lock test and original schema restoration; 14 nondestructive hosted checks passed. Synchronized at `0acf47b`; new active deployment `8c0cb4c0-5bd2-4a3e-8a2e-5b46f39a6ca1` SUCCESS, HTTP 200 on `/up`, `/`, `/login`. The isolated real browser/device, PDF and parallel HTTP acceptance scenarios above remain pending. Phase 14 introduces additional UI changes; see UI-WORKFLOW-ACCEPTANCE.md.

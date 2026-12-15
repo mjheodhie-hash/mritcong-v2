@@ -15,3 +15,10 @@ This is a working record of prior decisions and observed Phase 12 scope, not a c
 
 - Official operation, new editions, personnel invitations, and attendee email delivery never require a manual recipient list or updating `MRITCONG_QA_RECIPIENTS`. Keep the production workflow-derived recipient checks, cutoff, rolling budget, current-edition guard and deduplication; retain synthetic offline tests.
 - Public access remains enabled for group review, while authentication and permissions remain mandatory for personnel. Do not execute synthetic write tests on the public production service.
+
+## Interface acceptance
+
+- Check all roles and public pages at 320/390, 768, 1024, 1440 and 1920 CSS pixels, plus keyboard and 200% zoom. Prevent whole-page horizontal scrolling; data grids may scroll in labeled regions. Preserve clear selection scope and counts rather than treating page selection as all matching rows.
+- Retain meaningful confirmations for irreversible or security-sensitive actions. Local formatting and camera preview must not mutate production records. Live camera operation must be explicitly started, stop when leaving the page or hiding it, and support permission/device recovery.
+- Certificate preview is a browser estimate; verify generated PDF with synthetic long and short names. Preserve artwork version, QR position, actual font metrics and authorization.
+- Branded email HTML must preserve mandatory messages, private URL fragments, attachments, version history, plain-text fallback, sender/recipient authorization and no-repeat guards. A default message must not require loading a remote image. Do not introduce a manual recipient list.

@@ -2,6 +2,7 @@
 namespace App\Jobs;
 
 use App\Services\DeliveryTransport;
+use App\Services\EmailPresentation;
 use App\Services\EvaluationEmailAccess;
 use App\Services\RegistrationEmailVerification;
 use App\Services\SystemCustomization;
@@ -44,8 +45,8 @@ final class SendRegistrationVerification implements ShouldQueue,ShouldBeEncrypte
             $custom=app(SystemCustomization::class);$message=(object)['kind'=>RegistrationEmailVerification::templateKind($row->kind),'congress_edition_id'=>$row->congress_edition_id,'email_template_version_id'=>$row->email_template_version_id,'sender_name'=>$row->sender_name];
             $content=$custom->renderMail($message,$content,SystemCustomization::mailValues($e,''));if(!$content)return;
             $callback=fn($mail)=>$mail->from(config('mail.from.address'),$row->sender_name)->to($row->email)->subject($content['subject']);
-            if(isset($content['html']))Mail::mailer(DeliveryTransport::provider())->html($content['html'],function($mail)use($callback,$content){$callback($mail);$mail->getSymfonyMessage()->text($content['body']);});
-            else Mail::mailer(DeliveryTransport::provider())->raw($content['body'],$callback);
+            $html=$content['html']??EmailPresentation::plain($content['subject'],$content['body']);
+            Mail::mailer(DeliveryTransport::provider())->html($html,function($mail)use($callback,$content){$callback($mail);$mail->getSymfonyMessage()->text($content['body']);});
         }catch(\Throwable){ /* No automatic repeat: the guest can request a fresh code. */ }
     }
 }

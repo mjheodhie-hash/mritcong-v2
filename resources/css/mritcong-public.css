@@ -134,3 +134,12 @@
 .mrit-public summary { cursor: pointer; font-weight: 700; color: var(--primary); }
 .mrit-public .mrit-policy-text { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 12px; }
 @media (max-width: 600px) { .mrit-schedule-item { grid-template-columns: 1fr; } }
+
+/* Phase 14: mobile navigation and form readability. */
+.mrit-nav-link:focus-visible,.mrit-register-menu a:focus-visible,.mrit-nav-toggle:focus-visible { outline:2px solid var(--ring); outline-offset:2px; }
+.mrit-register-menu a { min-width:0; }
+.mrit-register-menu a > span:last-child { min-width:0; overflow-wrap:anywhere; }
+.mrit-public-card { min-width:0; }
+@media(max-width:1200px){.mrit-nav { overscroll-behavior:contain; padding-bottom:max(20px,env(safe-area-inset-bottom)); }}
+@media(max-width:480px){.mrit-public-card { padding:1rem; } .mrit-public-card .mrit-button { max-width:100%; white-space:normal; }}
+@media(prefers-reduced-motion:reduce){.mrit-register-trigger svg,.mrit-button { transition:none; }}

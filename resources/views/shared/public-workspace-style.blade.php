@@ -19,4 +19,11 @@ main legend{font-weight:650;padding-inline:6px}
 @media(prefers-reduced-motion:no-preference){main{animation:mrit-public-appear .2s ease-out both}}
 @keyframes mrit-public-appear{from{opacity:.8;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}
 @media print{body,main{background:white;box-shadow:none;animation:none}}
+/* Shared Blade forms: predictable controls on narrow devices. */
+main :is(input:not([type=checkbox]):not([type=radio]):not([type=hidden]),select,textarea) { box-sizing:border-box; min-width:0; }
+main :is(button,a,input,textarea,select):focus-visible { scroll-margin-block:1rem; }
+main [role=alert] { overflow-wrap:anywhere; }
+main input[type=file] { width:100%; }
+@media(max-width:560px){main :is(button,.mrit-action-link,.link){white-space:normal}main table{font-size:.875rem}}
+@media(prefers-reduced-motion:reduce){main,main button,main a{animation:none!important;transition:none!important}}
 </style>

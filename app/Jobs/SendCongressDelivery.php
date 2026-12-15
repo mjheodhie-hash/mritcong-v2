@@ -4,6 +4,7 @@ namespace App\Jobs;
 use App\Services\CongressDelivery;
 use App\Services\BrevoDeliveryDelay;
 use App\Services\DeliveryTransport;
+use App\Services\EmailPresentation;
 use App\Services\QaMailPolicy;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -50,9 +51,8 @@ final class SendCongressDelivery implements ShouldQueue
             else{
                 if(DeliveryTransport::provider()==='smtp')config(['mail.mailers.smtp.timeout'=>30]);
                 $callback=function($mail)use($m,$content){$mail->from($m->sender_email,$m->sender_name)->to($m->recipient_email,$m->recipient_name)->subject($content['subject']);if(isset($content['bytes'],$content['name'],$content['mime']))$mail->attachData($content['bytes'],$content['name'],['mime'=>$content['mime']]);};
-                if (isset($content['html'])) {
-                    $sent=Mail::mailer(DeliveryTransport::provider())->html($content['html'],function($mail)use($callback,$content){$callback($mail);$mail->getSymfonyMessage()->text($content['body']);});
-                } else $sent=Mail::mailer(DeliveryTransport::provider())->raw($content['body'],$callback);
+                $html=$content['html']??EmailPresentation::plain($content['subject'],$content['body']);
+                $sent=Mail::mailer(DeliveryTransport::provider())->html($html,function($mail)use($callback,$content){$callback($mail);$mail->getSymfonyMessage()->text($content['body']);});
                 if($sent!==null){$status='accepted';$code=null;if(DeliveryTransport::provider() === 'brevo')$providerMessageId=$sent->getMessageId();}
             }
         }catch(\App\Mail\BrevoBudgetBlocked){$status='cancelled';$code='brevo_budget_blocked';}catch(\Throwable){/* A transport failure may occur after acceptance. Never retry automatically. */}

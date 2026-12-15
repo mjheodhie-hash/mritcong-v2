@@ -279,6 +279,7 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
             self::assertStringStartsWith("\x89PNG\r\n\x1a\n",base64_decode($payload['attachment'][0]['content'],true));
             self::assertSame('TEST ONLY custom sender',$payload['sender']['name']);
             self::assertStringContainsString('<strong>TEST ONLY extra instructions</strong>',$payload['htmlContent']);
+            self::assertStringContainsString('max-width:600px',$payload['htmlContent']);
             $subject=$payload['subject'];$text=$payload['textContent'];
         } else {
             $message=$transport->messages()->first()->getOriginalMessage();self::assertSame('image/png',$message->getAttachments()[0]->getMediaType().'/'.$message->getAttachments()[0]->getMediaSubtype());

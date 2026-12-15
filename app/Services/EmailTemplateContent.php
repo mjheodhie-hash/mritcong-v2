@@ -111,10 +111,8 @@ final class EmailTemplateContent
         // Older templates, or tokens split across formatting nodes, retain the mandatory message.
         if(!$plainCount || !$richCount){$plain=$mandatory."\n\n".$plain;$mandatoryHtml='<p>'.nl2br(htmlspecialchars($mandatory,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8')).'</p>';}else{$mandatoryHtml='';}
         $escape=fn(string $s)=>htmlspecialchars($s,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
-        $logo=$logoUrl?'<img src="'.$escape($logoUrl).'" alt="Congress logo" width="96" style="display:block;max-width:96px;height:auto;margin:12px auto">':'';
-        $header=$data['header']!==''?'<h1 style="margin:0;padding:18px;color:#fff;background:'.$data['color'].'">'.$escape($data['header']).'</h1>':'';
         $footer=$data['footer']!==''?'<p style="border-top:1px solid #ddd;padding-top:16px">'.$escape($data['footer']).'</p>':'';
-        return ['subject'=>$subject,'body'=>$plain,'html'=>'<!doctype html><html lang="en"><body style="font-family:Arial,sans-serif;color:#222;line-height:1.6">'.$logo.$header.'<div style="padding:16px;white-space:pre-line">'.$mandatoryHtml.$rich.$footer.'</div></body></html>',
+        return ['subject'=>$subject,'body'=>$plain,'html'=>EmailPresentation::frame($data['header'],$data['color'],$mandatoryHtml.$rich.$footer,$logoUrl),
             'additional_html'=>$rich,'additional_text'=>$plain,'color'=>$data['color'],'header'=>$data['header'],'footer'=>$data['footer'],'logo_url'=>$logoUrl];
     }
 }

@@ -19,7 +19,7 @@ pgrep -f '[p]hp artisan queue:work database --queue=mritcong-mail'
 
 The first check is configuration only; the normal startup also checks encryption, database identity-related configuration, ledger, administrator, privacy and private files. The second calls `GET https://api.brevo.com/v3/senders` once and prints only a fixed result. It does not send email or establish inbox delivery. Official API reference: https://developers.brevo.com/reference/get-senders. Never paste `env`, `printenv`, `phpinfo`, unrestricted `railway variables`, raw provider responses or `/proc/*/environ` output into chat. Exit SSH with `exit`.
 
-If a new startup fails, collect only named diagnostic messages and deployment ID, keep previous release online, and correct the identified mismatch privately. Do not bypass guards, reset production, or regenerate keys blindly. A passing diagnostic from the older container does not verify the replacement. Roll back to the known working deployment using Railway if necessary; no database rollback is indicated by Phase 13. Recheck HTTP and access after recovery.
+If a new startup fails, collect only named diagnostic messages and deployment ID, keep previous release online, and correct the identified mismatch privately. Do not bypass guards, reset production, or regenerate keys blindly. A passing diagnostic from the older container does not verify the replacement. Roll back to the known working deployment using Railway if necessary; no database rollback is indicated by Phase 14. Recheck HTTP and access after recovery.
 
 ## Pre-activation backlog review (existing deployment)
 
@@ -39,6 +39,8 @@ ROLLBACK;
 
 If any row/count is nonzero, review the scope with the organizer before activation; do not delete jobs or move the cutoff to hide the result. Counts are a point-in-time check; stop personnel from creating new requests during the controlled activation. This query does not prove each listed message is eligible and it does not inspect separate legacy queues, which the worker must never drain.
 
-## Normal Phase 13 release
+## Normal Phase 14 release
 
 Phase 12 activation is already complete; the activation instructions above are historical/conditional, not routine steps to repeat. Leave public access, provider key and cutoff unchanged. Do not recreate a mail backlog or send synthetic data to production. After the guarded installer passes, review the exact staged inventory and commit; deploy the exact verified revision with no migration flag and no competing automatic release. Verify the new deployment ID, health and public homepage, named startup checks, active worker, private storage and personnel access boundaries. Use read-only sender verification; any additional real email test must be explicitly authorized and addressed to a controlled recipient. Synchronize GitHub only after coordinating automatic deployment. If the new deployment fails, retain or restore the previous working deployment; report logs without secrets.
+
+Phase 13 is already deployed and synchronized. Phase 14 changes presentation only; no schema migration, production variable change, sender change or data reset is required. Use exact verified commit, and coordinate GitHub-triggered deployment so only one replacement runs at a time. Confirm all three public endpoints and repeat representative role-specific read-only UI checks after the active deployment changes. Do not send production test emails or issue certificates to synthetic attendees.

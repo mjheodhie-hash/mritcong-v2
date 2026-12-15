@@ -76,7 +76,7 @@ export default function PublicLayout({ children }: PropsWithChildren) {
                     >
                         {mobileOpen ? <X size={22} aria-hidden="true" /> : <Menu size={22} aria-hidden="true" />}
                     </button>
-                    <nav id="mrit-public-navigation" className={`mrit-nav${mobileOpen ? ' is-open' : ''}`} aria-label="Main navigation">
+                    <nav id="mrit-public-navigation" className={`mrit-nav${mobileOpen ? ' is-open' : ''}`} aria-label="Main navigation" onBlur={event=>{if(event.relatedTarget instanceof Node && !header.current?.contains(event.relatedTarget))closeNavigation();}}>
                         {sections.map(({ label, id }) => (
                             <a key={id} className="mrit-nav-link" href={`/#${id}`} onClick={closeNavigation}>{label}</a>
                         ))}

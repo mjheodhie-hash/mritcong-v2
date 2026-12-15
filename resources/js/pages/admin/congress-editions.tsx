@@ -9,7 +9,7 @@ type Edition = { id: number; status: 'draft' | 'published' | 'archived'; is_curr
 const base = '/admin/congress-editions';
 const empty: Fields = { edition_number: '', congress_date: '', theme: '', description: '', host_institution: '', venue: '', venue_address: '', capacity: '' };
 const fields: { key: keyof Fields; label: string; type?: string; required?: boolean; long?: boolean; placeholder?: string }[] = [
-    { key: 'edition_number', label: 'Edition number', type: 'number', required: true }, { key: 'congress_date', label: 'Congress date', type: 'date', required: true },
+    { key: 'edition_number', label: 'Edition number', type: 'number', required: true, placeholder: 'e.g. 9' }, { key: 'congress_date', label: 'Congress date', type: 'date', required: true },
     { key: 'theme', label: 'Theme', long: true, placeholder: 'e.g. Empowering Sustainable Innovation Through Information Technology' }, { key: 'host_institution', label: 'Host institution', required: true, placeholder: 'e.g. Divine Word College of Calapan, Inc.' }, { key: 'venue', label: 'Venue', placeholder: 'e.g. College Gymnasium' },
     { key: 'venue_address', label: 'Venue address', long: true, placeholder: 'e.g. Calapan City, Oriental Mindoro' }, { key: 'description', label: 'Description', long: true, placeholder: 'e.g. A regional gathering of IT students and professionals' },
     { key: 'capacity', label: 'Capacity', type: 'number', placeholder: 'e.g. 500' },
@@ -44,7 +44,7 @@ function Editor({ edition, nextEditionNumber, close }: { edition?: Edition; next
         <div className="grid gap-4 md:grid-cols-2">{fields.map(({key,label,type,required,long,placeholder}) => <label key={key} className={`block text-sm font-medium ${long ? 'md:col-span-2' : ''}`}>
             <span className="mb-1 block">{label}{required ? ' *' : ''}</span>
             {long ? <textarea className={input} placeholder={placeholder} value={form.data[key]} onChange={e => form.setData(key,e.target.value)} rows={3}/> : <input className={input} type={type ?? 'text'} required={required} placeholder={placeholder} maxLength={key === 'host_institution' ? 255 : undefined} value={form.data[key]} onChange={e => form.setData(key,e.target.value)}/>}
-            {form.errors[key] && <span className="mt-1 block text-sm text-red-700">{form.errors[key]}</span>}
+            {form.errors[key] && <span role="alert" className="mt-1 block text-sm text-red-700">{form.errors[key]}</span>}
         </label>)}</div>
         {form.errors.revision && <p role="alert" className="mt-3 text-sm text-red-700">{form.errors.revision}</p>}
         <div className="mt-5 flex gap-2"><button className={primary} disabled={form.processing}>Save draft</button><button type="button" className={secondary} onClick={close}>Cancel</button></div>

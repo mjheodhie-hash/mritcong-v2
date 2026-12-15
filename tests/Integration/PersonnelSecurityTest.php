@@ -410,6 +410,10 @@ final class PersonnelSecurityTest extends IntegrationTestCase
         self::assertStringContainsString('TEST ONLY extra recovery instructions',$content['body']);
         self::assertStringContainsString('can only be used once',$content['body']);
         self::assertStringContainsString('href="https://mritcong.example.com/reset-password/continue#token='.$token,$content['html']);
+        self::assertStringContainsString('Reset password</a>',$content['html']);
+        self::assertStringContainsString('max-width:600px',$content['html']);
+        self::assertStringContainsString('TEST ONLY heading',$content['html']);
+        self::assertStringNotContainsString('<!-- MRITCONG_ACTION -->',$content['html']);
         DB::table('email_template_versions')->where('id',$template)->update(['status'=>'retired','retired_at'=>now(),'updated_at'=>now()]);
         self::assertSame($content,app(\App\Services\CongressDelivery::class)->content($mail));
         $this->postJson('/forgot-password',['email'=>$this->committee->email])->assertOk()->assertJsonPath('message',$generic);
@@ -423,6 +427,10 @@ final class PersonnelSecurityTest extends IntegrationTestCase
         self::assertNull(app(\App\Services\CongressDelivery::class)->content($mail));
         $this->postJson('/forgot-password',['email'=>$this->committee->email])->assertOk()->assertJsonPath('message',$generic);
         $new=DB::table('email_messages')->where('kind','password_reset')->latest('id')->first();
+        $defaultContent=app(\App\Services\CongressDelivery::class)->content($new);
+        self::assertNotNull($defaultContent);
+        self::assertStringContainsString('Reset password</a>',$defaultContent['html']);
+        self::assertStringContainsString('max-width:600px',$defaultContent['html']);
         $data['token']=json_decode(\Illuminate\Support\Facades\Crypt::decryptString($new->payload_ciphertext),true,512,JSON_THROW_ON_ERROR)['token'];
         self::assertNotSame($token,$data['token']);
         $this->postJson('/reset-password',$data)->assertOk();

@@ -9,7 +9,7 @@ export function useRecordList<T>(rows:readonly T[], options:RecordOptions<T>, al
     const statuses=options.status?[...new Set([...rows.map(options.status),status])].filter(Boolean).sort():[];
     const field='min-w-0 w-full rounded-lg border border-input bg-card px-3 py-2 text-sm text-foreground';
     const filtered=query.trim()!==''||status!==''||sort!=='original';
-    const controls=<div className="my-3 space-y-2 rounded-xl border bg-muted/30 p-3">
+    const controls=<div className="mrit-record-filters my-3 space-y-2 rounded-xl border bg-muted/30 p-3">
       <fieldset disabled={disabled} className="grid min-w-0 items-end gap-2 sm:grid-cols-2 lg:grid-cols-4 disabled:opacity-60">
         <label className="block text-xs font-medium sm:col-span-2">Search {allPages?'records':'this page'}<span className="relative mt-1 block"><Search aria-hidden="true" className="absolute left-3 top-2.5 size-4 text-muted-foreground"/><input type="search" value={query} onChange={e=>setQuery(e.target.value)} className={field+' pl-9'} placeholder="Enter a name or reference"/></span></label>
         {options.status&&<ChoiceField label={filterLabel} value={status} options={[["",filterLabel==='Status'?'All statuses':'All types'],...statuses.map(v=>[v,v.replaceAll('_',' ').replace(/^./,c=>c.toUpperCase())] as const)]} onChange={setStatus}/>}
@@ -27,13 +27,13 @@ function ServerControls({filters,statuses,total,extra,filterLabel,disabled}:{fil
  const [draft,setDraft]=useState(filters);
  const path=usePage().url.split('?')[0];
  useLiveFilters(path,{...extra,...draft},{...extra,...filters},!disabled);
- const busy=JSON.stringify(draft)!==JSON.stringify(filters);
+ const busy=!disabled && Object.keys(draft).some(k=>draft[k as keyof ListFilters].trim()!==filters[k as keyof ListFilters].trim());
  const cls='mt-1 w-full rounded-lg border border-input bg-card px-3 py-2 text-sm text-foreground';
- return <form aria-busy={busy} className="my-3 space-y-2 rounded-xl border bg-muted/30 p-3" onSubmit={e=>e.preventDefault()}><fieldset disabled={disabled} className="grid min-w-0 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+ return <form aria-busy={busy} className="mrit-record-filters my-3 space-y-2 rounded-xl border bg-muted/30 p-3" onSubmit={e=>e.preventDefault()}><fieldset disabled={disabled} className="grid min-w-0 gap-2 sm:grid-cols-2 lg:grid-cols-4">
  <label className="text-xs font-medium sm:col-span-2">Search all records<input type="search" maxLength={150} className={cls} placeholder="e.g. Name or reference" value={draft.list_search} onChange={e=>setDraft(d=>({...d,list_search:e.target.value}))}/></label>
  <div className="sm:col-span-2"><ChoiceField label={filterLabel} value={draft.list_status} options={[["","All"],...statuses.map(s=>[s,s.replaceAll('_',' ').replace(/^./,c=>c.toUpperCase())] as const)]} onChange={v=>setDraft(d=>({...d,list_status:v}))}/></div>
  <div className="sm:col-span-2"><ChoiceField label="Sort by name" value={draft.list_sort} options={[["original","Original"],["asc","A–Z"],["desc","Z–A"]]} onChange={v=>setDraft(d=>({...d,list_sort:v}))}/></div></fieldset>
- <div className="flex flex-wrap items-center gap-2"><button disabled={disabled} type="button" className="rounded-lg border px-3 py-2 text-sm" onClick={()=>{const next={list_search:'',list_status:'',list_sort:'original'};setDraft(next);}}>Reset filters</button><p role="status" className="text-xs text-muted-foreground">{total} matching records across all pages.</p></div><p className="text-xs text-muted-foreground">Results update as you change filters.</p></form>;
+ <div className="flex flex-wrap items-center gap-2"><button disabled={disabled} type="button" className="rounded-lg border px-3 py-2 text-sm" onClick={()=>{const next={list_search:'',list_status:'',list_sort:'original'};setDraft(next);}}>Reset filters</button><p role="status" className="text-xs text-muted-foreground">{busy ? `${total} matching records for applied filters. New filters not applied yet.` : `${total} matching records across all pages.`}</p></div><p className="text-xs text-muted-foreground">Results update as you change filters.</p></form>;
 }
 export function serverRecordList<T>(page:{data:T[];total:number}|null,filters:ListFilters,statuses:string[],extra:Record<string,string>={},filterLabel='Status',disabled=false){
  return {visible:page?.data??[],controls:<ServerControls key={JSON.stringify(extra)} filters={filters} statuses={statuses} total={page?.total??0} extra={extra} filterLabel={filterLabel} disabled={disabled}/>};

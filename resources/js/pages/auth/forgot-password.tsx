@@ -15,7 +15,7 @@ export default function ForgotPassword({ status }: { status?: string }) {
             <Head title="Forgot password" />
 
             {status && (
-                <div className="mb-4 text-center text-sm font-medium text-green-600">
+                <div role="status" className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm font-medium text-emerald-900">
                     {status}
                 </div>
             )}
@@ -30,12 +30,15 @@ export default function ForgotPassword({ status }: { status?: string }) {
                                     id="email"
                                     type="email"
                                     name="email"
-                                    autoComplete="off"
+                                    autoComplete="email"
+                                    required
+                                    aria-invalid={!!errors.email}
+                                    aria-describedby={errors.email ? "forgot-email-error" : undefined}
                                     autoFocus
                                     placeholder="email@example.com"
                                 />
 
-                                <InputError message={errors.email} />
+                                <InputError id="forgot-email-error" message={errors.email} />
                             </div>
 
                             <div className="my-6 flex items-center justify-start">

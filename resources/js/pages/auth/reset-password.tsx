@@ -28,6 +28,7 @@ export default function ResetPassword({ passwordRules }: Props) {
     const { token,email } = credential;
     const [password, setPassword] = useState('');
     const [confirmation, setConfirmation] = useState('');
+    const mismatch = confirmation.length > 0 && confirmation !== password;
     const requirements = [
         ['8–128 characters', Array.from(password).length >= 8 && Array.from(password).length <= 128],
         ['Uppercase and lowercase letters', /\p{Lu}/u.test(password) && /\p{Ll}/u.test(password)],
@@ -91,6 +92,8 @@ export default function ResetPassword({ passwordRules }: Props) {
                             </Label>
                             <PasswordInput
                                 id="password_confirmation"
+                                aria-invalid={mismatch || !!errors.password_confirmation}
+                                aria-describedby={mismatch || errors.password_confirmation ? "reset-password-match" : undefined}
                                 name="password_confirmation"
                                 required
                                 value={confirmation}
@@ -101,7 +104,8 @@ export default function ResetPassword({ passwordRules }: Props) {
                                 passwordrules={passwordRules}
                             />
                             <InputError
-                                message={errors.password_confirmation}
+                                id="reset-password-match"
+                                message={mismatch ? "Passwords do not match. Enter the same password again." : errors.password_confirmation}
                                 className="mt-2"
                             />
                         </div>
@@ -116,7 +120,7 @@ export default function ResetPassword({ passwordRules }: Props) {
                         <Button
                             type="submit"
                             className="mt-4 w-full"
-                            disabled={processing}
+                            disabled={processing || mismatch}
                             data-test="reset-password-button"
                         >
                             {processing && <Spinner />}

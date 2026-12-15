@@ -338,3 +338,34 @@
 }
 @media(max-width:640px) { .mrit-workspace-header [data-slot=breadcrumb-list] { font-size:.75rem; } .mrit-setting-title { gap:.5rem; } }
 @media(prefers-reduced-motion:reduce) { [data-slot=dialog-content],[data-slot=dialog-overlay] { animation:none!important; } }
+
+/* Phase 14: shared responsive workflow presentation, using the published palette. */
+.mrit-nav-section { font-size:.72rem; font-weight:700; letter-spacing:.04em; text-align:start; }
+.mrit-nav-section:not(:disabled):hover { background:var(--accent); }
+.mrit-nav-section:disabled { cursor:default; }
+.mrit-nav-section svg { transition:transform 160ms ease; }
+#workspace-content { scroll-margin-top:5rem; }
+#workspace-content:focus { outline:none; }
+#workspace-content:focus-visible { outline:2px solid var(--ring); outline-offset:-2px; }
+.mrit-workspace-notice { position:relative; }
+.mrit-record-filters { background:color-mix(in srgb,var(--card) 88%,var(--muted)); }
+.mrit-record-filters fieldset { min-width:0; }
+.mrit-record-filters input[type=search] { min-height:2.5rem; }
+.mrit-registration-progress li { padding:.4rem; border-radius:.65rem; }
+.mrit-registration-progress li[aria-current=step] { background:var(--accent); }
+:is(.mrit-workspace,.mrit-public,.mrit-auth,.mrit-task-dialog) :is(input,select,textarea,[contenteditable=true]) { scroll-margin-block:6rem 2rem; }
+:is(.mrit-workspace,.mrit-public,.mrit-auth,.mrit-task-dialog) [contenteditable=true]:focus-visible { outline:2px solid var(--ring); outline-offset:-2px; }
+.mrit-workspace main > :is(header,section,form,article) { min-width:0; }
+.mrit-task-dialog { width:min(100% - 1.25rem,48rem); }
+.mrit-task-dialog [data-slot=dialog-header] { position:relative; }
+@media (max-width:640px) {
+  .mrit-workspace-header { align-items:center; }
+  .mrit-registration-progress { padding:.5rem; }
+  .mrit-registration-progress li { padding:.25rem .1rem; font-size:.7rem; }
+  .mrit-task-dialog { max-height:calc(100dvh - 1.25rem); }
+  :is(.mrit-workspace,.mrit-public,.mrit-auth,.mrit-task-dialog) :is(button[data-slot=button],a.mrit-workspace-action) { white-space:normal; min-height:2.75rem; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .mrit-nav-section svg,.mrit-registration-progress li { transition:none; }
+  .mrit-congress-hero::after { animation:none; }
+}

@@ -23,3 +23,15 @@
 | Recheck public challenge eligibility under current-edition lock | Reject stale/closed forms and changed evaluation/lookup authorization. |
 | Preserve retired snack routes and historical data | Existing entry-only rule; do not change business policy during verification. |
 | Keep schema and locked dependencies | Targeted fixes; unrelated redesign and load work deferred. |
+
+## Phase 14
+
+| Decision | Rationale |
+|---|---|
+| Continue from synchronized Phase 13 `0acf47b` | 264 tests and verified public production. |
+| Refine existing shared interface rather than replace the design system | Preserve published branding, familiar workflows and role permissions. |
+| Add collapsible navigation groups, keeping current group and desktop icon links available | Easier scanning without hiding active or authorized navigation. |
+| Pause camera on page departure/hidden state; refresh devices manually | Prevent abandoned streams and stale device errors; no background scanning or automatic attendance. |
+| Allow local sample names and reset placement | Reduce repetitive template setup; browser preview is approximate, issued PDF remains authoritative. |
+| Use a responsive HTML frame and reset action, preserve plaintext and stored version binding | Better email appearance without altering recipients, token, expiry, attachments or provider policy. Default text branding adds no remote assets; existing published logo remains optional. |
+| No schema, dependency, queue, recipient allowlist or production environment changes | Keep scope limited to UI and message presentation. |
