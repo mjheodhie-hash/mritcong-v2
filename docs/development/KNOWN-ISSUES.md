@@ -33,3 +33,9 @@ Earlier builder limitations and failed R2/R3 attempts are historical. User repor
 
 ## Phase 18 candidate follow-up
 Pending/on-hold same-fee competition amendments now have a controlled form and server endpoint, but runtime tests and acceptance not yet run. G01 remains partly open for approved entries and changed fees: do not reopen or manually edit approved records; owner must accept the limitation or request separately designed reconciliation. No automated evidence of true concurrent HTTP, actual failure or workload tests, inbox, camera, PDF fidelity, backup/restore or final release yet. See phase18/RELEASE-GATE.md.
+
+## Phase 19 follow-up
+
+Phase 18 automated gate and deployed candidate passed, including read-only sender authorization. New tests are scoped to isolated sequential service workload and simulated private file write failure, pending full execution. Parallel HTTP across sessions, actual provider/storage outage, operational backup/recovery evidence, G01 approved-entry decision, camera/browser/PDF/inbox and consolidated final acceptance remain outstanding. Do not assume 300 local sequential registrations establish simultaneous-user capacity. No reinstallation of older releases or QA recipient changes.
+
+G01 direction is now selected: separate approved-entry reopening and payment reconciliation design (phase19/APPROVED-COMPETITION-AMENDMENT-DESIGN.md). Current approved-entry edit guard stays active pending organizer policy and implementation.

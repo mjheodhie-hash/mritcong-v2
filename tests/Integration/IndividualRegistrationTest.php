@@ -437,6 +437,94 @@ final class IndividualRegistrationTest extends IntegrationTestCase
         Mail::assertNothingSent();Queue::assertNothingPushed();
     }
 
+    public function test_service_workload_reserves_exactly_300_places_and_reports_every_reference(): void
+    {
+        // Direct service calls: this is neither a browser/email verification test nor a parallel HTTP benchmark.
+        $total=300;
+        DB::table('congress_editions')->where('id',$this->edition)->update(['capacity'=>$total]);
+        DB::table('edition_settings')->where('id',$this->setting)->update(['regular_fee_centavos'=>0]);
+        DB::table('edition_payment_methods')->where('id',$this->method)->update(['is_active'=>false]);
+        $service=app(IndividualRegistration::class);
+        $c=$service->configuration();self::assertNotNull($c);
+        $payload=function(int $i):array {
+            $data=$this->details(['full_name'=>'TEST ONLY Workload Person '.$i,'email'=>'phase19-person-'.$i.'@example.invalid']);
+            unset($data['payment_method_id'],$data['payment_amount'],$data['payment_reference']);
+            return $data;
+        };
+        $expected=[];$durations=[];$start=hrtime(true);
+        for($i=1;$i<=$total;$i++){
+            $ticket=$service->ticket($c);$data=$payload($i);$t=hrtime(true);
+            $registration=$service->submit($data,$ticket,null);
+            $durations[]=(hrtime(true)-$t)/1000000;
+            self::assertSame('pending',$registration->status);
+            self::assertSame(0,(int)$registration->amount_due_centavos);
+            $expected[]=$registration->reference_code;
+            if($i===150){
+                // Same ticket is idempotent, independent ticket with an already used email must fail.
+                self::assertSame($registration->id,$service->submit($data,$ticket,null)->id);
+                try {
+                    $service->submit(array_replace($payload(999),['email'=>strtoupper($data['email'])]),$service->ticket($c),null);
+                    self::fail('Duplicate normalized attendee email accepted.');
+                } catch(ValidationException $ex){self::assertArrayHasKey('email',$ex->errors());}
+                $this->assertDatabaseCount('registrations',150);$this->assertDatabaseCount('participants',150);
+            }
+        }
+        $elapsed=(hrtime(true)-$start)/1000000;
+        try{$service->submit($payload(301),$service->ticket($c),null);self::fail('Capacity exceeded.');}
+        catch(ValidationException $ex){self::assertArrayHasKey('registration',$ex->errors());}
+        $this->assertDatabaseCount('registrations',$total);$this->assertDatabaseCount('participants',$total);
+        self::assertSame($total,(int)DB::table('registrations')->sum('participant_count'));
+        self::assertSame($total,(int)DB::table('registrations')->sum('free_slots'));
+        self::assertSame($total,DB::table('participants')->distinct()->count('email'));
+        self::assertCount($total,array_unique($expected));
+        $this->assertDatabaseCount('registration_files',0);$this->assertDatabaseCount('payment_claims',0);
+        $this->assertDatabaseCount('payment_transactions',0);$this->assertDatabaseCount('qr_credentials',0);
+        $this->adminBrowser();
+        $this->get('/dashboard')->assertOk()->assertInertia(fn($page)=>$page->where('registrationMetrics.registrations',$total)->where('registrationMetrics.pending',$total)->where('registrationMetrics.approvedAttendees',0));
+        $query='view=submissions&kind=individual&status=pending&per_page=50';
+        $pageRefs=[];
+        for($page=1;$page<=6;$page++){
+            $response=$this->get('/manage/reports?'.$query.'&page='.$page,['X-Inertia'=>'true','X-Inertia-Version'=>(string)app(\App\Http\Middleware\HandleInertiaRequests::class)->version(request())])->assertOk();
+            // Check the same list projection used by the CSV, without assuming a hidden field name.
+            self::assertSame($total,$response->json('props.rows.total'));
+            self::assertCount(50,$response->json('props.rows.data'));
+            foreach($response->json('props.rows.data') as $row)$pageRefs[]=$row['reference_code'];
+        }
+        $csv=$this->get('/manage/reports/csv?'.$query.'&columns[]=Reference')->assertOk()->streamedContent();
+        $lines=preg_split('/\r?\n/',trim($csv));
+        self::assertSame('Reference',array_shift($lines));
+        self::assertCount($total,$lines);self::assertCount($total,array_unique($lines));self::assertCount($total,array_unique($pageRefs));
+        sort($expected);sort($lines);sort($pageRefs);self::assertSame($expected,$lines);self::assertSame($expected,$pageRefs);
+        Mail::assertNothingSent();Queue::assertNothingPushed();
+        sort($durations,SORT_NUMERIC);
+        fwrite(STDOUT,sprintf("\nPhase 19 isolated sequential workload: %d registrations; elapsed %.1f ms; median service %.1f ms; p95 service %.1f ms; peak process memory %.1f MiB (not production capacity).\n",$total,$elapsed,$durations[149],$durations[284],memory_get_peak_usage(true)/1048576));
+    }
+
+    public function test_receipt_write_failure_rolls_back_registration_and_allows_safe_retry(): void
+    {
+        $service=app(IndividualRegistration::class);$c=$service->configuration();self::assertNotNull($c);
+        $ticket=$service->ticket($c);
+        $before=DB::table('registration_counters')->where('kind','individual')->value('last_number');
+        $manager=Storage::getFacadeRoot();
+        $disk=\Mockery::mock(\Illuminate\Filesystem\FilesystemAdapter::class);
+        $disk->shouldReceive('put')->once()->withArgs(fn($path,$bytes)=>str_starts_with($path,'registration-receipts/')&&is_string($bytes)&&strlen($bytes)>0)->andReturn(false);
+        $disk->shouldReceive('delete')->once()->withArgs(fn($path)=>str_starts_with($path,'registration-receipts/'))->andReturn(true);
+        Storage::shouldReceive('disk')->with('local')->andReturn($disk);
+        try{
+            try{$service->submit($this->details(),$ticket,$this->receipt());self::fail('Submission survived a failed receipt write.');}
+            catch(ValidationException $ex){self::assertArrayHasKey('receipt',$ex->errors());}
+            foreach(['registrations','participants','registration_files','registration_policy_acknowledgments','payment_claims','payment_transactions','qr_credentials','email_messages'] as $table)$this->assertDatabaseCount($table,0);
+            self::assertSame($before,DB::table('registration_counters')->where('kind','individual')->value('last_number'));
+        } finally {Storage::swap($manager);}
+        $registration=$service->submit($this->details(),$ticket,$this->receipt());
+        $this->assertDatabaseCount('registrations',1);$this->assertDatabaseCount('participants',1);$this->assertDatabaseCount('payment_claims',1);
+        $file=DB::table('registration_files')->where('registration_id',$registration->id)->sole();
+        Storage::disk('local')->assertExists($file->storage_path);
+        self::assertSame($file->sha256,hash('sha256',Storage::disk('local')->get($file->storage_path)));
+        self::assertSame($registration->id,$service->submit($this->details(),$ticket,$this->receipt())->id);
+        $this->assertDatabaseCount('registration_files',1);Mail::assertNothingSent();Queue::assertNothingPushed();
+    }
+
     public function test_review_requires_authorization_and_verified_transaction_and_prevents_repeat_approval(): void
     {
         $r=$this->submit();

@@ -52,4 +52,4 @@ A__ | I/P/L | | | | | NOT RUN | | | |
 2. Review every row with owner. Resolve blockers; any justified N/A or deferred non-blocking item documented with owner, risk and due date. Do not mark unverified work passed.
 3. Verify the limited G01 implementation and explicitly accept the approved-entry/payment-changing restriction or commission a separate reconciliation workflow. Confirm public access and operational Brevo without MRITCONG_QA_RECIPIENTS, unchanged historical records and intended production config.
 4. Owner approval: ____; date/time: ____; exceptions/action owners: ____; actual backup/restore evidence: ____.
-5. **Stop after Phase 18 until owner explicitly approves Phase 19.**
+5. Owner subsequently requested remaining technical development first and the consolidated manual matrix last. The test-only Phase 19 assurance candidate may precede manual acceptance; no official release or unverified PASS. See [Phase 19](../phase19/TECHNICAL-ASSURANCE.md).
