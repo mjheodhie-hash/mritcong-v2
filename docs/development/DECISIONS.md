@@ -62,3 +62,7 @@
 | Preserve QA-only test fixtures; no production recipient list | Production operational mode, guardrails and cutoff are retained. No dependency/schema/env changes. |
 
 - Phase 17 is deliberately documentation-only from the verified Phase 16 checkpoint. Editable domain ERD is a source-based map, not an introspected hosted schema. Prior local regression results are not newly executed tests. G01 post-submission competition roster correction decision remains outstanding, with separate controlled design/test plan; no direct edit workaround. Official acceptance after Phase 18 and explicit user approval before Phase 19.
+
+## Phase 18 candidate decisions
+- Amend pending/on-hold competition rosters only; same event, institution, approved attendee and unchanged amount due. Reason, private authorization PDF, revision check and edition lock, audit actor/member references/policy hashes; preserve originals and require fresh review. Do not reopen approved entries or reconcile changed payments without separate design and explicit approval.
+- Keep no new schema/dependencies/config; no operational message merely for amendment. Final decision uses existing authorized workflow delivery. Do not claim release without actual local gate, backup/restore and owner sign-off.

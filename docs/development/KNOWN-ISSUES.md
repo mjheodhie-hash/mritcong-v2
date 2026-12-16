@@ -30,3 +30,6 @@
 ## Phase 17 reconciliation
 
 Earlier builder limitations and failed R2/R3 attempts are historical. User reported final Phase 16 R4 full runtime gate passing (284 Pest tests/8,800 assertions); active deployment SUCCESS, three HTTP 200. Phase 17 has no runtime changes. Remaining acceptance gaps are consolidated in [traceability](phase17/TRACEABILITY.md) and [Phase 18 matrix](phase17/PHASE18-ACCEPTANCE.md). All Phase 18 rows deliberately start NOT RUN; earlier smoke/regression evidence is not manual sign-off. G01 competition post-submission in-place roster change remains open: owner decision and controlled implementation/test if required, or documented reject/re-register acceptance. No schema workaround, no QA recipient allowlist, no production synthetic writes.
+
+## Phase 18 candidate follow-up
+Pending/on-hold same-fee competition amendments now have a controlled form and server endpoint, but runtime tests and acceptance not yet run. G01 remains partly open for approved entries and changed fees: do not reopen or manually edit approved records; owner must accept the limitation or request separately designed reconciliation. No automated evidence of true concurrent HTTP, actual failure or workload tests, inbox, camera, PDF fidelity, backup/restore or final release yet. See phase18/RELEASE-GATE.md.

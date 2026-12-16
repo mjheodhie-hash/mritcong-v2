@@ -17,7 +17,7 @@ final class FunctionalBoundaryTest extends IntegrationTestCase
         foreach (['/dashboard','/manage/registrations','/manage/competitions','/manage/attendance','/manage/evaluation','/manage/certificates','/manage/reports','/admin/audit-logs','/manage/audit-logs','/admin/system-customization','/settings/profile'] as $url) {
             $this->getJson($url)->assertUnauthorized();
         }
-        foreach (['/manage/registrations/1/review','/manage/competitions/1/review','/manage/attendance/scan','/manage/evaluation/publish','/manage/certificates/1/issue','/admin/system-customization'] as $url) {
+        foreach (['/manage/registrations/1/review','/manage/competitions/1/review','/manage/competitions/1/roster-correction','/manage/attendance/scan','/manage/evaluation/publish','/manage/certificates/1/issue','/admin/system-customization'] as $url) {
             $this->postJson($url,[])->assertUnauthorized();
         }
         foreach (['registrations','competition_registrations','attendance_records','evaluation_submissions','certificates','email_messages'] as $table) {

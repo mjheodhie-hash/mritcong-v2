@@ -25,3 +25,7 @@ User-reported R4 isolated regression: 150 unit (1,547 assertions), 134 integrati
 ## Phase 17 documentation candidate
 
 See [Phase 17 handover index](phase17/README.md). Documentation, data model/diagrams, user guide, operational runbook, test evidence, demonstration, requirement traceability and consolidated Phase 18 acceptance. No runtime code, schema, dependency, config, mail or hosted data changes. G01 controlled post-submission competition roster change remains open for owner resolution; no unsupported workflow claimed. Actual browser/phone/accessibility/PDF/inbox, parallel load/failure and backup/restore evidence remain pending. Phase 19 blocked until Phase 18 manual acceptance and explicit user approval.
+
+## Phase 18 candidate
+
+Phase 17 synchronized at `07dbd18aac4eeb914a90d292e5aaa81a6551fbf9`; user-reported active Railway deployment `7422148c-6628-42c5-a629-c416dfd2ede7` SUCCESS and /up, /, /login HTTP 200. Phase 18 adds authorized pending/on-hold competition roster additions and replacements with revision check, PDF authorization, preserved history and fresh review. Same-fee only; approved entries cannot reopen. Full runtime regression, backup/restore, consolidated manual acceptance and owner approval remain pending; no new migrations/dependencies/variables. See [Phase 18 release gate](phase18/RELEASE-GATE.md).

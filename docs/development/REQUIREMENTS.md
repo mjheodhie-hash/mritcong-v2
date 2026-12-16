@@ -43,3 +43,6 @@ Consent wording (Phase 16 revision): initial guest agreement reads “I agree to
 ## Phase 17 traceability and acceptance
 
 [Requirements traceability](phase17/TRACEABILITY.md) maps the requested workflows to Phase 16 source/automated evidence and the remaining acceptance rows, including the initial "I agree" vs final "I confirm… acknowledge" distinction. User-approved scope for any in-place competition roster changes remains a release decision; do not claim it is implemented. [Phase 18 acceptance](phase17/PHASE18-ACCEPTANCE.md) records evidence per scenario; avoid synthetic production writes and fake live email.
+
+## Phase 18 candidate scope
+Controlled current-edition pending/on-hold competition roster additions/replacements require same-institution approved attendees, unchanged payable amount, current privacy acknowledgment evidence, reason, confirmation, stale-revision prevention, append-only history and fresh review. No ordinary config reason prompt. Approved-entry reopening and payment-changing amendments remain explicit restricted scope; do not certify that workflow as implemented. Retain all earlier guest/privacy/audit/report/bulk/email requirements and verify with A01–A33.

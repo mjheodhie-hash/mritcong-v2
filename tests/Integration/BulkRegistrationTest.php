@@ -622,14 +622,15 @@ final class BulkRegistrationTest extends IntegrationTestCase
 
     public static function coachModes(): array
     {
-        return ['no coach'=>['none'], 'verified self entry'=>['none',null,'self'], 'separate coach'=>['separate'], 'counted coach'=>['counted'], 'paid individual'=>['none','per_entry'], 'paid counted coach'=>['counted','per_contestant'], 'required documents and Drive'=>['none',null,'documents'], 'internal documented competition'=>['none',null,'internal'], 'rejected competition notice'=>['none',null,'reject']];
+        return ['no coach'=>['none'], 'verified self entry'=>['none',null,'self'], 'separate coach'=>['separate'], 'counted coach'=>['counted'], 'paid individual'=>['none','per_entry'], 'paid counted coach'=>['counted','per_contestant'], 'required documents and Drive'=>['none',null,'documents'], 'internal documented competition'=>['none',null,'internal'], 'rejected competition notice'=>['none',null,'reject'], 'authorized roster correction'=>['none',null,'correction'], 'paid roster fee guard'=>['none','per_contestant','paid-correction']];
     }
 
     #[\PHPUnit\Framework\Attributes\DataProvider('coachModes')]
     public function test_competition_links_only_approved_attendees_and_enforces_version_and_roles(string $mode, ?string $feeBasis=null, ?string $scenario=null): void
     {
         $hasCoach=$mode!=='none';$counted=$mode==='counted';$paid=$feeBasis!==null;$internal=$scenario==='internal';$documents=$scenario==='documents';$base=$internal?'/manage/competitions/internal':'/register/competition';$sessionKey='mritcong.competition.agreement'.($internal?'.internal':'');
-        if($hasCoach)DB::table('congress_editions')->where('id',$this->edition)->update(['capacity'=>2]);
+        $correctionScenario=in_array($scenario,['correction','paid-correction'],true);
+        if($hasCoach||$correctionScenario)DB::table('congress_editions')->where('id',$this->edition)->update(['capacity'=>$correctionScenario?3:2]);
         if ($paid && $counted) DB::table('edition_payment_methods')->where('id',$this->method)->update(['method_type'=>'cash','provider_name'=>'TEST ONLY in-person receipt','account_name'=>null,'account_number'=>null]);
         $r=$this->submit();$p=DB::table('participants')->where('registration_id',$r->id)->sole();$claim=DB::table('payment_claims')->where('registration_id',$r->id)->sole();
         $content='TEST ONLY representative privacy notice';DB::table('privacy_policies')->insert(['audience'=>'representative','version'=>1,'title'=>'TEST ONLY representative','content'=>$content,'content_hash'=>hash('sha256',$content),'status'=>'published','created_by'=>$this->admin,'published_by'=>$this->admin,'published_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);
@@ -642,7 +643,7 @@ final class BulkRegistrationTest extends IntegrationTestCase
             $coach=DB::table('participants')->where('registration_id',$cr->id)->sole();$cc=DB::table('payment_claims')->where('registration_id',$cr->id)->sole();
             $this->postJson('/manage/registrations/'.$cr->id.'/review',['claim_id'=>$cc->id,'decision'=>'approved','reason'=>'TEST ONLY verified','verified_reference'=>'TESTONLY002','verified_amount'=>'500.00','verified_paid_at'=>now()->setTimezone('Asia/Manila')->subMinute()->format('Y-m-d\TH:i'),'confirmed'=>true])->assertRedirect();
         }
-        $data=['title'=>'TEST ONLY competition','format'=>$counted?'team':'individual','min_members'=>$counted?2:1,'max_members'=>$counted?2:1,'coach_mode'=>$mode,'coach_required'=>$hasCoach,'entry_capacity'=>2,'opens'=>now()->setTimezone('Asia/Manila')->subHour()->format('Y-m-d\TH:i'),'closes'=>now()->setTimezone('Asia/Manila')->addHours(2)->format('Y-m-d\TH:i'),'mechanics'=>'TEST ONLY approved mechanics','terms'=>'TEST ONLY terms','refund'=>'TEST ONLY no additional fee','expected_version'=>0,'free_confirmed'=>true,'confirmed'=>true];
+        $data=['title'=>'TEST ONLY competition','format'=>($counted||$correctionScenario)?'team':'individual','min_members'=>$counted?2:1,'max_members'=>($counted||$correctionScenario)?2:1,'coach_mode'=>$mode,'coach_required'=>$hasCoach,'entry_capacity'=>2,'opens'=>now()->setTimezone('Asia/Manila')->subHour()->format('Y-m-d\TH:i'),'closes'=>now()->setTimezone('Asia/Manila')->addHours(2)->format('Y-m-d\TH:i'),'mechanics'=>'TEST ONLY approved mechanics','terms'=>'TEST ONLY terms','refund'=>'TEST ONLY no additional fee','expected_version'=>0,'free_confirmed'=>true,'confirmed'=>true];
         if($paid){$data['fee_amount']='125.50';$data['fee_basis']=$feeBasis;}if($documents){$data['requirements']=['document','image','image_1','spreadsheet','drive_video','drive_video_1'];$data['requirement_labels']=['document'=>'TEST ONLY endorsement','image'=>'TEST ONLY team photo','image_1'=>'TEST ONLY group photo','drive_video_1'=>'TEST ONLY demo link','spreadsheet'=>'TEST ONLY roster','drive_video'=>'TEST ONLY pitch deck'];}
         $this->postJson('/manage/competitions/publish',array_replace($data,['format'=>'individual','min_members'=>1,'max_members'=>2]))->assertUnprocessable();$this->postJson('/manage/competitions/publish',$data)->assertRedirect('/manage/competitions');
         $cv=DB::table('competition_versions')->sole();if($documents)self::assertSame('TEST ONLY pitch deck',json_decode($cv->submission_requirements,true)['drive_video']);self::assertSame($paid?12550:0,(int)$cv->fee_centavos);self::assertSame($feeBasis??'per_entry',$cv->fee_basis);self::assertSame($mode,$cv->coach_mode);self::assertSame($hasCoach,(bool)$cv->coach_required);DB::table('edition_settings')->where('id',$this->setting)->update(['participant_fields'=>json_encode([['scope'=>'competition','label'=>'TEST ONLY entry question','type'=>'short_text','required'=>true,'placeholder'=>'','options'=>[]]]),'public_competition_enabled'=>!$internal,'internal_competition_enabled'=>$internal,'competition_opens_at'=>now()->subHour(),'competition_closes_at'=>now()->addHours(2)]);
@@ -659,7 +660,7 @@ final class BulkRegistrationTest extends IntegrationTestCase
         $agreement=['version_id'=>$cv->id,'revision'=>$m[1],'privacy'=>true,'representative'=>true,'terms'=>true,'refund'=>true,'authority'=>true];
         $this->postJson($base.'/acknowledge',array_replace($agreement,['authority'=>false]))->assertUnprocessable();$this->postJson($base.'/acknowledge',$agreement)->assertRedirect($base);
         $session=$this->app['session']->driver();$ticket=$session->get($sessionKey);self::assertIsArray($ticket);$this->withCookie($session->getName(),$session->getId())->withCredentials();
-        $entry=['final_agreement'=>true,'additional_answers'=>['q0'=>'Sample entry answer'],'ticket_key'=>$ticket['key'],'contact_name'=>'TEST ONLY representative','contact_email'=>'contestant@example.invalid','contact_number'=>'09000000000','codes'=>[$code],'coach_code'=>$coachCode,'team_name'=>$counted?'TEST ONLY team':null];
+        $entry=['final_agreement'=>true,'additional_answers'=>['q0'=>'Sample entry answer'],'ticket_key'=>$ticket['key'],'contact_name'=>'TEST ONLY representative','contact_email'=>'contestant@example.invalid','contact_number'=>'09000000000','codes'=>[$code],'coach_code'=>$coachCode,'team_name'=>($counted||$correctionScenario)?'TEST ONLY team':null];
         if (!$internal && !$hasCoach && !$paid && !$documents && $scenario===null) {
             $this->postJson($base,array_replace($entry,['contact_number'=>'not a number']))->assertUnprocessable()->assertJsonValidationErrors('contact_number');
             $this->assertDatabaseCount('competition_registrations',0);
@@ -718,6 +719,87 @@ final class BulkRegistrationTest extends IntegrationTestCase
             $this->postJson($base,$retry)->assertUnprocessable();
         }
         $this->assertDatabaseCount('competition_registrations',1);
+        if($correctionScenario){
+            // Use the same real registration, payment, role and identity paths as the other scenarios.
+            $newCodes=[];$newParticipants=[];
+            $this->adminBrowser();
+            for($n=2;$n<=3;$n++){
+                $service=app(IndividualRegistration::class);$config=$service->configuration();self::assertNotNull($config);
+                $new=$service->submit($this->details(['full_name'=>'TEST ONLY correction member '.$n,'email'=>'correction'.$n.'@example.invalid','payment_reference'=>'CORRECT00'.$n]),$service->ticket($config),UploadedFile::fake()->image('correction'.$n.'.png',128+$n,128));
+                $newClaim=DB::table('payment_claims')->where('registration_id',$new->id)->sole();
+                $this->postJson('/manage/registrations/'.$new->id.'/review',['claim_id'=>$newClaim->id,'decision'=>'approved','reason'=>'TEST ONLY payment verified','verified_reference'=>'CORRECT00'.$n,'verified_amount'=>'500.00','verified_paid_at'=>now()->setTimezone('Asia/Manila')->subMinute()->format('Y-m-d\TH:i'),'confirmed'=>true])->assertRedirect();
+                $np=DB::table('participants')->where('registration_id',$new->id)->sole();$newParticipants[]=$np->id;
+                $newCodes[]=DB::table('attendee_identities')->where('participant_id',$np->id)->sole()->attendee_code;
+            }
+            $url='/manage/competitions/'.$x->id.'/roster-correction';$reviewUrl='/manage/competitions/'.$x->id.'/review';
+            $this->postJson($url,[])->assertForbidden();
+            $registrationActor=DB::table('users')->insertGetId(['name'=>'TEST ONLY registration committee','email'=>'correction-registration@example.invalid','password'=>Hash::make('Integration-only!42'),'email_verified_at'=>now(),'account_type'=>'committee','is_active'=>true,'created_at'=>now(),'updated_at'=>now()]);
+            DB::table('edition_memberships')->insert(['user_id'=>$registrationActor,'congress_edition_id'=>$this->edition,'committee_role'=>'registration_committee','is_active'=>true,'assigned_by'=>$this->admin,'activated_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);
+            $this->adminBrowser($registrationActor);$this->postJson($url,[])->assertForbidden();
+            $this->adminBrowser($committee);
+            $headers=['X-Inertia'=>'true','X-Inertia-Version'=>(string)app(\App\Http\Middleware\HandleInertiaRequests::class)->version(request())];
+            $current=fn()=>$this->get('/manage/competitions',$headers)->assertOk()->json('props.entries.data.0');
+            $before=$current();self::assertCount(1,$before['roster_members']);
+            $pdf=fn()=>UploadedFile::fake()->createWithContent('amendment.pdf',"%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n");
+            $data=['revision'=>$before['roster_revision'],'operation'=>'add','role'=>'contestant','attendee_code'=>$newCodes[0],'reason'=>'TEST ONLY authorized roster addition','confirmed'=>true];
+            $submitCorrection=fn($body,$file=null)=>$this->post($url,$body+['evidence'=>$file??$pdf()],['Accept'=>'application/json']);
+            if($paid){
+                $claim=DB::table('competition_payment_claims')->where('competition_registration_id',$x->id)->sole();
+                $submitCorrection($data)->assertUnprocessable()->assertJsonValidationErrors('operation');
+                $this->assertDatabaseCount('competition_members',1);$this->assertDatabaseCount('competition_submissions',1);
+                $this->assertDatabaseHas('competition_registrations',['id'=>$x->id,'status'=>'pending','amount_due_centavos'=>12550]);
+                $this->assertDatabaseHas('competition_payment_claims',['id'=>$claim->id,'status'=>'pending','submitted_amount_centavos'=>12550]);
+                $submitCorrection(array_replace($data,['operation'=>'replace','old_member'=>$before['roster_members'][0]['id'],'reason'=>'TEST ONLY same-fee replacement']))->assertRedirect('/manage/competitions');
+                $this->assertDatabaseHas('competition_registrations',['id'=>$x->id,'status'=>'on_hold','amount_due_centavos'=>12550]);
+                $this->assertDatabaseHas('competition_payment_claims',['id'=>$claim->id,'status'=>'pending','submitted_amount_centavos'=>12550]);
+                $this->assertDatabaseCount('competition_payment_allocations',0);
+                $this->assertDatabaseCount('competition_submissions',2);
+                $this->assertDatabaseCount('competition_members',2);
+                $this->assertDatabaseCount('competition_attendee_identities',0);
+                $this->assertDatabaseCount('email_messages',0);Mail::assertNothingSent();
+                return;
+            }
+            $submitCorrection(array_replace($data,['confirmed'=>false]))->assertUnprocessable()->assertJsonValidationErrors('confirmed');
+            $submitCorrection(array_replace($data,['reason'=>'short']))->assertUnprocessable()->assertJsonValidationErrors('reason');
+            $submitCorrection(array_replace($data,['revision'=>str_repeat('0',64)]))->assertUnprocessable()->assertJsonValidationErrors('revision');
+            $submitCorrection(array_replace($data,['attendee_code'=>'ATT-NOT-FOUND']))->assertUnprocessable()->assertJsonValidationErrors('attendee_code');
+            $submitCorrection(array_replace($data,['attendee_code'=>DB::table('attendee_identities')->where('participant_id',$p->id)->sole()->attendee_code]))->assertUnprocessable()->assertJsonValidationErrors('attendee_code');
+            $submitCorrection($data,UploadedFile::fake()->image('not-pdf.png'))->assertUnprocessable()->assertJsonValidationErrors('evidence');
+            $this->assertDatabaseCount('competition_members',1);$this->assertDatabaseCount('competition_submissions',0);
+            $submitCorrection($data)->assertRedirect('/manage/competitions');
+            $this->assertDatabaseHas('competition_registrations',['id'=>$x->id,'status'=>'on_hold','amount_due_centavos'=>0]);
+            $afterAdd=$current();self::assertCount(2,$afterAdd['roster_members']);self::assertNotSame($before['roster_revision'],$afterAdd['roster_revision']);
+            $submitCorrection($data)->assertUnprocessable()->assertJsonValidationErrors('revision');
+            $submitCorrection(array_replace($data,['revision'=>$afterAdd['roster_revision'],'attendee_code'=>$newCodes[1]]))->assertUnprocessable()->assertJsonValidationErrors('operation');
+            $old=$before['roster_members'][0]['id'];
+            $replacement=array_replace($data,['revision'=>$afterAdd['roster_revision'],'operation'=>'replace','old_member'=>$old,'attendee_code'=>$newCodes[1],'reason'=>'TEST ONLY authorized roster replacement']);
+            $submitCorrection(array_replace($replacement,['old_member'=>$old+10000]))->assertUnprocessable()->assertJsonValidationErrors('old_member');
+            $submitCorrection($replacement)->assertRedirect('/manage/competitions');
+            $this->assertDatabaseHas('competition_members',['id'=>$old,'removed_by'=>$committee,'removal_reason'=>$replacement['reason']]);
+            self::assertNotNull(DB::table('competition_members')->where('id',$old)->value('removed_at'));
+            $after=$current();self::assertCount(2,$after['roster_members']);self::assertCount(2,$after['roster_history']);
+            self::assertSame(2,DB::table('audit_logs')->where('action','competition.roster_corrected')->where('actor_user_id',$committee)->count());
+            $this->assertDatabaseCount('competition_members',3);$this->assertDatabaseCount('competition_policy_acknowledgments',2);
+            $this->assertDatabaseCount('competition_payment_allocations',0);$this->assertDatabaseCount('competition_attendee_identities',0);
+            $approval=['decision'=>'approved','confirmed'=>true,'documents_confirmed'=>true,'roster_revision'=>$afterAdd['roster_revision']];
+            $this->postJson($reviewUrl,$approval)->assertUnprocessable()->assertJsonValidationErrors('decision');
+            $approval['roster_revision']=$after['roster_revision'];
+            $this->postJson($reviewUrl,array_replace($approval,['documents_confirmed'=>false]))->assertUnprocessable()->assertJsonValidationErrors('documents_confirmed');
+            $evidence=DB::table('competition_submissions')->where('competition_registration_id',$x->id)->first();$bytes=Storage::disk('local')->get($evidence->storage_path);
+            $this->get('/manage/competitions/'.$x->id.'/submission/'.$evidence->id)->assertOk();
+            Storage::disk('local')->put($evidence->storage_path,'tampered');
+            $this->postJson($reviewUrl,$approval)->assertUnprocessable()->assertJsonValidationErrors('documents_confirmed');
+            Storage::disk('local')->put($evidence->storage_path,$bytes);
+            $this->postJson($reviewUrl,$approval)->assertRedirect('/manage/competitions');
+            $this->assertDatabaseHas('competition_registrations',['id'=>$x->id,'status'=>'approved']);
+            self::assertEqualsCanonicalizing($newParticipants,DB::table('competition_members')->where('competition_registration_id',$x->id)->whereNull('removed_at')->pluck('participant_id')->all());
+            $this->assertDatabaseCount('competition_attendee_identities',2);
+            $this->assertDatabaseCount('participants',3);$this->assertDatabaseCount('attendee_identities',3);
+            $submitCorrection($replacement)->assertStatus(409);$this->assertDatabaseCount('competition_members',3);
+            self::assertSame(2,DB::table('competition_submissions')->where('review_status','verified')->count());
+            $this->assertDatabaseCount('email_messages',0);Mail::assertNothingSent();
+            return;
+        }
         $this->adminBrowser();$decision=['decision'=>'approved','confirmed'=>true,'reason'=>'TEST ONLY mechanics verified'];$this->postJson('/manage/competitions/'.$x->id.'/review',$decision)->assertForbidden();$this->adminBrowser($committee);
         if($paid){
             $claim=DB::table('competition_payment_claims')->sole();$file=DB::table('competition_submissions')->sole();self::assertSame('pending',$claim->status);self::assertSame(12550,(int)$claim->submitted_amount_centavos);Storage::disk('local')->assertExists($file->storage_path);

@@ -18,7 +18,7 @@ Each row starts NOT RUN. Record PASS, FAIL, NOT RUN or N/A with reason and real 
 | A09 | I | Latest 8-column XLSX/CSV, valid 2/30 rows, role-specific data, missing column/email/mobile, formula/type/size errors; prior evidence readable; common school/address. | NOT RUN |
 | A10 | I | Repeat representative allowed, normalized duplicates within/across active registrations, stale preview blocked, distinct same names not alone duplicate, no record leak, capacity counts slots. | NOT RUN |
 | A11 | I | Paid proof and actual transaction independently verified; free no payment; duplicate/mismatch refused; meaningful decisions, review once; documented exception, no walk-in. | NOT RUN |
-| A12 | I | Authorized correction/replacement reasons/evidence, before/after actor/history, revoke old credential, no attendance/certificate transfer; routine config no extra reason; G01 owner decision. | NOT RUN |
+| A12 | I | Authorized correction/replacement reasons/evidence, before/after actor/history, revoke old credential, no attendance/certificate transfer; routine config no extra reason; see A31–A33. | NOT RUN |
 | A13 | I | Every approved active bulk member gets personal fake-outbox confirmation/QR and representative separate; retries no duplicate; old identity blocked. | NOT RUN |
 | A14 | I/P | Event cards/mechanics/fees and per-event availability, confirmed attendee instruction, eligible self-entry or authorized member/coach codes. | NOT RUN |
 | A15 | I | Unapproved/wrong member/event/role, duplicates, size/coach limit, missing document, separate payment, eligibility changed before review blocked. | NOT RUN |
@@ -38,6 +38,10 @@ Each row starts NOT RUN. Record PASS, FAIL, NOT RUN or N/A with reason and real 
 | A29 | I | Simulated storage missing/unwritable, provider/network timeout, invalid upload, worker lease: coherent records and no secret leak/unsafe retry; recovery preview and controlled restore. | NOT RUN |
 | A30 | I/P | Authorized DB/volume backup inventory/hash/date, protected key custody, isolated restore with egress disabled, records/file-reference consistency, actual recovery time/point and rollback plan. No production restore drill. | NOT RUN |
 
+| A31 | I | Competition Committee corrects pending/on-hold same-fee roster: add and replace, approved identity and same school, PDF, reason, explicit confirmation, old row preserved, private files/history, hold and fresh review. No attendee count or fee changes. | NOT RUN |
+| A32 | I | Unauthorized, wrong edition/institution, duplicate, limits, stale revision/replay, missing/tampered PDF, original document validity, paid fee-changing, already approved/allocated/closed entry, two-session approval vs correction; no partial change or duplicate delivery. | NOT RUN |
+| A33 | I/P | Correction modal keyboard/mobile, current roster and reason history accurately shown, original review and final decision mail; verify approved-entry limitation with organizer explicitly. Production read-only only unless separately authorized. | NOT RUN |
+
 ## Result log (copy per scenario)
 ID | context | commit/deployment | synthetic ID/input (no personal data) | expected | actual | PASS/FAIL/NOT RUN/N/A | redacted evidence | tester/time | issue | retest
 ---|---|---|---|---|---|---|---|---|---|---
@@ -46,6 +50,6 @@ A__ | I/P/L | | | | | NOT RUN | | | |
 ## Release decision
 1. Runtime gates for any source changes and docs integrity gates passed; exact deployed commit verified.
 2. Review every row with owner. Resolve blockers; any justified N/A or deferred non-blocking item documented with owner, risk and due date. Do not mark unverified work passed.
-3. Decide G01 and implement/test if controlled competition edits required. Confirm public access and operational Brevo without MRITCONG_QA_RECIPIENTS, unchanged historical records and intended production config.
+3. Verify the limited G01 implementation and explicitly accept the approved-entry/payment-changing restriction or commission a separate reconciliation workflow. Confirm public access and operational Brevo without MRITCONG_QA_RECIPIENTS, unchanged historical records and intended production config.
 4. Owner approval: ____; date/time: ____; exceptions/action owners: ____; actual backup/restore evidence: ____.
 5. **Stop after Phase 18 until owner explicitly approves Phase 19.**

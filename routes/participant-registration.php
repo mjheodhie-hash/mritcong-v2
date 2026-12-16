@@ -154,5 +154,6 @@ Route::middleware(['auth','verified','can:mritcong.workspace'])->prefix('manage/
     Route::post('/publish',[\App\Http\Controllers\CompetitionController::class,'publish'])->middleware(['can:mritcong.admin','throttle:6,1,competition-publish:']);
     Route::post('/{participant}/access',[\App\Http\Controllers\CompetitionController::class,'issue'])->whereNumber('participant')->middleware('throttle:60,1,competition-access:');
     Route::get('/{entry}/receipt',[\App\Http\Controllers\CompetitionController::class,'receipt'])->whereNumber('entry')->middleware('throttle:60,1,competition-receipt:');
+    Route::post('/{entry}/roster-correction',[\App\Http\Controllers\CompetitionController::class,'correctRoster'])->whereNumber('entry')->middleware('throttle:20,1,competition-roster-correction:');
     Route::post('/{entry}/review',[\App\Http\Controllers\CompetitionController::class,'review'])->whereNumber('entry')->middleware('throttle:30,1,competition-review:');
 });
