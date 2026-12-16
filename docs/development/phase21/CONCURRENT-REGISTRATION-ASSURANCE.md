@@ -1,0 +1,38 @@
+# Phase 21 — concurrent registration assurance (local candidate)
+
+## Starting checkpoint and owner direction
+
+Local Phase 20 commit `7ed35f31623e59b626a6ad1e31b10dcfb5088abe`, branch `feature/post-defense-redevelopment`, two commits ahead of remote/deployed Phase 18 `67e4fec32680eeae3062d1c14934113ac0da557d`. User terminal evidence records Phase 20 passing 150 unit tests (1,547 assertions) + 141 integration tests (8,621 assertions) = 291 tests / 10,168 assertions, 37 compiled Blade views, isolated schema restore, frontend build/types and 27 presentation cases. The prior installer printed a duplicate ForegroundColor parameter error after successfully staging all 20 paths; the subsequent exact manifest/index integrity checks and user local commit succeeded. Phase 21 fixes that terminal installer defect without modifying Phase 20 runtime source. Production read-only readiness was reported: PostgreSQL 17.12, 26 migrations, one active verified administrator, zero queued jobs and pending/sending/retry-wait/uncertain emails, Phase 20 table absent; Railway SUCCESS, /up, / and /login HTTP 200.
+
+Owner requested to continue development rather than begin temporary production maintenance and backup/recovery now. This defers those production gates, not a claim that they passed. Phase 21 is test/documentation-only; no new migration, dependencies, live email, production access/configuration changes, or production data writes. Keep the existing public deployment as-is. Do not push this branch as an ordinary auto-deployment: the earlier Phase 20 migration remains unapplied.
+
+## New guarded concurrent test
+
+The normal full runtime regression remains required (expected 291 existing Pest cases; 150 unit + 141 integration). In the same temporary isolated 27-migration / 60-table schema, after the Pest run and empty fixture verification, the installer invokes `php tests/Integration/parallel-registration.php --probe`. Never run it from the ordinary project or a production environment.
+
+Three batches (8 independent PHP subprocesses, two/four workers per batch, each independently bootstrapped and database-identity verified):
+1. Two simultaneous requests with the same ticket: both return the same registration ID/reference; only one registration and one committed attendee.
+2. Distinct tickets/names sharing a normalized attendee email: exactly one accepted, one refused for the duplicate email, while sufficient capacity remains.
+3. Four unique requests compete for the last remaining place: exactly one accepted and three refused; total committed count is three, unique reference and email counts are three, counter remains three, privacy and policy acknowledgments and submission audit events match committed records. No email, queue job, payment, file or QR effects.
+
+The parent actually holds the current-edition database row lock until every worker's distinct PostgreSQL backend is observed waiting on a lock with a blocking PID. A deadline and process timeouts prevent indefinite waiting; lack of observed contention fails the gate. Each race uses the existing IndividualRegistration service, not direct copies of registration rows. Worker email and queue are faked; recipients are `example.invalid`. The isolated schema must be initially empty except migrations. An advisory lock serializes probe invocations. Fixture parents are committed solely so the child connections can see them. Cleanup waits for worker termination, rechecks database identity, locks all known local tables, checks exact fixture parents, row counts, relationships, names/emails, references, acknowledgments, counter and audit actions, refuses any unrelated application row, and deletes only the exact verified synthetic fixture. R2 suspends only three named append-only protections locally within a single transaction holding exclusive locks: registration_policy_acknowledgments_append_only, audit_logs_append_only and participant_slot_protection. It immediately re-enables them, compares every original trigger definition/enable state including FK triggers, and checks the complete empty schema before commit. Any mismatch rolls back both deletes and trigger state changes. It does not disable FK triggers, truncate tables or reset a database. The normal original 13-migration/55-table restoration gate still follows. If a cleanup or restoration gate fails, the installer stops and retains the temporary worktree; do not force-reset or bypass checks. Run no competing tests against the dedicated tester DB.
+
+## Evidence and boundaries
+
+| Gate | Status before owner runs package |
+|---|---|
+| Exact Phase 20 local source and release manifest | Reconstructed and checked in builder |
+| Existing Pest / Blade / frontend | R1: 291/10,168; Blade lint passed; frontend gate not reached; R2 NOT RUN |
+| Concurrent service batches | R1: all three/eight workers passed; R2 NOT RUN |
+| Isolated schema/fixture cleanup and restore | R1 failed; R2 NOT RUN |
+| Production backups and isolated recovery | Deferred, not verified |
+| Phase 20 production migration | NOT APPLIED |
+| Manual acceptance | Deferred until final release |
+
+This is actual multi-process **service-level** contention if the local gate passes. It deliberately bypasses HTTP/OTP/session issuance and does not demonstrate real concurrent browsers, HTTP middleware/session locks, competition amendment races, bulk races, physical storage/provider faults, real inbox receipts, operational throughput, or production capacity. Existing HTTP/role/consent, bulk/competition/amendment and report tests remain required; the Phase 19 sequential workload is independently documented. Do not infer throughput from three tiny race batches.
+
+Before final release: consolidate technical checks (including actual HTTP/competition concurrent conflicts as appropriate), authorized consistent production database/private volume backup and isolated recovery before coordinated Phase 20+ migration; do not upload actual production records. Restore ordinary public access and operational Brevo with no MRITCONG_QA_RECIPIENTS requirement. Then execute the consolidated hosted manual acceptance (A01–A33 and Phase 20 amendment scenarios) and obtain owner sign-off. No change to established rules or release migration commands in Phase 21.
+
+## Revision 2 — retained synthetic fixture recovery
+
+R1 terminal evidence: 150 unit/1,547 assertions and 141 integration/8,621 assertions; 27 migrations/60 tables empty after Pest. All three concurrent probes observed 2+2+4 distinct waiting workers and passed result assertions. Cleanup then raised a QueryException and rolled back, leaving only the exact twelve fixture tables occupied, so original schema restoration refused and the main project was not staged. Migration sources show the first delete targets a protected append-only table; no SQLSTATE was reported in R1, so the precise exception is not independently confirmed. R2 retains all probes, changes only test cleanup and documentation, reports a sanitized SQLSTATE for future errors, and offers an explicit recovery mode before the normal installer baseline check. This mode requires the original isolated tester role and exact 27-migration ledger, no unrelated rows, exactly the three reported synthetic registrations/associated records (or previously verified empty baseline), and the exact fixture markers. User must explicitly type RECOVER PHASE21 TEST FIXTURES. The normal original-schema recovery then runs before repeating all tests. The original failed candidate remains available for diagnosis; no need for any production backup script, administrator password, Railway, or Supabase access. No production changes and no compromise of persistent business-rule protections.

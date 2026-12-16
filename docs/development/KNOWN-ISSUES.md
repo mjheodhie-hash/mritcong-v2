@@ -42,3 +42,8 @@ G01 direction is now selected: separate approved-entry reopening and payment rec
 
 ## Phase 20 follow-up
 G01 controlled approved-entry add/replace candidate implemented; runtime and final manual acceptance pending. Declined supplemental claims/fee reductions and overpayments require authorized external reconciliation; no automated settlement release or refund/credit ledger without organizer policy. Legacy/internal entries without original verified contact cannot amend via this workflow. Parallel HTTP workload, actual private volume/provider failure, backup/restore, browser/mobile, camera, PDF fidelity and final inbox confidence remain outstanding. Never push the additive migration as an ordinary deploy.
+
+## Phase 21 follow-up
+A guarded local multi-process service probe addresses simultaneous individual submission contention (same ticket, normalized duplicate email, final capacity slot); actual run pending. It is not multi-session HTTP, bulk or competition-amendment decision contention, or a load/SLA benchmark. User deferred maintenance/backup/recovery; no production changes or acceptance sign-off. Preserve the Phase 20 guarded migration, historical records and public/Brevo behavior. The earlier outstanding device, provider, storage, certificate and final inbox checks remain.
+
+Phase 21 R1 observed three successful concurrency cases and 291 passing tests, but isolated fixture cleanup failed on a QueryException; original schema restoration stopped safely. R2 fixes the missing handling of named immutable history/slot triggers solely inside the verified synthetic cleanup transaction, and adds exact-fixture recovery. It emits a sanitized SQLSTATE on DB errors. R2 execution is pending.
