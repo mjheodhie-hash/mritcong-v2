@@ -247,6 +247,22 @@ final class BulkRegistrationTest extends IntegrationTestCase
         $correction=['full_name'=>'TEST ONLY Gamma Corrected','email'=>'corrected@example.invalid','contact_number'=>'09123456789','expected_revision'=>0,'reason'=>'TEST ONLY representative confirmed spelling and contacts','confirmed'=>true];
         $this->postJson($correct,$correction)->assertForbidden(); // Finance/admin is not the registration committee.
         $this->adminBrowser($committee);
+        // The dashboard counts a four-person pending bulk roster as exactly one registration.
+        $pendingQuery='view=submissions&kind=bulk&status=pending';
+        $this->get('/dashboard')->assertOk()->assertInertia(fn($page)=>$page->where('registrationMetrics.registrations',1)->where('registrationCharts.statuses.0.total',1));
+        $this->get('/manage/reports?'.$pendingQuery)->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',1)->where('rows.data.0.reference_code',$r->reference_code)->where('rows.data.0.participant_count',4));
+        $this->get('/manage/reports?view=registrants&kind=bulk&status=pending')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',4));
+        $referenceQuery=$pendingQuery.'&columns[]=Reference';
+        $csv=$this->get('/manage/reports/csv?'.$referenceQuery)->assertOk()->streamedContent();
+        self::assertSame(['Reference',$r->reference_code],preg_split('/\r?\n/',trim($csv)));
+        $this->get('/manage/reports/print?'.$referenceQuery)->assertOk()->assertSee($r->reference_code)->assertDontSee('<th scope="col">Institution</th>',false);
+        $this->get('/manage/reports/xlsx?'.$referenceQuery)->assertOk()->assertHeader('Content-Type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        $this->get('/manage/reports/csv?'.$referenceQuery.'&scope=selected&selected[]=registration:'.$r->id)->assertOk();
+        $this->get('/manage/reports/csv?'.$referenceQuery.'&scope=selected&selected[]=registration:9999999999999999999')->assertStatus(409);
+        $this->get('/manage/reports/csv?'.$referenceQuery.'&columns[]=Reference')->assertStatus(422);
+        $this->get('/manage/reports/csv?'.$pendingQuery.'&columns[]=contact_email')->assertStatus(422);
+        $this->get('/manage/reports?'.$pendingQuery.'&role=faculty')->assertStatus(422);
+        $this->get('/manage/reports?view=submissions&kind=individual&status=pending')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',0));
         $this->postJson($correct,array_replace($correction,['confirmed'=>false]))->assertUnprocessable();
         $this->postJson($correct,array_replace($correction,['full_name'=>'=BAD()']))->assertUnprocessable();
         $this->postJson($correct,$correction)->assertRedirect();
@@ -379,6 +395,18 @@ final class BulkRegistrationTest extends IntegrationTestCase
         self::assertSame($csv,$this->get('/manage/reports/csv?'.$pageQuery)->assertOk()->streamedContent());
         $this->get('/manage/reports?attendance=present&kind=bulk')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',2));
         $this->get('/manage/reports?attendance=not_checked_in&kind=bulk')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',2));
+        // The exact multi-value dashboard slice must reach the report and its export.
+        $slice=['kinds'=>['bulk'],'schools'=>[(string)$this->institution],'attendance'=>'present'];
+        $dashboardQuery=http_build_query($slice);
+        $this->get('/dashboard?'.$dashboardQuery)->assertOk()->assertInertia(fn($page)=>$page->where('attendeeAnalytics.totals.approved',2)->where('attendeeAnalytics.totals.present',2));
+        $analytics=http_build_query(['view'=>'attendees','analytics'=>json_encode($slice,JSON_THROW_ON_ERROR)]);
+        $this->get('/manage/reports?'.$analytics)->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',2));
+        $slicedCsv=$this->get('/manage/reports/csv?'.$analytics.'&columns[]=Participant')->assertOk()->streamedContent();
+        self::assertCount(3,preg_split('/\r?\n/',trim($slicedCsv)));
+        $this->get('/manage/reports?analytics='.rawurlencode('{"roles":["invalid"]}'))->assertStatus(422);
+        $this->get('/manage/reports?view=submissions&analytics='.rawurlencode(json_encode($slice)))->assertStatus(422);
+        $this->get('/manage/reports?view=submissions&kind=bulk&status=pending')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',0));
+
         $this->get('/manage/reports?kind=individual')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',0));
         $this->get('/manage/reports?sort=invalid')->assertStatus(422);
         // Manual check-in for a different group member must update reports without changing the group ticket.
@@ -457,6 +485,7 @@ final class BulkRegistrationTest extends IntegrationTestCase
         }
         self::assertSame(2, DB::table('qr_credentials')->where('registration_id',$r->id)->where('kind','individual')->count());
         foreach(DB::table('email_messages')->where('registration_id',$r->id)->where('recipient_type','member')->get() as $memberMail){
+            $this->assertDatabaseHas('participants',['id'=>$memberMail->participant_id,'registration_id'=>$r->id,'email'=>$memberMail->recipient_email,'status'=>'active','occupant_version'=>$memberMail->occupant_version]);
             $memberContent=app(\App\Services\CongressDelivery::class)->content($memberMail);
             self::assertNotNull($memberContent);
             self::assertSame('image/png',$memberContent['mime']);
@@ -682,6 +711,16 @@ final class BulkRegistrationTest extends IntegrationTestCase
         $csv=$this->get('/manage/competitions/export')->assertOk()->streamedContent();self::assertStringContainsString($x->reference_code,$csv);
         $filteredCsv=$this->get('/manage/competitions/export?competition='.$x->competition_id.'&institution='.$x->institution_id)->assertOk()->streamedContent();
         self::assertStringContainsString($x->reference_code,$filteredCsv);
+        $dashboardResponse=$this->get('/manage/competitions/export?'.$compQuery.'&columns[]=Reference')->assertOk();
+        DB::flushQueryLog();DB::enableQueryLog();
+        try {$dashboardCsv=$dashboardResponse->streamedContent();self::assertCount(1,DB::getQueryLog());}
+        finally {DB::disableQueryLog();DB::flushQueryLog();}
+        self::assertSame(['Reference',$x->reference_code],preg_split('/\r?\n/',trim($dashboardCsv)));
+        $this->get('/manage/competitions/export?'.$compQuery.'&format=print&columns[]=Reference')->assertOk()->assertSee($x->reference_code)->assertDontSee('<th scope="col">Members</th>',false);
+        $this->get('/manage/competitions/export?'.$compQuery.'&format=xlsx')->assertOk()->assertHeader('Content-Type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        $this->get('/manage/competitions/export?comp_formats[]=invalid')->assertStatus(422);
+        $this->get('/manage/competitions/export?columns[]=contact_email')->assertStatus(422);
+        $this->get('/manage/competitions/export?edition='.($this->edition+1))->assertForbidden();
         $excludedCsv=$this->get('/manage/competitions/export?competition='.($x->competition_id+1))->assertOk()->streamedContent();
         self::assertStringNotContainsString($x->reference_code,$excludedCsv);
 

@@ -4,6 +4,9 @@ namespace App\Http\Controllers;
 
 use App\Services\IndividualAttendance;
 use App\Services\IndividualRegistration;
+use App\Services\CompetitionReportScope;
+use App\Services\ReportColumns;
+use App\Services\ReportWorkbook;
 use Illuminate\Support\Facades\Storage;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Encryption\DecryptException;
@@ -272,7 +275,55 @@ final class CompetitionController extends Controller
             return response($bytes,200,['Content-Type'=>$mime,'Cache-Control'=>'private, no-store','X-Content-Type-Options'=>'nosniff','Content-Disposition'=>'inline','Content-Security-Policy'=>"default-src 'none'; sandbox"]);
         }
         return Storage::disk('local')->download($f->storage_path,'competition-'. $f->kind.'.'.pathinfo($f->storage_path,PATHINFO_EXTENSION),['Content-Type'=>'application/octet-stream','Cache-Control'=>'private, no-store','X-Content-Type-Options'=>'nosniff']);}
-    public function csv(Request $r){$e=$this->current();$this->staff($r,$e,'competition.view');abort_unless($e,404);$rows=$this->entryQuery($e,$this->entryFilters($r))->select('r.*','v.title');return response()->streamDownload(function()use($rows,$e){$f=fopen('php://output','wb');$write=static function($row)use($f){fputcsv($f,array_map(static fn($v)=>preg_match('/^[\s\x00-\x1f]*[=+@-]|^[\t\r\n]/u',(string)$v)?"'".$v:(string)$v,$row),',','"','');};$write(['Congress','Reference','Competition','Team','Institution','Members','Source','Status','Due PHP','Verified PHP']);foreach($rows->cursor() as $x){$members=DB::table('competition_members as cm')->leftJoin('competition_attendee_identities as ci','ci.competition_member_id','=','cm.id')->where('cm.competition_registration_id',$x->id)->whereNull('cm.removed_at')->orderBy('cm.position')->get(['cm.full_name_snapshot','cm.member_role','ci.attendee_code']);$verified=DB::table('competition_payment_allocations as a')->join('payment_transactions as t','t.id','=','a.payment_transaction_id')->where('a.competition_registration_id',$x->id)->whereNull('a.reversed_at')->where('t.status','verified')->sum('a.amount_centavos');$write([$e->title,$x->reference_code,$x->title,$x->team_name,$x->institution_name_snapshot,$members->map(fn($m)=>$m->full_name_snapshot.' ('.$m->member_role.')'.($m->attendee_code?' · '.$m->attendee_code:''))->implode('; '),$x->source,$x->status,number_format($x->amount_due_centavos/100,2,'.',''),number_format($verified/100,2,'.','')]);}fclose($f);},'mritcong-competition-masterlist.csv',['Content-Type'=>'text/csv; charset=UTF-8','Cache-Control'=>'private, no-store']);}
+    public function csv(Request $r)
+    {
+        $e=$this->current();
+        $this->staff($r,$e,'competition.view');
+        abort_unless($e,404);
+        $edition=$r->query('edition',(string)$e->id);
+        abort_unless(is_string($edition) && $edition===(string)$e->id,403);
+        $format=$r->query('format','csv');
+        abort_unless(is_string($format)&&in_array($format,['csv','xlsx','print'],true),422);
+        $listFilters=$this->entryFilters($r);
+        $filters=CompetitionReportScope::filters($r);
+        $rows=$this->entryQuery($e,$listFilters)->select(['r.id','r.reference_code','r.team_name','r.institution_name_snapshot','r.source','r.status','r.amount_due_centavos','v.title']);
+        CompetitionReportScope::apply($rows,$filters,'r');
+        // Single statement with indexable correlated aggregates instead of two additional queries per entry.
+        $rows->selectSub(DB::table('competition_members as cm')->leftJoin('competition_attendee_identities as ci','ci.competition_member_id','=','cm.id')
+            ->whereColumn('cm.competition_registration_id','r.id')->whereNull('cm.removed_at')
+            ->selectRaw("string_agg(concat(cm.full_name_snapshot,' (',cm.member_role,')',case when ci.attendee_code is null then '' else concat(' · ',ci.attendee_code) end), '; ' order by cm.position, cm.id)"),'members')
+            ->selectSub(DB::table('competition_payment_allocations as a')->join('payment_transactions as t','t.id','=','a.payment_transaction_id')
+            ->whereColumn('a.competition_registration_id','r.id')->whereNull('a.reversed_at')->where('t.status','verified')->selectRaw('coalesce(sum(a.amount_centavos),0)'),'verified_centavos');
+        $allHeaders=['Congress','Reference','Competition','Team','Institution','Members','Source','Status','Due PHP','Verified PHP'];
+        try {$columns=ReportColumns::indices($allHeaders,$r->query('columns'));}
+        catch (\InvalidArgumentException) {abort(422,'Choose valid, distinct report columns.');}
+        $headers=ReportColumns::project($allHeaders,$columns);
+        $values=fn($x)=>ReportColumns::project([$e->title,$x->reference_code,$x->title,$x->team_name,$x->institution_name_snapshot,$x->members??'',$x->source,$x->status,$x->amount_due_centavos/100,$x->verified_centavos/100],$columns);
+        $display=static function(array $row)use($headers):array{
+            foreach($headers as $i=>$h)if(in_array($h,['Due PHP','Verified PHP'],true))$row[$i]=number_format($row[$i],2,'.','');
+            return $row;
+        };
+        $responseHeaders=['Cache-Control'=>'private, no-store'];
+        if($format==='csv'){
+            return response()->streamDownload(function()use($rows,$headers,$values,$display){
+                $f=fopen('php://output','wb');
+                $write=static fn($row)=>fputcsv($f,array_map(static fn($v)=>preg_match('/^[\s\x00-\x1f]*[=+@-]|^[\t\r\n]/u',(string)$v)?"'".$v:(string)$v,$row),',','"','');
+                $write($headers);foreach($rows->cursor() as $x)$write($display($values($x)));fclose($f);
+            },'mritcong-competition-masterlist.csv',$responseHeaders+['Content-Type'=>'text/csv; charset=UTF-8']);
+        }
+        $limit=$format==='print'?2000:10000;
+        $records=$rows->limit($limit+1)->get();
+        abort_if($records->count()>$limit,422,'Too many matching records for this format. Narrow the filters or use CSV.');
+        $values=$records->map($values)->all();
+        $context=['Congress'=>$e->title,'Report'=>'Competition registration entries','Generated (Manila)'=>now()->setTimezone('Asia/Manila')->format('Y-m-d H:i:s'),'Generated by'=>$r->user()->name,'Exported records'=>count($values)];
+        foreach($listFilters+$filters as $key=>$value)$context['Filter: '.$key]=is_array($value)?implode(', ',$value):($value===''?'(all)':$value);
+        if($format==='xlsx'){
+            $metadata=[['Property','Value']];foreach($context as $key=>$value)$metadata[]=[$key,$value];
+            return response(ReportWorkbook::render([$headers,...$values],$metadata),200,$responseHeaders+['Content-Type'=>'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','Content-Disposition'=>'attachment; filename="mritcong-competition-masterlist.xlsx"']);
+        }
+        $values=array_map($display,$values);$schools=false;
+        return response()->view('personnel.report-print',compact('headers','values','context','schools'),200,$responseHeaders);
+    }
 
     public function receipt(Request $r,int $entry) {
         $e=$this->current();$this->staff($r,$e,'competition.view');abort_unless($e,404);

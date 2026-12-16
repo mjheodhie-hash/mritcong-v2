@@ -536,6 +536,8 @@ final class PersonnelSecurityTest extends IntegrationTestCase
         $this->get('/admin/congress-editions/'.$this->edition.'/appearance',$headers)->assertOk()->assertJsonPath('props.configurationEditionId',$this->edition);
         $this->get('/manage/competitions')->assertRedirect('/admin/congress-editions/'.$this->edition.'/competitions');
         $this->get('/manage/competitions/export')->assertForbidden();
+        $this->get('/manage/competitions/export?format=print')->assertForbidden();
+        $this->get('/manage/competitions/export?format=xlsx')->assertForbidden();
         DB::table('congress_editions')->where('id', $this->edition)->update(['status' => 'archived', 'is_current' => false, 'archived_at' => now()]);
         $this->get('/dashboard', $headers)->assertOk()->assertJsonPath('props.workspace.currentCongress', null)->assertJsonPath('props.workspace.congressDay',false)
             ->assertJsonPath('props.stats.activeCongresses', 0)->assertJsonPath('props.stats.pastCongresses', 2)->assertJsonPath('props.registrationMetrics',null)->assertJsonPath('props.competitionMetrics',null);
@@ -561,5 +563,6 @@ final class PersonnelSecurityTest extends IntegrationTestCase
         $this->getJson('/admin/congress-editions')->assertForbidden();
         $this->get('/manage/reports/xlsx')->assertForbidden();
         $this->get('/manage/reports/print')->assertForbidden();
+        $this->get('/manage/reports/csv?view=submissions&columns[]=Reference')->assertForbidden();
     }
 }

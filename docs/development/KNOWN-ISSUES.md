@@ -10,3 +10,11 @@
 - Historical snack checkpoint operations remain disabled. No changes to that policy.
 - Legacy QA/Resend cleanup requires Phase 16 audit. No production recipient allowlist required. Preserve existing operational mail safeguards.
 - Source reconstruction from sanitized Phase 11 archive + Phase 12/13 patches omits some actual committed binary fixtures and .npmrc. User's complete exact Git commit remains authoritative. Full PHP 8.5/Pest/Blade/PostgreSQL, TypeScript type check, frontend build and real browser rendering are pending in the user's environment; offline tests and syntax checks are not equivalents.
+
+## Phase 15 follow-up
+
+- Phase 14 deployed successfully; user deliberately deferred hosted manual acceptance until Phase 18. Actual device, PDF, inbox, accessibility and full multi-role workflows remain pending.
+- Phase 15 provides grouped counts, exact registration-reference list, projection and dashboard-to-report filters plus competition export aggregation. No independent real PostgreSQL benchmark or parallel HTTP load test could be run in the package builder. Full guarded local regression, production-safe workload planning and separate multi-session load acceptance remain required.
+- Existing CSV cursor may buffer driver data; it is not a guarantee of constant process memory or snapshot parity across separate HTTP requests. Reports reflect committed data at each request. XLSX/print caps remain 10,000/2,000 and selected rows 50. Oversized dashboard filter URLs require narrowing selection.
+- College/institution chart groups by institution ID; institutional report may preserve distinct historic name snapshots. The linked attendee report is person-level, with matching filters and count.
+- Remaining new requirements are explicitly tracked in REQUIREMENTS.md; no claim of completed privacy, role audit, repeated bulk contact eligibility, strict new roster conditional fields or competition public workflow changes.

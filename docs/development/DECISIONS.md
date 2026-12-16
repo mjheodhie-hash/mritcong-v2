@@ -35,3 +35,16 @@
 | Allow local sample names and reset placement | Reduce repetitive template setup; browser preview is approximate, issued PDF remains authoritative. |
 | Use a responsive HTML frame and reset action, preserve plaintext and stored version binding | Better email appearance without altering recipients, token, expiry, attachments or provider policy. Default text branding adds no remote assets; existing published logo remains optional. |
 | No schema, dependency, queue, recipient allowlist or production environment changes | Keep scope limited to UI and message presentation. |
+
+## Phase 15
+
+| Decision | Rationale |
+|---|---|
+| Exact Phase 14 synchronized baseline | User confirmed deployment. Manual acceptance deferred, not waived. |
+| Separate reference report from participant record report | A multi-person bulk roster contributes one reference/registration count, not N references. |
+| Share occupant predicates and filtered analytics scope | Match current, non-voided attendance, evaluation and certificate chain; avoid counting obsolete records. |
+| Use grouped counts and correlated aggregates | Reduce repetitive dashboard scans and two extra SQL statements per competition export row. No unmeasured speed guarantee. |
+| Allow-list report projection separate from row selection | Same chosen columns in CSV, XLSX and print without permitting arbitrary SQL/PII. Existing default columns and limits preserved. |
+| Preserve competition authorization | Competition Committee exports matching entries; admin aggregate dashboard remains read-only, not an expansion of operational competition.view. |
+| No schema, dependency, queue or environment changes | Retain current Railway/DB/operational Brevo safeguards. |
+| Schedule remaining workflow refinements before Phase 18 acceptance | Consent, role scoping and duplicate handling require integrated regression rather than a rushed unsafe UI bypass. |

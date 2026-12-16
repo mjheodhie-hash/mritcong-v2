@@ -3,8 +3,12 @@
 namespace App\Http\Controllers;
 
 use App\Services\IndividualAttendance;
+use App\Services\AttendeeAnalytics;
+use App\Services\ReportingFacts;
+use App\Services\ReportColumns;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
 use Inertia\Inertia;
 
 final class CongressReportController extends Controller
@@ -25,7 +29,7 @@ final class CongressReportController extends Controller
         abort_if($requested !== '' && !$edition, 403);
         if ($edition) abort_unless($user->can('mritcong.registration.reports', $edition->id), 403);
         $options = [
-            'view' => ['attendees', 'schools', 'registrants'],
+            'view' => ['attendees', 'schools', 'registrants', 'submissions'],
             'role' => ['all','student','faculty','professional','other','unknown'],
             'education' => ['all','not_recorded',...\App\Services\ParticipantDetails::LEVELS],
             'year' => ['all','not_recorded',...\App\Services\ParticipantDetails::YEARS],
@@ -36,7 +40,7 @@ final class CongressReportController extends Controller
             'evaluation' => ['all','completed','not_completed'],
             'certificate' => ['all','issued','not_issued'],
             'fee_class' => ['all','paid','free'],
-            'sort' => ['default', 'name', 'institution','role','year','program','status','fee','attendance','evaluation','certificate'],
+            'sort' => ['default', 'name', 'institution','role','year','program','status','fee','attendance','evaluation','certificate', 'reference', 'submitted'],
             'direction' => ['asc', 'desc'],
         ];
         $filters = ['edition' => $requested];
@@ -53,16 +57,56 @@ final class CongressReportController extends Controller
         abort_unless(is_string($program) && mb_strlen($program)<=100,422);
         $fee = $request->query('fee','');
         abort_unless(is_string($fee) && ($fee === '' || preg_match('/\A[0-9]{1,7}(?:\.[0-9]{1,2})?\z/D',$fee) === 1),422,'Enter a valid fee amount.');
+        $analytics = $request->query('analytics','');
+        abort_unless(is_string($analytics) && strlen($analytics)<=6000,422,'Invalid dashboard filters.');
+        $slicers = null;
+        if ($analytics !== '') {
+            abort_unless(in_array($filters['view'],['attendees','schools'],true),422,'Dashboard filters require an approved attendee report.');
+            try {
+                $decoded=json_decode($analytics,true,16,JSON_THROW_ON_ERROR);
+            } catch (\JsonException) {
+                abort(422,'Invalid dashboard filters.');
+            }
+            abort_unless(is_array($decoded) && !array_is_list($decoded) && !array_diff(array_keys($decoded),['schools','kinds','roles','levels','programs','years','attendance']),422);
+            $validator=Validator::make($decoded,AttendeeAnalytics::rules());
+            abort_if($validator->fails(),422,'Invalid dashboard filters.');
+            $slicers=AttendeeAnalytics::normalize($validator->validated());
+        }
+        $filters['analytics']=$analytics;
         $filters += ['search' => $search, 'institution' => $institution,'program'=>$program,'fee'=>$fee];
-        $registrations = DB::table('registrations')->where('congress_edition_id', $edition?->id ?? 0);
+        $registrations = ReportingFacts::registrations((int)($edition?->id ?? 0));
         $institutions = (clone $registrations)->distinct()->orderBy('institution_name_snapshot')->get(['institution_id', 'institution_name_snapshot']);
+        if ($filters['view'] === 'submissions') {
+            // One reference per registration, not one per participant. No participant filters are silently ignored.
+            foreach (['role','education','year','attendance','evaluation','certificate','fee_class'] as $key) {
+                abort_unless($filters[$key] === 'all', 422, 'Choose a participant report for attendee-level filters.');
+            }
+            abort_unless($program === '' && $fee === '', 422, 'Choose a participant report for program or slot fee filters.');
+            $sort = match ($filters['sort']) {
+                'default' => 'id', 'reference' => 'reference_code', 'institution' => 'institution_name_snapshot',
+                'status' => 'status', 'submitted' => 'submitted_at', 'fee' => 'amount_due_centavos',
+                default => null,
+            };
+            abort_unless($sort !== null, 422, 'Choose a registration-level sort.');
+            $rows = (clone $registrations)->select(['reference_code','institution_name_snapshot','kind','status','participant_count','paid_slots','free_slots','amount_due_centavos','submitted_at'])
+                ->selectRaw("concat('registration:', id) as selection_key");
+            if ($search !== '') $rows->where(fn ($q) => $q->where('reference_code','ilike','%'.$search.'%')->orWhere('institution_name_snapshot','ilike','%'.$search.'%'));
+            if ($filters['status'] !== 'all') $rows->where('status',$filters['status']);
+            if ($filters['kind'] !== 'all') $rows->where('kind',$filters['kind']);
+            if ($institution !== 'all') $rows->where('institution_id',$institution);
+            $rows->orderBy($sort,$filters['direction']);
+            if ($sort !== 'id') $rows->orderBy('id');
+            return [$edition, $rows, $filters, $editions, $institutions];
+        }
+        abort_if(in_array($filters['sort'],['reference','submitted'],true),422,'Choose a participant-level sort.');
         $base = DB::table('participants as p')->join('registrations as r', 'r.id', '=', 'p.registration_id')
             ->leftJoin('attendee_identities as ai',function($j){$j->on('ai.participant_id','=','p.id')->on('ai.occupant_version','=','p.occupant_version');})
             ->where('r.congress_edition_id', $edition?->id ?? 0)
             ->select(['p.id', 'p.occupant_version', 'ai.attendee_code', 'p.full_name', 'p.role','p.education_level','p.program','p.year_level','r.institution_address_snapshot', 'p.status as slot_status', 'p.fee_class', 'r.reference_code', 'r.institution_id', 'r.institution_name_snapshot', 'r.status', 'r.kind', 'p.slot_fee_centavos as amount_due_centavos'])
-            ->selectSub(DB::table('attendance_records as a')->whereColumn('a.participant_id', 'p.id')->whereColumn('a.occupant_version', 'p.occupant_version')->whereNull('a.voided_at')->select('checked_in_at')->limit(1), 'checked_in_at')
-            ->selectSub(DB::table('evaluation_submissions as s')->whereColumn('s.participant_id', 'p.id')->whereColumn('s.occupant_version', 'p.occupant_version')->whereNull('s.voided_at')->select('submitted_at')->limit(1), 'evaluated_at')
-            ->selectSub(DB::table('certificates as c')->whereColumn('c.participant_id','p.id')->whereColumn('c.occupant_version','p.occupant_version')->where('c.status','issued')->whereNull('c.revoked_at')->select('issued_at')->limit(1),'certificate_issued_at');
+            ->selectSub(ReportingFacts::attendance()->selectRaw('max(a.checked_in_at)'), 'checked_in_at')
+            ->selectSub(ReportingFacts::evaluation()->selectRaw('max(s.submitted_at)'), 'evaluated_at')
+            ->selectSub(ReportingFacts::certificate()->selectRaw('max(c.issued_at)'), 'certificate_issued_at');
+        if ($slicers !== null) AttendeeAnalytics::apply($base,$slicers);
         if ($search !== '') $base->where(fn ($q) => $q->where('p.full_name', 'ilike', '%'.$search.'%')->orWhere('r.reference_code', 'ilike', '%'.$search.'%')->orWhere('ai.attendee_code', 'ilike', '%'.$search.'%')->orWhere('r.institution_name_snapshot', 'ilike', '%'.$search.'%'));
         if ($filters['status'] !== 'all') $base->where('r.status', $filters['status']);
         if ($filters['kind'] !== 'all') $base->where('r.kind', $filters['kind']);
@@ -103,7 +147,7 @@ final class CongressReportController extends Controller
         [$edition, $rows, $filters, $editions, $institutions] = $this->query($request);
         return Inertia::render('admin/congress-report', [
             'edition' => $edition?->title, 'rows' => $rows->paginate((int)$filters['per_page'])->withQueryString(),
-            'filters' => $filters, 'editions' => $editions, 'institutions' => $institutions,
+            'filters' => $filters, 'editions' => $editions, 'institutions' => $institutions, 'exportColumns'=>self::headers($filters['view']),
         ]);
     }
 
@@ -118,16 +162,18 @@ final class CongressReportController extends Controller
         return $value ? \Carbon\CarbonImmutable::parse($value)->setTimezone('Asia/Manila')->format('Y-m-d H:i:s') : '';
     }
 
-    private static function headers(bool $schools): array
+    private static function headers(string $view): array
     {
-        return $schools
+        if ($view === 'submissions') return ['Congress','Reference','Institution','Registration type','Registration status','Roster size','Paid slots','Free slots','Amount due (PHP)','Submitted (Manila)'];
+        return $view === 'schools'
             ? ['Congress', 'Institution', 'Approved active attendees', 'Present', 'Not checked in', 'Turnout (%)', 'Individual', 'Bulk', 'Identified faculty', 'Unknown role']
             : ['Congress', 'Reference', 'Attendee ID', 'Participant', 'Institution', 'Registration type', 'Registration status', 'Slot status', 'Role', 'Fee class', 'Slot fee (PHP)', 'Attendance (Manila)', 'Evaluation (Manila)','Education level','Program / Strand','Year level','Institution address','Certificate issued (Manila)'];
     }
 
-    private static function values(?object $edition, object $row, bool $schools): array
+    private static function values(?object $edition, object $row, string $view): array
     {
-        return $schools
+        if ($view === 'submissions') return [$edition?->title,$row->reference_code,$row->institution_name_snapshot,$row->kind,$row->status,(int)$row->participant_count,(int)$row->paid_slots,(int)$row->free_slots,$row->amount_due_centavos/100,self::manila($row->submitted_at)];
+        return $view === 'schools'
             ? [$edition?->title, $row->institution_name_snapshot, (int) $row->approved, (int) $row->present, (int) $row->not_checked_in, round(100 * $row->present / max(1, $row->approved), 2), (int) $row->individual, (int) $row->bulk, (int) $row->identified_faculty, (int) $row->unknown_role]
             : [$edition?->title, $row->reference_code, $row->attendee_code, $row->full_name, $row->institution_name_snapshot, $row->kind, $row->status, $row->slot_status, $row->role, $row->fee_class, $row->amount_due_centavos / 100, self::manila($row->checked_in_at), self::manila($row->evaluated_at),$row->education_level,$row->program,$row->year_level,$row->institution_address_snapshot,self::manila($row->certificate_issued_at)];
     }
@@ -136,7 +182,7 @@ final class CongressReportController extends Controller
     private static function displayValues(array $headers, array $values): array
     {
         foreach ($headers as $index => $heading) {
-            if (in_array($heading, ['Slot fee (PHP)', 'Turnout (%)'], true)) {
+            if (in_array($heading, ['Slot fee (PHP)', 'Turnout (%)','Amount due (PHP)'], true)) {
                 $values[$index] = number_format($values[$index], 2, '.', '');
             }
         }
@@ -147,8 +193,9 @@ final class CongressReportController extends Controller
      *  Materialize the small selection before streaming so stale/missing keys fail closed.
      *  The current-page option sends the visible keys, not a guessed offset.
      */
-    private function exportSelection(Request $request, $rows, bool $schools): array
+    private function exportSelection(Request $request, $rows, string $view): array
     {
+        $schools = $view === 'schools';
         $scope = $request->query('scope', 'all');
         abort_unless(is_string($scope) && in_array($scope, ['all', 'page', 'selected'], true), 422);
         $keys = $request->query('selected', []);
@@ -159,11 +206,13 @@ final class CongressReportController extends Controller
         }
         abort_unless(count($keys) >= 1 && count($keys) <= 50, 422, 'Select between 1 and 50 visible records.');
         foreach ($keys as $key) {
-            abort_unless(is_string($key) && preg_match($schools ? '/\A[a-f0-9]{32}\z/D' : '/\A[1-9][0-9]{0,18}:[1-9][0-9]{0,9}\z/D', $key) === 1, 422);
+            abort_unless(is_string($key) && preg_match($schools ? '/\A[a-f0-9]{32}\z/D' : ($view==='submissions'?'/\Aregistration:[1-9][0-9]{0,18}\z/D':'/\A[1-9][0-9]{0,18}:[1-9][0-9]{0,9}\z/D'), $key) === 1, 422);
         }
         abort_unless(count(array_unique($keys)) === count($keys), 422, 'Duplicate selection keys.');
         if ($schools) {
             $rows->havingRaw('md5(jsonb_build_array(institution_id, institution_name_snapshot)::text) in ('.implode(',', array_fill(0, count($keys), '?')).')', $keys);
+        } elseif ($view === 'submissions') {
+            $rows->whereIn(DB::raw("concat('registration:', id)"), $keys);
         } else {
             // Compare text to avoid overflow or ambiguous numeric conversion from request input.
             $rows->whereIn(DB::raw("concat(id, ':', occupant_version)"), $keys);
@@ -176,13 +225,16 @@ final class CongressReportController extends Controller
     private function exportData(Request $request, int $limit): array
     {
         [$edition, $rows, $filters] = $this->query($request);
-        $schools = $filters['view'] === 'schools';
-        [$scope, $selected] = $this->exportSelection($request, $rows, $schools);
+        $view = $filters['view'];
+        $schools = $view === 'schools';
+        [$scope, $selected] = $this->exportSelection($request, $rows, $view);
         $records = $selected ?? $rows->limit($limit + 1)->get();
         abort_if($records->count() > $limit, 422, 'Too many matching records for this format. Narrow the filters or use CSV.');
-        $headers = self::headers($schools);
-        $values = $records->map(fn ($row) => self::values($edition, $row, $schools))->all();
-        $context = ['Congress' => $edition?->title ?? 'No available congress', 'Report' => $schools ? 'Institution summary' : ($filters['view']==='registrants'?'Registration participant records':'Approved attendee masterlist'), 'Generated (Manila)' => self::manila(now()), 'Generated by' => $request->user()->name, 'Export scope' => match ($scope) {'page'=>'Current page', 'selected'=>'Selected records', default=>'All matching records'}, 'Exported records' => count($values)];
+        $allHeaders = self::headers($view);
+        $columns = $this->columns($request, $allHeaders);
+        $headers = ReportColumns::project($allHeaders, $columns);
+        $values = $records->map(fn ($row) => ReportColumns::project(self::values($edition, $row, $view), $columns))->all();
+        $context = ['Congress' => $edition?->title ?? 'No available congress', 'Report' => match($view){'schools'=>'Institution summary','registrants'=>'Registration participant records','submissions'=>'Registration reference report',default=>'Approved attendee masterlist'}, 'Generated (Manila)' => self::manila(now()), 'Generated by' => $request->user()->name, 'Export scope' => match ($scope) {'page'=>'Current page', 'selected'=>'Selected records', default=>'All matching records'}, 'Exported records' => count($values)];
         foreach ($filters as $key => $value) $context['Filter: '.$key] = $value === '' ? '(none)' : $value;
         return [$headers, $values, $context, $schools];
     }
@@ -193,7 +245,7 @@ final class CongressReportController extends Controller
         $metadata = [['Property', 'Value']];
         foreach ($context as $key => $value) $metadata[] = [$key, $value];
         $bytes = \App\Services\ReportWorkbook::render([$headers, ...$values], $metadata);
-        $name = $schools ? 'mritcong-school-summary.xlsx' : ($context['Report']==='Registration participant records'?'mritcong-registration-records.xlsx':'mritcong-attendee-report.xlsx');
+        $name = match($context['Report']){'Institution summary'=>'mritcong-school-summary.xlsx','Registration participant records'=>'mritcong-registration-records.xlsx','Registration reference report'=>'mritcong-registration-references.xlsx',default=>'mritcong-attendee-report.xlsx'};
         return response($bytes, 200, ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition' => 'attachment; filename="'.$name.'"', 'Cache-Control' => 'private, no-store']);
     }
 
@@ -207,17 +259,28 @@ final class CongressReportController extends Controller
     public function csv(Request $request)
     {
         [$edition, $rows, $filters] = $this->query($request);
-        $schools = $filters['view'] === 'schools';
-        [$scope, $selected] = $this->exportSelection($request, $rows, $schools);
-        return response()->streamDownload(function () use ($edition, $rows, $schools, $selected) {
+        $view = $filters['view'];
+        [$scope, $selected] = $this->exportSelection($request, $rows, $view);
+        $allHeaders = self::headers($view);
+        $columns = $this->columns($request, $allHeaders);
+        $headers = ReportColumns::project($allHeaders, $columns);
+        return response()->streamDownload(function () use ($edition, $rows, $view, $selected, $headers, $columns) {
             $file = fopen('php://output', 'wb');
             $write = static fn ($values) => fputcsv($file, array_map(self::safeCsv(...), $values), ',', '"', '');
-            $headers = self::headers($schools);
             $write($headers);
             foreach (($selected ?? $rows->cursor()) as $row) {
-                $write(self::displayValues($headers, self::values($edition, $row, $schools)));
+                $write(self::displayValues($headers, ReportColumns::project(self::values($edition, $row, $view), $columns)));
             }
             fclose($file);
-        }, $schools ? 'mritcong-school-summary.csv' : ($filters['view']==='registrants'?'mritcong-registration-records.csv':'mritcong-attendee-report.csv'), ['Content-Type' => 'text/csv; charset=UTF-8', 'Cache-Control' => 'private, no-store']);
+        }, match($view){'schools'=>'mritcong-school-summary.csv','registrants'=>'mritcong-registration-records.csv','submissions'=>'mritcong-registration-references.csv',default=>'mritcong-attendee-report.csv'}, ['Content-Type' => 'text/csv; charset=UTF-8', 'Cache-Control' => 'private, no-store']);
+    }
+
+    private function columns(Request $request, array $headers): array
+    {
+        try {
+            return ReportColumns::indices($headers, $request->query('columns'));
+        } catch (\InvalidArgumentException) {
+            abort(422, 'Choose at least one valid, distinct report column.');
+        }
     }
 }

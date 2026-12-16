@@ -405,6 +405,38 @@ final class IndividualRegistrationTest extends IntegrationTestCase
         Queue::assertNothingPushed();
     }
 
+    public function test_reporting_volume_preserves_all_filtered_references_without_page_duplication(): void
+    {
+        // Transaction-only synthetic read-model fixtures. No approvals, provider requests or production writes.
+        $r=$this->submit();
+        DB::table('congress_editions')->where('id',$this->edition)->update(['capacity'=>150]);
+        $registration=(array)DB::table('registrations')->where('id',$r->id)->sole();
+        $member=(array)DB::table('participants')->where('registration_id',$r->id)->sole();
+        unset($registration['id'],$member['id']);
+        $expected=[$r->reference_code];
+        for($i=1;$i<125;$i++){
+            $ref=sprintf('TEST-P15-%05d',$i);$expected[]=$ref;
+            $email='phase15-'.$i.'@example.invalid';$name='TEST ONLY Report Person '.$i;
+            $id=DB::table('registrations')->insertGetId(array_replace($registration,[
+                'public_id'=>(string)\Illuminate\Support\Str::uuid(),'reference_code'=>$ref,'contact_name'=>$name,'contact_email'=>$email,
+            ]));
+            DB::table('participants')->insert(array_replace($member,[
+                'public_id'=>(string)\Illuminate\Support\Str::uuid(),'registration_id'=>$id,'participant_code'=>'TEST-P15-SLOT-'.$i,
+                'full_name'=>$name,'normalized_name'=>strtolower($name),'email'=>$email,
+            ]));
+        }
+        $this->adminBrowser();
+        $this->get('/dashboard')->assertOk()->assertInertia(fn($page)=>$page->where('registrationMetrics.registrations',125)->where('registrationMetrics.pending',125)->where('registrationMetrics.approvedAttendees',0));
+        $query='view=submissions&kind=individual&status=pending&per_page=50';
+        $this->get('/manage/reports?'.$query)->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',125)->has('rows.data',50));
+        $this->get('/manage/reports?'.$query.'&page=3')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',125)->has('rows.data',25));
+        $csv=$this->get('/manage/reports/csv?'.$query.'&columns[]=Reference')->assertOk()->streamedContent();
+        $lines=preg_split('/\r?\n/',trim($csv));
+        self::assertSame('Reference',array_shift($lines));
+        self::assertCount(125,array_unique($lines));sort($expected);sort($lines);self::assertSame($expected,$lines);
+        Mail::assertNothingSent();Queue::assertNothingPushed();
+    }
+
     public function test_review_requires_authorization_and_verified_transaction_and_prevents_repeat_approval(): void
     {
         $r=$this->submit();
