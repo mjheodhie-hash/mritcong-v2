@@ -57,7 +57,7 @@ chmod 750 storage/app/private
 # Ordinary startup never migrates. Explicit, restricted release operation only.
 case "${MRITCONG_RELEASE_MIGRATION:-}" in
     '') ;;
-    apply-26-after-backup)
+    apply-27-after-backup)
         [[ "${MRITCONG_PUBLIC_ACCESS:-false}" == false && -z "$mail_queue" ]] || fail 'Restrict public access and disable Brevo before migration.'
         runuser -u www-data -- php deploy/release-migrations.php --apply --backup-confirmed
         ;;

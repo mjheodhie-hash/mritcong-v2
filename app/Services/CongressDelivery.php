@@ -32,7 +32,7 @@ final class CongressDelivery
     }
     private function record(array $data, array $secret = []): void
     {
-        $now=now();$data['email_template_version_id']=app(SystemCustomization::class)->templateId($data['kind'],(int)$data['congress_edition_id']);
+        $now=now();$data['email_template_version_id']=isset($secret['amendment_id'])?null:app(SystemCustomization::class)->templateId($data['kind'],(int)$data['congress_edition_id']);
         $sender=app(SystemCustomization::class)->senderName($data['kind'],(int)$data['congress_edition_id'],$data['email_template_version_id']);
         // Record an explicit cancellation rather than a misleading pending email for a non-QA recipient.
         if (QaMailPolicy::enforced() && !QaMailPolicy::permitsMessage((object) ($data + ['created_at' => $now]), DB::table('congress_editions')->where('id', $data['congress_edition_id'])->first())) {
@@ -147,6 +147,33 @@ final class CongressDelivery
         $this->record(['idempotency_key'=>hash('sha256',$kind.'|'.$entry->id),'kind'=>$kind,'congress_edition_id'=>$entry->congress_edition_id,'competition_registration_id'=>$entry->id,
             'recipient_type'=>'competition_contact','recipient_email'=>$entry->contact_email,'recipient_name'=>$entry->contact_name,'requested_by'=>$actor],$decision==='rejected' && filled($recipientReason)?['recipient_reason'=>$recipientReason]:[]);
     }
+    public function competitionAmendmentDecision(object $entry,int $amendment,string $decision,int $actor): void
+    {
+        abort_unless(in_array($decision,['approved','rejected'],true),422);
+        $kind='competition_'.$decision;
+        $this->record(['idempotency_key'=>hash('sha256','competition_amendment|'.$amendment.'|'.$decision),'kind'=>$kind,
+            'congress_edition_id'=>$entry->congress_edition_id,'competition_registration_id'=>$entry->id,
+            'recipient_type'=>'competition_contact','recipient_email'=>$entry->contact_email,'recipient_name'=>$entry->contact_name,'requested_by'=>$actor],
+            ['amendment_id'=>$amendment]);
+    }
+
+    private function amendmentContent(object $m,array $payload,object $e,object $s): ?array
+    {
+        $decision=$m->kind==='competition_approved'?'approved':'rejected';
+        $a=DB::table('competition_amendments')->where('id',$payload['amendment_id'])->where('competition_registration_id',$m->competition_registration_id)->where('congress_edition_id',$e->id)->where('status',$decision)->first();
+        $entry=$a?DB::table('competition_registrations')->where('id',$a->competition_registration_id)->where('status','approved')->first():null;
+        if(!$s->approval_email_enabled||!$entry||$m->recipient_type!=='competition_contact'||$m->recipient_email!==$entry->contact_email||
+            !DB::table('registration_email_verifications')->where('ticket_key',$entry->public_id)->where('congress_edition_id',$e->id)->where('kind','competition')->where('email',strtolower(trim($entry->contact_email)))->whereNotNull('verified_at')->exists())return null;
+        // An older approval must not be presented as the current effective roster.
+        if($decision==='approved' && DB::table('competition_amendments')->where('competition_registration_id',$entry->id)->where('status','approved')->where('id','>',$a->id)->exists())return null;
+        $title=DB::table('competition_versions')->where('id',$entry->competition_version_id)->value('title');
+        $body="Your approved competition entry for {$title} at {$e->title} has an amendment decision.\nReference: {$entry->reference_code}\nAmendment: {$a->public_id}\n";
+        $body.=$decision==='approved'?'The requested roster change was approved. Contact the Competition Committee for the current roster and payment summary.':'The requested roster change was not approved. Your previous approved roster remains effective. Contact the Competition Committee for details.';
+        if($a->settlement_status==='required')$body.="\nAny supplemental payment evidence remains under authorized reconciliation. No automatic refund or transfer was made.";
+        $subject='MRITCONG competition amendment '.$decision;
+        return ['subject'=>$subject,'body'=>$body,'html'=>EmailPresentation::plain($subject,$body)];
+    }
+
     private function passwordResetContent(object $m,array $payload,object $edition): ?array
     {
         $token=$payload['token']??null;
@@ -185,9 +212,11 @@ final class CongressDelivery
             return ['subject'=>'Verify your MRITCONG certificate email','body'=>"A certificate delivery address was requested for {$e->title}.\n\nYour verification code: {$code}\n\nReturn to your private evaluation page and enter this code within 30 minutes. If you did not request it, ignore this email. No certificate is attached."];
         }
         if(in_array($m->kind,['competition_approved','competition_rejected'],true)) {
+            if(isset($payload['amendment_id'])&&is_int($payload['amendment_id']))return $this->amendmentContent($m,$payload,$e,$s);
             $decision=$m->kind==='competition_approved'?'approved':'rejected';
             $entry=DB::table('competition_registrations')->where('id',$m->competition_registration_id)->where('congress_edition_id',$e->id)->where('status',$decision)->first();
             if(!$s->approval_email_enabled||!$entry||$m->recipient_type!=='competition_contact'||$m->recipient_email!==$entry->contact_email)return null;
+            if($decision==='approved'&&DB::table('competition_amendments')->where('competition_registration_id',$entry->id)->where('status','approved')->exists())return null;
             $title=DB::table('competition_versions')->where('id',$entry->competition_version_id)->value('title');
             // Only new, explicitly recipient-facing reasons captured in the encrypted
             // outbox are sent. Never expose historical internal review notes.

@@ -155,5 +155,8 @@ Route::middleware(['auth','verified','can:mritcong.workspace'])->prefix('manage/
     Route::post('/{participant}/access',[\App\Http\Controllers\CompetitionController::class,'issue'])->whereNumber('participant')->middleware('throttle:60,1,competition-access:');
     Route::get('/{entry}/receipt',[\App\Http\Controllers\CompetitionController::class,'receipt'])->whereNumber('entry')->middleware('throttle:60,1,competition-receipt:');
     Route::post('/{entry}/roster-correction',[\App\Http\Controllers\CompetitionController::class,'correctRoster'])->whereNumber('entry')->middleware('throttle:20,1,competition-roster-correction:');
+    Route::post('/{entry}/amendments',[\App\Http\Controllers\CompetitionController::class,'requestAmendment'])->whereNumber('entry')->middleware('throttle:20,1,competition-amendment:');
+    Route::post('/{entry}/amendments/{amendment}/decision',[\App\Http\Controllers\CompetitionController::class,'decideAmendment'])->whereNumber('entry')->whereNumber('amendment')->middleware('throttle:30,1,competition-amendment-decision:');
+    Route::get('/{entry}/amendments/{amendment}/receipt',[\App\Http\Controllers\CompetitionController::class,'supplementalReceipt'])->whereNumber('entry')->whereNumber('amendment')->middleware('throttle:60,1,competition-amendment-receipt:');
     Route::post('/{entry}/review',[\App\Http\Controllers\CompetitionController::class,'review'])->whereNumber('entry')->middleware('throttle:30,1,competition-review:');
 });

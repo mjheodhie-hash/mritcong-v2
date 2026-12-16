@@ -1,5 +1,5 @@
 <?php
-// Explicit, additive 20 -> 26 release migration. Never wipe, seed or reset data.
+// Explicit, additive 26 -> 27 release migration. Never wipe, seed or reset data.
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Facades\DB;
 
@@ -24,20 +24,20 @@ try {
     if ($identity->name !== $db['database']) throw new RuntimeException('Database identity mismatch.');
     if (app()->environment('local') && !in_array($identity->host,['127.0.0.1','::1'],true)) throw new RuntimeException('Local database is not on loopback.');
     $expected=array_map(fn($f)=>basename($f,'.php'),glob(database_path('migrations/*.php')));sort($expected);
-    $pendingNames=['2026_12_11_030000_allow_personal_bulk_qr_credentials','2026_12_11_040000_add_tracking_email_verification','2026_12_11_050000_add_structured_attendee_details','2026_12_13_030000_add_automatic_registration_availability','2026_12_13_040000_create_attendee_identities','2026_12_13_120000_create_snack_claims'];
-    if(count($expected)!==26 || array_slice($expected,20)!==$pendingNames) throw new RuntimeException('Unexpected source migration inventory.');
+    $pendingNames=['2026_12_16_200000_create_competition_amendments'];
+    if(count($expected)!==27 || array_slice($expected,26)!==$pendingNames) throw new RuntimeException('Unexpected source migration inventory.');
     $run=function()use($conn,$expected,$pendingNames,$apply,$kernel){
-        if($apply)$conn->statement('SELECT pg_advisory_xact_lock(260613, 26)');
+        if($apply)$conn->statement('SELECT pg_advisory_xact_lock(260613, 27)');
         else $conn->statement('SET TRANSACTION READ ONLY');
         $actual=$conn->table('migrations')->orderBy('migration')->pluck('migration')->all();
-        if($actual===$expected){echo "All 26 migrations already applied.\n";return;}
-        if($actual!==array_slice($expected,0,20))throw new RuntimeException('Expected exact original 20 migration history; partial or unknown state requires review.');
-        echo "Matched original 20 migrations. Six additive migrations pending:\n".implode("\n",$pendingNames)."\n";
+        if($actual===$expected){echo "All 27 migrations already applied.\n";return;}
+        if($actual!==array_slice($expected,0,26))throw new RuntimeException('Expected exact 26 migration history; partial or unknown state requires review.');
+        echo "Matched exact 26 migrations. One additive migration pending:\n".implode("\n",$pendingNames)."\n";
         if(!$apply){echo "Read-only plan complete. No schema or records changed.\n";return;}
         if($kernel->call('migrate',['--database'=>'pgsql','--force'=>true])!==0)throw new RuntimeException('Migration command failed.');
         if($conn->table('migrations')->orderBy('migration')->pluck('migration')->all()!==$expected)throw new RuntimeException('Migration inventory differs after upgrade.');
-        foreach(['attendee_identities','competition_attendee_identities','snack_claims'] as $table)if(!$conn->getSchemaBuilder()->hasTable($table))throw new RuntimeException('Required table missing after upgrade.');
-        echo "All 26 migrations applied and inventory checked.\n";
+        if(!$conn->getSchemaBuilder()->hasTable('competition_amendments'))throw new RuntimeException('Amendment table missing after upgrade.');
+        echo "All 27 migrations applied and inventory checked.\n";
     };
     $conn->transaction($run);
 } catch(Throwable $e) {

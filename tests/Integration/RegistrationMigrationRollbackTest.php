@@ -11,7 +11,7 @@ final class RegistrationMigrationRollbackTest extends IntegrationTestCase
         // Safety::boot already verified the isolated PostgreSQL identity. Require
         // the exact empty checkpoint before executing any transactional DDL.
         $before = SchemaState::check($this->app);
-        self::assertSame(59, $before['public_tables']);
+        self::assertSame(60, $before['public_tables']);
         $tables = SchemaState::tables($this->app);
         $db = DB::connection('pgsql');
         self::assertSame(0, $db->transactionLevel());
@@ -34,6 +34,7 @@ final class RegistrationMigrationRollbackTest extends IntegrationTestCase
         // exercise the corrected registration down(). Do not alter the ledger,
         // run Artisan rollback, commit DDL, or touch any non-testing database.
         $migrations = [
+            SchemaState::COMPETITION_AMENDMENTS,
             SchemaState::SNACK_CLAIMS,
             SchemaState::ATTENDEE_IDENTITIES,
             SchemaState::AUTOMATIC_REGISTRATION,
@@ -62,7 +63,7 @@ final class RegistrationMigrationRollbackTest extends IntegrationTestCase
             }
             foreach (['registrations', 'participants', 'registration_counters', 'payment_claims',
                 'payment_transactions', 'payment_allocations', 'registration_files',
-                'participant_revisions', 'registration_policy_acknowledgments', 'attendee_identities', 'competition_attendee_identities', 'snack_claims'] as $table) {
+                'participant_revisions', 'registration_policy_acknowledgments', 'attendee_identities', 'competition_attendee_identities', 'snack_claims', 'competition_amendments'] as $table) {
                 self::assertFalse($db->getSchemaBuilder()->hasTable($table), $table.' should be removed');
             }
             foreach ($functions as $function) self::assertFalse($functionExists($function));
