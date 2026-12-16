@@ -83,7 +83,7 @@ class IndividualRegistrationController extends Controller
             'payment_amount'=>[$c['fee']>0?'sometimes':'prohibited','nullable','regex:/^\d{1,7}(?:\.\d{1,2})?$/D'],
             'receipt'=>($c['fee']>0?'required':'prohibited').'|nullable|file|max:5120']);
         \App\Services\ParticipantDetails::normalize($v,true);
-        if(!$actor)Verification::requireEmail($ticket,$c['edition'],'individual',$v['email']);
+        if(!$actor){Verification::requireEmail($ticket,$c['edition'],'individual',$v['email']);$request->validate(['final_agreement'=>'required|accepted']);}
         if (!\App\Services\WorkflowInput::contactNumber($v['contact_number'])) throw ValidationException::withMessages(['contact_number'=>'Enter a valid contact number.']);
         if ($actor) $v += $request->validate(['internal_category'=>['required',\Illuminate\Validation\Rule::in($service->internalCategories($c))],'internal_reason'=>'required|string|min:10|max:1000','evidence_confirmed'=>'required|accepted','acknowledged_at'=>'required|date_format:Y-m-d\TH:i','evidence'=>'required|file|mimes:pdf|max:5120']);
         $record=$service->submit($v,$ticket,$request->file('receipt'),null,$actor,$actor?$request->file('evidence'):null);

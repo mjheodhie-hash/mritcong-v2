@@ -48,3 +48,15 @@
 | Preserve competition authorization | Competition Committee exports matching entries; admin aggregate dashboard remains read-only, not an expansion of operational competition.view. |
 | No schema, dependency, queue or environment changes | Retain current Railway/DB/operational Brevo safeguards. |
 | Schedule remaining workflow refinements before Phase 18 acceptance | Consent, role scoping and duplicate handling require integrated regression rather than a rushed unsafe UI bypass. |
+
+## Phase 16
+
+| Decision | Rationale |
+|---|---|
+| Separate committee audit route; retain Administrator audit route | Server-side current assignment, recorded role, edition and operational module scope; same data scope for list and counts. Unknown historical role is not guessed. |
+| Keep initial privacy gate and require final linked agreement | Email verification and roster uploads process data before final submission. Versioned consent must precede processing; disabled final action alone is not enough. |
+| No homepage privacy document props, no generic competition button | Only applicable workflows expose linked notices; each eligible published competition has its own action. |
+| Eight-column roster uploads; historical readers unchanged | Require conditional student and Other role details while preserving prior evidence. |
+| Repeat batch-wide email collision check under existing edition transaction | Representative contact is not an attendee identity; preview is not a reservation. |
+| Explicit recipient-facing rejection reason, encrypted with the outbox | Mandatory content must reach the verified contact without leaking historic internal notes; identify ineligible roster positions without unrelated PII. |
+| Preserve QA-only test fixtures; no production recipient list | Production operational mode, guardrails and cutoff are retained. No dependency/schema/env changes. |

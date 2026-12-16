@@ -101,9 +101,9 @@ export default function PublicLayout({ children }: PropsWithChildren) {
                                     <span className="mrit-icon-tile"><UsersRound size={20} aria-hidden="true" /></span>
                                     <span><strong>Bulk Registration</strong><small>Register multiple participants</small></span>
                                 </a>
-                                <a href="/register/competition" onClick={closeNavigation}>
+                                <a href="/#competitions" onClick={closeNavigation}>
                                     <span className="mrit-icon-tile"><Trophy size={20} aria-hidden="true" /></span>
-                                    <span><strong>Competition Registration</strong><small>Register for an official competition</small></span>
+                                    <span><strong>Competition Registration</strong><small>Choose an official competition</small></span>
                                 </a>
                             </div>
                         </div>
@@ -125,7 +125,6 @@ export default function PublicLayout({ children }: PropsWithChildren) {
                     <div className="mrit-footer-bottom">
                         <span>MIMAROPA Regional IT Congress Management System</span>
                         <nav aria-label="Public information">
-                            <a href="/#privacy">Privacy</a>
                             <a href="/#contact">Contact</a>
                         </nav>
                     </div>

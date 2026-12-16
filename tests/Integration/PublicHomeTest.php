@@ -87,7 +87,7 @@ final class PublicHomeTest extends IntegrationTestCase
         foreach ([['participant', \App\Services\RegistrationPrivacy::LEGACY_COMBINED_TITLE, 'TEST ONLY combined content'], ['personnel', 'Personnel Privacy Policy', 'TEST ONLY private content']] as [$audience, $title, $content]) {
             DB::table('privacy_policies')->insert(['audience'=>$audience,'version'=>1,'title'=>$title,'content'=>$content,'content_hash'=>hash('sha256',$content),'status'=>'published','created_by'=>$admin,'published_by'=>$admin,'published_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);
         }
-        self::assertSame([], $this->page()['publicPolicies']);
+        self::assertArrayNotHasKey('publicPolicies', $this->page());
         self::assertNull(app(\App\Services\RegistrationPrivacy::class)->resolve($edition,'participant'));
         self::assertSame('TEST ONLY private content', app(\App\Services\PersonnelPrivacy::class)->current()->content);
     }
@@ -99,11 +99,12 @@ final class PublicHomeTest extends IntegrationTestCase
         self::assertNull($p['edition']);
         self::assertArrayNotHasKey('schedule', $p);
         self::assertSame([], $p['competitions']);
-        self::assertSame([], $p['publicPolicies']);
+        self::assertArrayNotHasKey('publicPolicies', $p);
         foreach ($p['registration'] as $state) self::assertSame('closed',$state['state']);
         $admin=$this->admin();$content='TEST ONLY approved global registration policy.';
         DB::table('privacy_policies')->insert(['audience'=>'participant','version'=>1,'title'=>\App\Services\RegistrationPrivacy::TITLE,'content'=>$content,'content_hash'=>hash('sha256',$content),'status'=>'published','created_by'=>$admin,'published_by'=>$admin,'published_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);
-        self::assertSame([$content],array_column($this->page()['publicPolicies'],'content'));
+        self::assertArrayNotHasKey('publicPolicies', $this->page());
+        self::assertStringNotContainsString($content, json_encode($this->page()));
     }
 
     public function test_latest_archive_is_read_only_and_current_published_edition_takes_priority(): void
@@ -152,8 +153,9 @@ final class PublicHomeTest extends IntegrationTestCase
         self::assertArrayNotHasKey('schedule',$p);
         $this->assertDatabaseCount('edition_schedule_items',3);
         self::assertSame(['Public competition'],array_column($p['competitions'],'title'));
-        self::assertSame(['Public policy'],array_column($p['publicPolicies'],'title'));
-        self::assertArrayNotHasKey('created_by',$p['publicPolicies'][0]);
+        self::assertArrayNotHasKey('publicPolicies',$p);
+        self::assertFalse($p['competitions'][0]['available']);
+        self::assertIsInt($p['competitions'][0]['id']);
         self::assertArrayNotHasKey('created_by',$p['edition']);
     }
 

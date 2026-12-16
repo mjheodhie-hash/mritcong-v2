@@ -48,3 +48,7 @@ Phase 13 is already deployed and synchronized. Phase 14 changes presentation onl
 ## Phase 15 source-only release
 
 Phase 14 is deployed and synchronized. Phase 15 must pass the guarded installer against `0a47af37a78692244772174b31ad5da76460458f` before committing or pushing. GitHub automatic deployment only; do not run railway up concurrently. No migration flag, production variable change, secret disclosure, queue purge or live synthetic mail. After SUCCESS verify active deployment, /up, /, /login HTTP 200 and redacted normal startup. User defers all hosted manual UI acceptance to Phase 18; record pending results until then.
+
+## Phase 16 source-only release
+
+Baseline `627b0bac7eec78c6696fd3593b37040b599efb30` deployed and synchronized. Use guarded candidate installer; no automatic commit, push or deployment. No migration flag, variable change, mail recipient allowlist or queue cleanup. When complete and approved, push exact tested source once and verify new Railway deployment SUCCESS and /up, /, /login HTTP 200. Keep previous successful deployment available. Existing historical four-column roster records remain readable; new in-progress uploads using old headers must download latest template and retry. Final agreement fields require guest page refresh if a pre-release form is still open. No forced public access disable or production data reset.

@@ -584,11 +584,15 @@ final class ConfigurationVersioningTest extends IntegrationTestCase
         $this->postJson('/manage/competitions/publish',$competition+['title'=>'TEST ONLY Beta','closes'=>'2035-01-20T10:00','unified_rules'=>true])->assertRedirect('/manage/competitions');
         $this->get('/register/competition')->assertOk()->assertViewHas('config',fn($config)=>$config['versions']->isEmpty())->assertSee('closed or unavailable');
         $this->travelTo(Carbon::parse('2035-01-19 09:00','Asia/Manila'));
-        $this->get('/register/competition')->assertOk()->assertViewHas('config',fn($config)=>$config['versions']->count()===2)->assertSee('Registration terms')->assertSee('I accept the registration and refund rules in the Public Privacy Notice');
+        $this->get('/register/competition')->assertOk()->assertViewHas('config',fn($config)=>$config['versions']->count()===2)->assertSee('Registration terms')->assertSee('aria-label="I agree to the Terms and Privacy Notice"',false);
+        $eventIds=DB::table('competition_versions')->where('congress_edition_id',$id)->where('status','published')->pluck('id','title');
+        $this->get('/register/competition?event='.$eventIds['TEST ONLY Alpha'])->assertOk()->assertViewHas('config',fn($config)=>$config['versions']->pluck('title')->all()===['TEST ONLY Alpha'])->assertDontSee('TEST ONLY Beta');
+        $this->get('/register/competition?event=999999999')->assertOk()->assertSee('closed or unavailable');
         $this->travelTo(Carbon::parse('2035-01-20 09:00','Asia/Manila'));
         self::assertNull($service->configuration(false,'individual'));
         self::assertNotNull($service->configuration(false,'bulk'));
-        $this->get('/register/competition')->assertOk()->assertViewHas('config',fn($config)=>$config['versions']->pluck('title')->all()===['TEST ONLY Beta'])->assertDontSee('Registration terms')->assertSee('I accept the registration and refund rules in the Public Privacy Notice');
+        $this->get('/register/competition')->assertOk()->assertViewHas('config',fn($config)=>$config['versions']->pluck('title')->all()===['TEST ONLY Beta'])->assertDontSee('Registration terms')->assertSee('aria-label="I agree to the Terms and Privacy Notice"',false);
+        $this->get('/register/competition?event='.$eventIds['TEST ONLY Alpha'])->assertOk()->assertSee('closed or unavailable');
         $this->travelTo(Carbon::parse('2035-01-20 10:00','Asia/Manila'));
         self::assertNull($service->configuration(false,'bulk'));
         $this->get('/register/competition')->assertOk()->assertViewHas('config',fn($config)=>$config['versions']->isEmpty())->assertSee('closed or unavailable');

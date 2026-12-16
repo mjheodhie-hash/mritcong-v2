@@ -90,7 +90,7 @@ final class CongressDelivery
         if($r->kind==='bulk')$data+=['participant_id'=>$member->id,'occupant_version'=>$member->occupant_version];
         if($previous)$data+=['resend_of_id'=>$previous->id,'resend_reason'=>$reason];
         $this->record($data);
-        DB::table('audit_logs')->insert(['public_id'=>(string)Str::uuid(),'congress_edition_id'=>$edition->id,'actor_user_id'=>$actor,'actor_type'=>'personnel','module'=>'registration','action'=>'participant.ticket_email_requested','subject_type'=>'participant','subject_id'=>(string)$member->id,'result'=>'success','reason'=>$reason,'metadata'=>json_encode(['qr_credential_id'=>$ticket->id,'previous_email_id'=>$previous?->id],JSON_THROW_ON_ERROR),'occurred_at'=>now()]);
+        DB::table('audit_logs')->insert(['public_id'=>(string)Str::uuid(),'congress_edition_id'=>$edition->id,'actor_user_id'=>$actor,'actor_type'=>'personnel','actor_role'=>'registration_committee','module'=>'registration','action'=>'participant.ticket_email_requested','subject_type'=>'participant','subject_id'=>(string)$member->id,'result'=>'success','reason'=>$reason,'metadata'=>json_encode(['qr_credential_id'=>$ticket->id,'previous_email_id'=>$previous?->id],JSON_THROW_ON_ERROR),'occurred_at'=>now()]);
     }
     public function certificate(int $id,?int $actor): void
     {
@@ -140,12 +140,12 @@ final class CongressDelivery
         $this->record(['idempotency_key'=>hash('sha256','registration_rejected|'.$r->id),'kind'=>'registration_rejected','congress_edition_id'=>$r->congress_edition_id,'registration_id'=>$r->id,
             'recipient_type'=>$r->kind==='bulk'?'representative':'individual','recipient_email'=>$r->contact_email,'recipient_name'=>$r->contact_name,'requested_by'=>$actor]);
     }
-    public function competitionDecision(object $entry,string $decision,int $actor): void
+    public function competitionDecision(object $entry,string $decision,int $actor,?string $recipientReason=null): void
     {
         abort_unless(in_array($decision,['approved','rejected'],true),422);
         $kind='competition_'.$decision;
         $this->record(['idempotency_key'=>hash('sha256',$kind.'|'.$entry->id),'kind'=>$kind,'congress_edition_id'=>$entry->congress_edition_id,'competition_registration_id'=>$entry->id,
-            'recipient_type'=>'competition_contact','recipient_email'=>$entry->contact_email,'recipient_name'=>$entry->contact_name,'requested_by'=>$actor]);
+            'recipient_type'=>'competition_contact','recipient_email'=>$entry->contact_email,'recipient_name'=>$entry->contact_name,'requested_by'=>$actor],$decision==='rejected' && filled($recipientReason)?['recipient_reason'=>$recipientReason]:[]);
     }
     private function passwordResetContent(object $m,array $payload,object $edition): ?array
     {
@@ -189,7 +189,11 @@ final class CongressDelivery
             $entry=DB::table('competition_registrations')->where('id',$m->competition_registration_id)->where('congress_edition_id',$e->id)->where('status',$decision)->first();
             if(!$s->approval_email_enabled||!$entry||$m->recipient_type!=='competition_contact'||$m->recipient_email!==$entry->contact_email)return null;
             $title=DB::table('competition_versions')->where('id',$entry->competition_version_id)->value('title');
-            return app(SystemCustomization::class)->renderMail($m,['subject'=>'MRITCONG competition registration '.$decision,'body'=>"Your competition registration for {$title} at {$e->title} has been {$decision}.\nReference: {$entry->reference_code}\nContact the competition committee for details or assistance."],SystemCustomization::mailValues($e,$entry->contact_name)+['competition_title'=>(string)$title,'competition_reference'=>$entry->reference_code]);
+            // Only new, explicitly recipient-facing reasons captured in the encrypted
+            // outbox are sent. Never expose historical internal review notes.
+            $reason=$decision==='rejected' && is_string($payload['recipient_reason']??null) ? $payload['recipient_reason'] : null;
+            $explanation=$reason!==null?"\n\nReason: ".$reason:"";
+            return app(SystemCustomization::class)->renderMail($m,['subject'=>'MRITCONG competition registration '.$decision,'body'=>"Your competition registration for {$title} at {$e->title} has been {$decision}.\nReference: {$entry->reference_code}{$explanation}\nContact the competition committee for details or assistance."],SystemCustomization::mailValues($e,$entry->contact_name)+['competition_title'=>(string)$title,'competition_reference'=>$entry->reference_code]);
         }
         $status=$m->kind==='registration_rejected'?'rejected':'approved';
         $r=DB::table('registrations')->where('id',$m->registration_id)->where('congress_edition_id',$m->congress_edition_id)->where('status',$status)->first();

@@ -21,6 +21,8 @@ require __DIR__.'/personnel-management.php';
 
 require __DIR__.'/participant-registration.php';
 
+Route::get('/manage/audit-logs', [\App\Http\Controllers\Admin\AuditLogController::class,'committee'])->middleware(['auth','verified','can:mritcong.workspace'])->name('manage.audit-logs');
+
 Route::middleware(['auth','verified','can:mritcong.admin'])->group(function () {
     Route::get('/admin/audit-logs', [\App\Http\Controllers\Admin\AuditLogController::class,'index'])->name('admin.audit-logs');
     Route::get('/admin/system-customization', [\App\Http\Controllers\Admin\SystemCustomizationController::class,'index'])->name('admin.system-customization.index');

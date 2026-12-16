@@ -17,4 +17,12 @@
 - Phase 15 provides grouped counts, exact registration-reference list, projection and dashboard-to-report filters plus competition export aggregation. No independent real PostgreSQL benchmark or parallel HTTP load test could be run in the package builder. Full guarded local regression, production-safe workload planning and separate multi-session load acceptance remain required.
 - Existing CSV cursor may buffer driver data; it is not a guarantee of constant process memory or snapshot parity across separate HTTP requests. Reports reflect committed data at each request. XLSX/print caps remain 10,000/2,000 and selected rows 50. Oversized dashboard filter URLs require narrowing selection.
 - College/institution chart groups by institution ID; institutional report may preserve distinct historic name snapshots. The linked attendee report is person-level, with matching filters and count.
-- Remaining new requirements are explicitly tracked in REQUIREMENTS.md; no claim of completed privacy, role audit, repeated bulk contact eligibility, strict new roster conditional fields or competition public workflow changes.
+- Phase 15 was synchronized; Phase 16 candidate implements the listed workflow changes.
+
+## Phase 16 follow-up
+
+- Actual browser and assistive-technology behavior, PDF, phone camera and real email delivery remain unverified. The initial consent step cannot safely be removed because email and roster uploads already process personal data; final linked confirmation is also required. Existing separate privacy/terms versions remain supported.
+- Historical role-null and ambiguous legacy audit events are admin-only; do not assign retrospective roles based on current membership. Committee views are confined to their current edition and operational modules. No raw reasons or sensitive snapshots in general audit list.
+- Existing attendee replacements and authorized additions have reason/evidence. No new post-submission competition roster editing workflow is introduced; reject/re-register where appropriate unless a separately designed audited change is approved. Before official release, verify which roster changes organizers need.
+- Rejection messages need the edition approval-email setting enabled and delivery ready; existing older rejection messages are not re-sent with notes. Operational actual inbox delivery remains an acceptance item.
+- Builder lacks PHP, Composer, PostgreSQL, installed frontend deps and PowerShell. Direct JS checks could not run due to absent TypeScript. All are required by the guarded Windows installer; static integrity does not prove functional success.

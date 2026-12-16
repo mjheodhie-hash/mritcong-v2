@@ -356,9 +356,9 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         }
         $this->postJson('/manage/evaluation/'.$p->id.'/access',['confirmed'=>true,'reason'=>'TEST ONLY identity verified'])->assertStatus(410);
         $this->postJson('/evaluation/access',['code'=>$approvalCode])->assertForbidden();
-        $answers=['preferred_certificate_name'=>'TEST ONLY José D. Cruz','version_id'=>$version->id,'answers'=>[$question->id=>'5',$questions[1]->id=>'Yes',$questions[2]->id=>['Learning','Networking'],$questions[3]->id=>'Student',$questions[4]->id=>'Helpful session',$questions[8]->id=>'5.5',$questions[9]->id=>'2028-02-29',$questions[10]->id=>'student@example.invalid',$questions[11]->id=>['2','3']]];
+        $answers=['final_agreement'=>true,'preferred_certificate_name'=>'TEST ONLY José D. Cruz','version_id'=>$version->id,'answers'=>[$question->id=>'5',$questions[1]->id=>'Yes',$questions[2]->id=>['Learning','Networking'],$questions[3]->id=>'Student',$questions[4]->id=>'Helpful session',$questions[8]->id=>'5.5',$questions[9]->id=>'2028-02-29',$questions[10]->id=>'student@example.invalid',$questions[11]->id=>['2','3']]];
         $this->postJson('/evaluation/submit',$answers)->assertForbidden();
-        $this->get('/evaluation')->assertOk()->assertSee('TEST ONLY privacy notice for participant')->assertDontSee('@endif',false)->assertDontSee('@if($authorized)',false)->assertDontSee('Sign out of evaluation');
+        $this->get('/evaluation')->assertOk()->assertSee('TEST ONLY privacy notice for participant')->assertSee('aria-label="I agree to the Terms and Privacy Notice"',false)->assertDontSee('name="final_agreement"',false)->assertDontSee('@endif',false)->assertDontSee('@if($authorized)',false)->assertDontSee('Sign out of evaluation');
         $this->postJson('/evaluation/email/request',['email'=>$p->email,'privacy'=>true,'privacy_policy_id'=>999999])->assertUnprocessable()->assertJsonValidationErrors('privacy');
         $this->postJson('/evaluation/email/request',['email'=>$p->email,'privacy'=>true,'privacy_policy_id'=>\App\Services\EvaluationEmailAccess::policy(app(\App\Services\IndividualAttendance::class)->current())->id])->assertRedirect('/evaluation');
         $job=Queue::pushed(\App\Jobs\SendRegistrationVerification::class)->last();self::assertNotNull($job);
@@ -369,7 +369,7 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         $this->withCookie($session->getName(),$session->getId());
         $this->postJson('/evaluation/submit',$answers)->assertForbidden();
         DB::table('edition_settings')->where('id',$this->setting)->update(['evaluation_enabled'=>true,'evaluation_opens_at'=>now()->subHour(),'evaluation_closes_at'=>now()->addHour()]);
-        $this->get('/evaluation')->assertOk()->assertSee('TEST ONLY rating')->assertSee('TEST ONLY optional note')->assertSee('TEST ONLY grid')->assertSee('TEST ONLY program')->assertDontSee('TEST ONLY bulk-only feedback')->assertDontSee('TEST ONLY competition-only feedback')->assertSee('Sign out of evaluation')->assertDontSee('@endif',false)->assertDontSee('@if($authorized)',false);
+        $this->get('/evaluation')->assertOk()->assertSee('TEST ONLY rating')->assertSee('aria-label="I confirm that my responses are ready for submission and acknowledge the Terms and Privacy Notice"',false)->assertDontSee('aria-label="I agree to the Terms and Privacy Notice"',false)->assertSee('TEST ONLY optional note')->assertSee('TEST ONLY grid')->assertSee('TEST ONLY program')->assertDontSee('TEST ONLY bulk-only feedback')->assertDontSee('TEST ONLY competition-only feedback')->assertSee('Sign out of evaluation')->assertDontSee('@endif',false)->assertDontSee('@if($authorized)',false);
         $this->travel(61)->seconds();
         $bad=$answers;$bad['answers'][$question->id]='6';$this->postJson('/evaluation/submit',$bad)->assertUnprocessable();
         $bad=$answers;$bad['answers'][$questions[1]->id]='Not listed';$this->postJson('/evaluation/submit',$bad)->assertUnprocessable();
@@ -383,6 +383,7 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         $this->travel(61)->seconds();
         $this->postJson('/evaluation/submit',$bad)->assertUnprocessable();
         $this->assertDatabaseCount('evaluation_submissions',0);
+        $this->postJson('/evaluation/submit',array_replace($answers,['final_agreement'=>false]))->assertUnprocessable()->assertJsonValidationErrors('final_agreement');
         $missing=$answers;unset($missing['answers'][$question->id]);$this->postJson('/evaluation/submit',$missing)->assertUnprocessable();
         $wrongAudience=$answers;$wrongAudience['answers'][$questions[6]->id]='TEST ONLY forged answer';$this->postJson('/evaluation/submit',$wrongAudience)->assertUnprocessable();
         $this->postJson('/evaluation/submit',array_replace($answers,['preferred_certificate_name'=>'<script>']))->assertUnprocessable()->assertJsonValidationErrors('preferred_certificate_name');

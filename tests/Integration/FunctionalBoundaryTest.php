@@ -14,7 +14,7 @@ final class FunctionalBoundaryTest extends IntegrationTestCase
     public function test_guest_cannot_access_personnel_workspaces_or_mutations(): void
     {
         $this->withoutVite();
-        foreach (['/dashboard','/manage/registrations','/manage/competitions','/manage/attendance','/manage/evaluation','/manage/certificates','/manage/reports','/admin/audit-logs','/admin/system-customization','/settings/profile'] as $url) {
+        foreach (['/dashboard','/manage/registrations','/manage/competitions','/manage/attendance','/manage/evaluation','/manage/certificates','/manage/reports','/admin/audit-logs','/manage/audit-logs','/admin/system-customization','/settings/profile'] as $url) {
             $this->getJson($url)->assertUnauthorized();
         }
         foreach (['/manage/registrations/1/review','/manage/competitions/1/review','/manage/attendance/scan','/manage/evaluation/publish','/manage/certificates/1/issue','/admin/system-customization'] as $url) {

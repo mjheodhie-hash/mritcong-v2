@@ -48,7 +48,7 @@ Your certificate is not available yet. Contact the registration committee if you
 @php($section=$config['section_title']??null)
 @if($section && $section!==$previousSection)<h2>{{ $section }}</h2>@endif
 @php($previousSection=$section)
-<fieldset><legend>{{ $loop->iteration }}. {{ $q->prompt }} {{ $q->is_required ? "(Required)" : "(Optional)" }}</legend>
+<fieldset><legend>{{ $loop->iteration }}. {{ $q->prompt }} @if($q->is_required)<span style="color:#b91c1c" aria-hidden="true">*</span> (Required) @else (Optional) @endif</legend>
 @if(!empty($config['help_text']))<p>{{ $config['help_text'] }}</p>@endif
 @if($q->question_type==='scale' && isset($config['matrix_rows']))
 <p>{{ $q->is_required?'Choose one rating per statement.':'Answer every statement if you choose to respond, or skip the entire grid.' }}</p>
@@ -77,14 +77,14 @@ Your certificate is not available yet. Contact the registration committee if you
 @endif
 </fieldset>
 @endforeach
-<button>Submit evaluation</button></form>
+@if($privacyPolicy)<div><input id="evaluation-final-agreement" type="checkbox" name="final_agreement" value="1" required aria-label="I confirm that my responses are ready for submission and acknowledge the Terms and Privacy Notice"><label for="evaluation-final-agreement" style="display:inline">I confirm that my responses are ready for submission and acknowledge the </label>@include('shared.agreement-link',['dialogId'=>'evaluation-final-notice','documents'=>[['title'=>$privacyPolicy->title,'content'=>$privacyPolicy->content]]]) <span style="color:#b91c1c" aria-hidden="true">*</span>.</div><button id="evaluation-final-submit" disabled>Submit evaluation</button><script>(()=>{const c=document.getElementById('evaluation-final-agreement'),b=document.getElementById('evaluation-final-submit');const update=()=>b.disabled=!c.checked;c.addEventListener('change',update);update();})();</script>@else<p>Evaluation is unavailable until the current privacy notice is published.</p>@endif</form>
 @elseif($authorized)
 <p>Evaluation is currently closed or unavailable.</p>
 @else
 <h2>Verify your email address</h2><p>Use the personal email address in your registration or group roster. We use it to confirm your identity, check attendance and deliver your certificate. A verification code is required before you can see the evaluation.</p><!-- Show the organizer-published notice before collecting a mailbox address. -->
-@if($privacyPolicy)<details open><summary><strong>{{ $privacyPolicy->title }}</strong></summary><div style="white-space:pre-wrap;overflow-wrap:anywhere">{!! \App\Services\PolicyContent::html($privacyPolicy->content) !!}</div></details><form method="post" action="/evaluation/email/request">
+@if($privacyPolicy)<form method="post" action="/evaluation/email/request">
 @csrf
-<input type="hidden" name="privacy_policy_id" value="{{ $privacyPolicy->id }}"><label for="email">Registered email address</label><input type="email" id="email" name="email" maxlength="254" required autocomplete="email" value="{{ old('email',$challengeEmail) }}" placeholder="e.g. juan@example.com"><p><label><input type="checkbox" name="privacy" value="1" required> I have read and acknowledge the privacy notice above.</label></p><p><button>Send verification code</button></p></form>
+<input type="hidden" name="privacy_policy_id" value="{{ $privacyPolicy->id }}"><label for="email">Registered email address</label><input type="email" id="email" name="email" maxlength="254" required autocomplete="email" value="{{ old('email',$challengeEmail) }}" placeholder="e.g. juan@example.com"><div><input id="evaluation-email-agreement" type="checkbox" name="privacy" value="1" required aria-label="I agree to the Terms and Privacy Notice"><label for="evaluation-email-agreement" style="display:inline">I agree to the </label>@include('shared.agreement-link',['dialogId'=>'evaluation-start-notice','documents'=>[['title'=>$privacyPolicy->title,'content'=>$privacyPolicy->content]]]) <span style="color:#b91c1c" aria-hidden="true">*</span>.</div><p><button id="evaluation-email-submit" disabled>Send verification code</button></p><script>(()=>{const c=document.getElementById('evaluation-email-agreement'),b=document.getElementById('evaluation-email-submit');const update=()=>b.disabled=!c.checked;c.addEventListener('change',update);update();})();</script></form>
 @else
 <p>Evaluation access is unavailable until the organizer publishes a privacy notice.</p>
 @endif

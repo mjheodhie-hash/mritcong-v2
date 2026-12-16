@@ -45,7 +45,7 @@ final class EvaluationController extends Controller
     }
     private function noStore($response) {return $response->header('Cache-Control','private, no-store')->header('Referrer-Policy','no-referrer')->header('X-Robots-Tag','noindex, nofollow');}
     private function audit(Request $r,int $edition,string $action,string $subject,int $id,?string $reason): void {
-        DB::table('audit_logs')->insert(['public_id'=>(string)Str::uuid(),'congress_edition_id'=>$edition,'actor_user_id'=>$r->user()->id,'actor_type'=>'personnel','actor_role'=>$r->user()->account_type,'module'=>'evaluation','action'=>$action,'subject_type'=>$subject,'subject_id'=>(string)$id,'result'=>'success','reason'=>$reason,'occurred_at'=>now()]);
+        DB::table('audit_logs')->insert(['public_id'=>(string)Str::uuid(),'congress_edition_id'=>$edition,'actor_user_id'=>$r->user()->id,'actor_type'=>'personnel','actor_role'=>$r->user()->account_type?->value==='super_admin'?'super_admin':'registration_committee','module'=>'evaluation','action'=>$action,'subject_type'=>$subject,'subject_id'=>(string)$id,'result'=>'success','reason'=>$reason,'occurred_at'=>now()]);
     }
     public function index(Request $r, ?int $edition=null) {
         $e=$this->configurationEdition($r,$edition);$this->staff($r,$e,'evaluation.view');$v=$e?$this->version($e->id):null;
@@ -258,6 +258,7 @@ final class EvaluationController extends Controller
         $data=$r->validate(['version_id'=>'required|integer','answers'=>'sometimes|array|max:30','preferred_certificate_name'=>'nullable|string|max:255','certificate_delivery_email'=>'nullable|string|email:rfc|max:254|confirmed']);
         $completed=DB::transaction(function()use($r,$data){
             $e=$this->current(true);abort_unless($e&&$this->open($e),403,'Evaluation is closed.');$eligible=$this->eligibility($r,$e);abort_unless($eligible,403);[$c,$p,$a]=$eligible;
+            $r->validate(['final_agreement'=>'required|accepted']);
             abort_if(DB::table('evaluation_submissions')->where('participant_id',$p->id)->whereNull('voided_at')->exists(),409,'Evaluation already completed.');
             $v=$this->version($e->id);abort_unless($v&&(int)$v->id===(int)$data['version_id'],409,'Questionnaire changed. Reload.');
             $questions=$this->applicableQuestions($v,$p);$answers=[];$provided=$data['answers']??[];

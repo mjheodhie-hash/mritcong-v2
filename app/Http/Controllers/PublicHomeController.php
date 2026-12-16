@@ -44,18 +44,13 @@ class PublicHomeController extends Controller
         $competitions = $edition ? DB::table('competition_versions as v')->join('competitions as c', function ($join) {
             $join->on('v.competition_id', '=', 'c.id')->on('v.congress_edition_id', '=', 'c.congress_edition_id');
         })->where('c.congress_edition_id', $edition->id)->where('c.is_active', true)->where('v.status', 'published')
-            ->orderBy('v.title')->get(['v.title','v.format','v.mechanics','v.venue'])->values() : collect();
-        $policies = collect();
-        $privacy = app(\App\Services\RegistrationPrivacy::class);
-        $unified = $privacy->unified();
-        if ($unified) {
-            if ($privacy->valid($unified)) $policies->push(['audience'=>'registration','title'=>$unified->title,'version'=>(int)$unified->version,'content'=>$unified->content]);
-        } elseif ($edition) {
-            foreach (['participant','representative'] as $audience) {
-                $policy = $current ? $privacy->resolve($edition->id,$audience) : DB::table('privacy_policies')->where('audience',$audience)->where('status','published')->where('title','!=',\App\Services\RegistrationPrivacy::LEGACY_COMBINED_TITLE)->where('congress_edition_id',$edition->id)->orderByDesc('version')->first();
-                if ($privacy->valid($policy)) $policies->push(['audience'=>$audience,'title'=>$policy->title,'version'=>(int)$policy->version,'content'=>$policy->content]);
-            }
-        }
+            ->orderBy('v.title')->get(['v.id','v.title','v.format','v.mechanics','v.venue'])->values() : collect();
+        $availableVersions = $current ? app(CompetitionController::class)->publicVersionIds($edition) : [];
+        $competitions = $competitions->map(fn ($v) => [
+            'id'=>(int) $v->id, 'title'=>$v->title, 'format'=>$v->format,
+            'mechanics'=>$v->mechanics, 'venue'=>$v->venue,
+            'available'=>in_array((int) $v->id, $availableVersions, true),
+        ]);
         $custom=app(\App\Services\SystemCustomization::class);
         $brand=$edition && $edition->status==='archived'
             ? $custom->scope('branding_versions',(int)$edition->id)->where('status','published')->first()
@@ -71,7 +66,6 @@ class PublicHomeController extends Controller
                 'congress_date' => $edition->congress_date, 'legacy_date_range' => $edition->legacy_date_range ? json_decode($edition->legacy_date_range, true, 512, JSON_THROW_ON_ERROR) : null,'status'=>$edition->status,
             ] : null,
             'registration' => $registration, 'competitions' => $competitions,
-            'publicPolicies' => $policies,
             'individualAvailable' => app(\App\Services\IndividualRegistration::class)->configuration() !== null,
         ]);
     }

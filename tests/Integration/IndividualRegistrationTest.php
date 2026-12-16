@@ -56,7 +56,7 @@ final class IndividualRegistrationTest extends IntegrationTestCase
 
     private function details(array $extra=[]): array
     {
-        return array_replace(['full_name'=>'TEST ONLY José Dela Cruz','email'=>'individual-test@example.invalid','contact_number'=>'09170000000',
+        return array_replace(['final_agreement'=>true,'full_name'=>'TEST ONLY José Dela Cruz','email'=>'individual-test@example.invalid','contact_number'=>'09170000000',
             'institution_id'=>$this->institution,'institution_address'=>'TEST ONLY Calapan City','role'=>'student','role_detail'=>'TEST ONLY course','education_level'=>'undergraduate','program'=>'BS Information Technology','year_level'=>'1st Year','payment_method_id'=>$this->method,
             'payment_reference'=>'TESTONLY001','payment_amount'=>'500.00'],$extra);
     }
@@ -654,6 +654,8 @@ final class IndividualRegistrationTest extends IntegrationTestCase
         $this->verifyRegistrationEmail('individual',$data['email']);
         $this->postJson('/register/individual',array_replace($data,['email'=>'wrong@example.invalid']))->assertUnprocessable()->assertJsonValidationErrors('email');
         $this->postJson('/register/individual',$data+['payment_reference'=>'TEST ONLY unexpected'])->assertUnprocessable()->assertJsonValidationErrors('payment_reference');
+        $this->postJson('/register/individual',array_replace($data,['final_agreement'=>false]))->assertUnprocessable()->assertJsonValidationErrors('final_agreement');
+        $this->assertDatabaseCount('registrations',0);
         $this->postJson('/register/individual',$data)->assertRedirect();
         $r=DB::table('registrations')->sole();$this->assertDatabaseHas('registrations',['id'=>$r->id,'status'=>'pending','paid_slots'=>0,'free_slots'=>1,'amount_due_centavos'=>0]);
         $this->assertDatabaseHas('participants',['registration_id'=>$r->id,'fee_class'=>'free','slot_fee_centavos'=>0]);

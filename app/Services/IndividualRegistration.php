@@ -80,7 +80,7 @@ final class IndividualRegistration
         }
         $now=now();
         $id=DB::table('institutions')->insertGetId(['name'=>$name,'type'=>'other','is_active'=>false,'directory_requested_at'=>$now,'directory_request_address'=>$address,'created_at'=>$now,'updated_at'=>$now]);
-        DB::table('audit_logs')->insert(['public_id'=>(string)Str::uuid(),'congress_edition_id'=>$c['edition']->id,'actor_user_id'=>$actor?->id,'actor_type'=>$actor?'personnel':'public','actor_role'=>$actor?->account_type?->value,'module'=>'editions','action'=>'institution.directory_requested','subject_type'=>'institution','subject_id'=>(string)$id,'result'=>'success','occurred_at'=>$now]);
+        DB::table('audit_logs')->insert(['public_id'=>(string)Str::uuid(),'congress_edition_id'=>$c['edition']->id,'actor_user_id'=>$actor?->id,'actor_type'=>$actor?'personnel':'public','actor_role'=>$actor?'registration_committee':null,'module'=>'editions','action'=>'institution.directory_requested','subject_type'=>'institution','subject_id'=>(string)$id,'result'=>'success','occurred_at'=>$now]);
         return DB::table('institutions')->where('id',$id)->sole();
     }
 
@@ -171,10 +171,13 @@ final class IndividualRegistration
                     ->where('r.congress_edition_id',$e->id)->whereIn('r.status',['pending','on_hold','approved'])
                     ->where('p.status','active')->where('p.normalized_name',$name)->where(fn($q)=>$q->whereRaw('lower(p.email) = ?',[$email])->orWhere(fn($q)=>$q->whereNull('p.email')->where('r.institution_id',$institution->id)))->exists())
                     $this->fail('A registration with this name and email already exists. Contact the organizer for help.');
-                foreach($members as $member){
-                    $memberEmail=RegistrationEmailVerification::normalize((string)$member['email']);
-                    if(!filter_var($memberEmail,FILTER_VALIDATE_EMAIL))$this->fail('Each attendee needs a valid personal email address.',$roster?'roster':'email');
-                    if(DB::table('participants as p')->join('registrations as r','r.id','=','p.registration_id')->where('r.congress_edition_id',$e->id)->whereIn('r.status',['pending','on_hold','approved'])->where('p.status','active')->whereRaw('lower(btrim(p.email)) = ?',[$memberEmail])->exists())$this->fail('An attendee email is already used in another registration. Contact the organizer.',$roster?'roster':'email');
+                // Repeat the same roster-wide check under the edition lock even
+                // when preview succeeded; another submission may have intervened.
+                if ($roster) BulkRoster::assertAvailableEmails($members, (int) $e->id);
+                else {
+                    $memberEmail=RegistrationEmailVerification::normalize((string)$members[0]['email']);
+                    if(!filter_var($memberEmail,FILTER_VALIDATE_EMAIL))$this->fail('Each attendee needs a valid personal email address.','email');
+                    if(DB::table('participants as p')->join('registrations as r','r.id','=','p.registration_id')->where('r.congress_edition_id',$e->id)->whereIn('r.status',['pending','on_hold','approved'])->where('p.status','active')->whereRaw('lower(btrim(p.email)) = ?',[$memberEmail])->exists())$this->fail('An attendee email is already used in another registration. Contact the organizer.','email');
                 }
                 if ($roster) foreach ($members as $member) {
                     $duplicate=DB::table('registrations as r')->join('participants as p','p.registration_id','=','r.id')->where('r.congress_edition_id',$e->id)->whereIn('r.status',['pending','on_hold','approved'])->where('p.status','active')->where('p.normalized_name',self::normalize($member['full_name']));

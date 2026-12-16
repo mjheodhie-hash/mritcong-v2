@@ -39,6 +39,7 @@ function SidebarContents() {
                 <NavMain label="System Settings" items={[{title:"Privacy Policies",href:"/admin/registration-privacy",icon:FileText},{title:"Audit Logs",href:"/admin/audit-logs",icon:History},{title:"Reports",href:"/manage/reports",icon:ChartNoAxesCombined}]} />
                 <NavMain label="Personnel" items={[{ title: 'Personnel Management', href: '/admin/personnel', icon: UsersRound }, { title: 'Committee Invitations', href: '/admin/committee-invitations', icon: Mail }]} />
             </>}
+            {workspace && !admin && <NavMain label="Activity" items={[{title:"Audit Logs",href:"/manage/audit-logs",icon:History}]} />}
             <NavMain label="Account" items={account} />
         </SidebarContent>
         <SidebarFooter className="border-t border-sidebar-border">

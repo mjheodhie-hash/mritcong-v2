@@ -14,7 +14,7 @@ final class BulkRoster
         $bytes=file_get_contents($file->getRealPath());if($bytes===false)self::fail('Roster could not be read.');return $bytes;
     }
     public static function parse(UploadedFile $file,array $c,?array $mapping=null,?int $worksheet=null): array {
-        return self::parseBytes(self::bytes($file,$c),$c,$mapping,strtolower($file->getClientOriginalExtension()),$worksheet);
+        return self::parseBytes(self::bytes($file,$c),$c,$mapping,strtolower($file->getClientOriginalExtension()),$worksheet,true,true,true);
     }
     private static function rows(string $bytes,array $c,bool $strict=false, int $strictWidth=4,string $delimiter=','): array {
         if(strlen($bytes)>min((int)$c['s']->roster_max_bytes,1048576)||!mb_check_encoding($bytes,'UTF-8')||str_contains($bytes,"\0"))self::fail('Roster must be UTF-8 text, maximum 1 MB.');
@@ -55,7 +55,7 @@ final class BulkRoster
     public const TEMPLATE_COLUMNS = ['FULL NAME','ACTIVE EMAIL ADDRESS','ROLE','ACTIVE MOBILE NUMBER'];
     private const HEADER_ALIASES = [['full_name'],['email','active_email_address'],['participant_role','role'],['contact_number','active_mobile_number']];
     public const DETAIL_COLUMNS = ['EDUCATION LEVEL','PROGRAM / STRAND','YEAR LEVEL','OTHER ROLE DETAILS'];
-    private static function strictMembers(string $bytes,array $c,?array $mapping,string $format,?int $worksheet,bool $structured): array {
+    private static function strictMembers(string $bytes,array $c,?array $mapping,string $format,?int $worksheet,bool $structured,bool $requireExtended=false): array {
         if($mapping!==null)self::fail('Use the standard roster template with its original header row. Column mapping is no longer needed.');
         $rows=self::document($bytes,$c,$format,$worksheet,false,true,$structured?8:4)['rows'];
         $extended=$structured && array_slice(array_pad($rows[0]['cells']??[],8,''),4,4)===self::DETAIL_COLUMNS;
@@ -63,6 +63,7 @@ final class BulkRoster
         foreach(self::TEMPLATE_COLUMNS as $i=>$field){
             if(!in_array(str_replace(' ','_',mb_strtolower(trim($head[$i]))),self::HEADER_ALIASES[$i],true))self::fail('Column '.chr(65+$i).': '.$field.' is required. Keep the template headers in their original order.');
         }
+        if ($requireExtended && !$extended) self::fail('Download the current eight-column roster template. Keep all eight headers, including the education and role details columns.');
         array_shift($rows);$members=[];$emails=[];$max=min(500,(int)$c['s']->roster_max_rows,(int)($c['s']->maximum_bulk_size??500));
         foreach($rows as $row){
             [$name,$email,$role,$phone]=array_pad($row['cells'],4,'');$line=$row['line'];
@@ -86,8 +87,8 @@ final class BulkRoster
         if(count($members)===1 && (int)$c['s']->minimum_bulk_size>=2)self::fail('Only one attendee was found. Please use Individual Registration instead.');
         if(count($members)<(int)$c['s']->minimum_bulk_size)self::fail('Roster does not meet the minimum group size.');return $members;
     }
-    public static function parseBytes(string $bytes,array $c,?array $mapping=null,string $format='csv',?int $worksheet=null,bool $requireEmails=true,bool $structured=true): array {
-        if($requireEmails)return self::strictMembers($bytes,$c,$mapping,$format,$worksheet,$structured);
+    public static function parseBytes(string $bytes,array $c,?array $mapping=null,string $format='csv',?int $worksheet=null,bool $requireEmails=true,bool $structured=true,bool $requireExtended=false): array {
+        if($requireEmails)return self::strictMembers($bytes,$c,$mapping,$format,$worksheet,$structured,$requireExtended);
         $rows=self::document($bytes,$c,$format,$worksheet,false)['rows'];$width=count($rows[0]['cells']);
         if($mapping===null){
             $head=array_map(fn($v)=>str_replace(' ','_',mb_strtolower($v)),$rows[0]['cells']);

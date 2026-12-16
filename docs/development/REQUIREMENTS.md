@@ -35,3 +35,7 @@ This is a working record of prior decisions and observed Phase 12 scope, not a c
 - Host remains publicly accessible through phases; preserve live Brevo, valid operational recipients independent of any QA list, existing cutover and attempt budget. Consolidated hosted manual verification after Phase 18 before next phase.
 
 Phase 15 addresses reporting and the redundant admin scanner shortcut. All remaining new workflow and access requests above are part of Phase 16–18 acceptance; do not claim they are already implemented.
+
+Phase 16 candidate implementation mapping: see PHASE16-WORKFLOW-ACCEPTANCE.md. Keep the initial valid, versioned acknowledgment before sending email/uploading roster and the final linked confirmation before submission. Committee audit role filters must fail closed for historical ambiguous staff activity, and all public competition links must be per eligible event. Do not introduce mutable competition roster editing without explicit approval and version/evidence/payment safeguards. Continue to carry these requirements to Phase 17 and 18.
+
+Consent wording (Phase 16 revision): initial guest agreement reads “I agree to the Terms and Privacy Notice.” Final guest submission reads “I confirm…” followed by an affirmation of the submitted details or readiness of evaluation answers, and “acknowledge the Terms and Privacy Notice.” Keep both server-enforced, linked to current applicable policies, with authority/distribution separately attested where necessary. Do not add another standalone public notice.

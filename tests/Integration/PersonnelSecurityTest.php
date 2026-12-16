@@ -270,6 +270,43 @@ final class PersonnelSecurityTest extends IntegrationTestCase
         $this->assertDatabaseMissing('audit_logs', ['action' => 'personnel.deactivate']);
     }
 
+    public function test_audit_scope_filters_counts_and_role_changes_are_isolated(): void
+    {
+        $membership=$this->membership($this->edition,self::REG);
+        $colleague=$this->personnel('committee','audit-colleague@example.invalid');
+        $other=$this->personnel('committee','audit-other@example.invalid');
+        foreach ([[$colleague,self::REG],[$other,self::COMP]] as [$person,$role]) {
+            DB::table('edition_memberships')->insert(['user_id'=>$person->id,'congress_edition_id'=>$this->edition,'committee_role'=>$role,'is_active'=>true,'assigned_by'=>$this->admin->id,'activated_at'=>now()->subMinute(),'created_at'=>now(),'updated_at'=>now()]);
+        }
+        $write=function($person,?string $role,string $module,string $action,?int $edition,string $type='personnel') {
+            DB::table('audit_logs')->insert(['public_id'=>(string)Str::uuid(),'congress_edition_id'=>$edition,'actor_user_id'=>$person?->id,'actor_type'=>$type,'actor_role'=>$role,'module'=>$module,'action'=>$action,'result'=>'success','reason'=>'TEST ONLY private evidence','occurred_at'=>now()]);
+        };
+        $write($colleague,self::REG,'registration','test.own',$this->edition);
+        $write($colleague,'committee','registration','test.legacy',$this->edition);
+        $write($other,self::COMP,'competition','test.other',$this->edition);
+        $write($this->admin,'super_admin','registration','test.admin',$this->edition);
+        $write($colleague,self::REG,'registration','test.archived',$this->archived);
+        $write($colleague,null,'registration','test.unknown',$this->edition);
+        $write(null,null,'registration','test.public',$this->edition,'public');
+        $headers=['X-Inertia'=>'true','X-Inertia-Version'=>(string)app(\App\Http\Middleware\HandleInertiaRequests::class)->version(request())];
+        $this->browser($this->committee);
+        $this->getJson('/admin/audit-logs')->assertForbidden();
+        $page=$this->get('/manage/audit-logs',$headers)->assertOk()->assertJsonPath('props.committeeRole',self::REG)->assertJsonPath('props.rows.total',2)->assertJsonPath('props.modules',['registration'])->assertJsonPath('props.editions',[])->json('props.rows.data');
+        self::assertEqualsCanonicalizing(['test.own','test.legacy'],array_column($page,'action'));
+        foreach($page as $row){self::assertArrayNotHasKey('reason',$row);self::assertArrayNotHasKey('metadata',$row);}
+        $this->get('/manage/audit-logs?search=test.other&module=competition',$headers)->assertOk()->assertJsonPath('props.rows.total',0);
+        $this->get('/manage/audit-logs?page=2',$headers)->assertOk()->assertJsonPath('props.rows.total',2)->assertJsonPath('props.rows.data',[]);
+        $this->getJson('/manage/audit-logs?edition='.$this->archived)->assertForbidden();
+        $this->travel(61)->seconds();
+        DB::table('edition_memberships')->where('id',$membership)->update(['is_active'=>false,'deactivated_at'=>now()]);
+        $this->membership($this->edition,self::COMP);
+        $this->browser($this->committee);
+        $this->get('/manage/audit-logs',$headers)->assertOk()->assertJsonPath('props.committeeRole',self::COMP)->assertJsonPath('props.rows.total',1)->assertJsonPath('props.rows.data.0.action','test.other');
+        $this->browser($this->admin);
+        $this->get('/admin/audit-logs?search=test.',$headers)->assertOk()->assertJsonPath('props.rows.total',7);
+        $this->getJson('/manage/audit-logs')->assertForbidden();
+    }
+
     public function test_current_assignment_role_isolation_reassignment_and_archived_protection(): void
     {
         $historical = $this->membership($this->archived, self::REG);
