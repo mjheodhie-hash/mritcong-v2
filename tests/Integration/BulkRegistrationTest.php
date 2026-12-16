@@ -124,6 +124,96 @@ final class BulkRegistrationTest extends IntegrationTestCase
         $this->withCookie($session->getName(),$session->getId())->withCredentials();
     }
 
+    /** Isolated fixtures contain only the three approved congress registrations.
+     * Competition records and personnel consent/audit rows are intentionally separate.
+     */
+    private function congressRegistrationSnapshot(): array
+    {
+        $snapshot=[];
+        foreach (['registrations','participants','participant_revisions','attendee_identities',
+            'qr_credentials','participant_access_credentials','registration_files','registration_policy_acknowledgments',
+            'payment_claims','payment_allocations','attendance_records','snack_claims','evaluation_submissions',
+            'evaluation_answers','certificates'] as $table) {
+            $snapshot[$table]=DB::table($table)->orderBy('id')->get()->all();
+        }
+        $snapshot['payment_transactions']=DB::table('payment_transactions')
+            ->whereIn('id',DB::table('payment_allocations')->select('payment_transaction_id'))->orderBy('id')->get()->all();
+        $snapshot['privacy_acknowledgments']=DB::table('privacy_acknowledgments')
+            ->whereIn('subject_reference',DB::table('registrations')->select('public_id'))->orderBy('id')->get()->all();
+        // Check actual synthetic receipt bytes as well as metadata.
+        $snapshot['receipt_hashes']=[];
+        foreach ($snapshot['registration_files'] as $file) {
+            $disk=Storage::disk($file->disk);
+            self::assertTrue($disk->exists($file->storage_path));
+            $snapshot['receipt_hashes'][$file->id]=hash('sha256',$disk->get($file->storage_path));
+        }
+        return $snapshot;
+    }
+
+    private function assertCongressFacts(int $present): void
+    {
+        $facts=\App\Services\ReportingFacts::counts(\App\Services\ReportingFacts::approved($this->edition))->first();
+        self::assertSame([3,$present,0,0],[(int)$facts->approved,(int)$facts->present,(int)$facts->evaluated,(int)$facts->issued]);
+    }
+
+    /** Compare the effective list/export and exercise the real entry-scanner HTTP route.
+     * Even an attendee removed from a competition remains a congress attendee.
+     */
+    private function assertAmendmentWorkflow(array $snapshot, array $attendees, array $effective, int $due, int $competitionActor, int $registrationActor, array $entry): void
+    {
+        self::assertEquals($snapshot,$this->congressRegistrationSnapshot());
+        $this->assertCongressFacts(0);
+        self::assertSame('approved',$entry['status']);
+        self::assertSame($due,(int)$entry['amount_due_centavos']);
+        self::assertSame($due,(int)$entry['verified_centavos']);
+        $expectedNames=DB::table('participants')->whereIn('id',$effective)->pluck('full_name')->all();
+        self::assertCount(count($effective),$expectedNames);
+        self::assertEqualsCanonicalizing($expectedNames,array_column($entry['roster_members'],'name'));
+        $members=DB::table('competition_members as m')->join('competition_attendee_identities as ci','ci.competition_member_id','=','m.id')
+            ->where('m.competition_registration_id',$entry['id'])->whereNull('m.removed_at')->get(['m.participant_id','ci.attendee_code']);
+        self::assertEqualsCanonicalizing(array_map('intval',$effective),$members->pluck('participant_id')->map(fn($id)=>(int)$id)->all());
+        self::assertCount(count($effective),$entry['members']);
+        foreach ($members as $member) {
+            self::assertStringStartsWith('ATT-COM-',$member->attendee_code);
+            self::assertStringContainsString($member->attendee_code,implode('; ',$entry['members']));
+        }
+        $csv=$this->get('/manage/competitions/export')->assertOk()->streamedContent();
+        $lines=preg_split('/\r\n|\n|\r/',trim($csv));
+        self::assertCount(2,$lines);
+        $row=array_combine(str_getcsv($lines[0],',','"',''),str_getcsv($lines[1],',','"',''));
+        self::assertSame($entry['reference_code'],$row['Reference']);
+        self::assertSame(implode('; ',$entry['members']),$row['Members']);
+        self::assertSame('approved',$row['Status']);
+        self::assertSame(number_format($due/100,2,'.',''),$row['Due PHP']);
+        self::assertSame($row['Due PHP'],$row['Verified PHP']);
+
+        $edition=DB::table('congress_editions')->where('id',$this->edition)->sole();
+        $this->travelTo(\Carbon\Carbon::parse($edition->congress_date.' 12:00:00','Asia/Manila'));
+        $this->adminBrowser($competitionActor);
+        $url='/manage/attendance/scan';
+        foreach ($attendees as $participant) {
+            $qr=DB::table('qr_credentials')->where('participant_id',$participant)->whereNull('revoked_at')->sole();
+            $data=['token'=>\Illuminate\Support\Facades\Crypt::decryptString($qr->token_ciphertext),'source'=>'keyboard_scanner','request_id'=>(string)\Illuminate\Support\Str::uuid()];
+            $this->postJson($url,$data)->assertForbidden();
+        }
+        $this->assertDatabaseCount('attendance_records',0);
+        $this->adminBrowser($registrationActor);
+        foreach ($attendees as $participant) {
+            $qr=DB::table('qr_credentials')->where('participant_id',$participant)->whereNull('revoked_at')->sole();
+            $data=['token'=>\Illuminate\Support\Facades\Crypt::decryptString($qr->token_ciphertext),'source'=>'keyboard_scanner','request_id'=>(string)\Illuminate\Support\Str::uuid()];
+            $first=$this->postJson($url,$data)->assertOk()->assertJsonPath('result','success')->json();
+            $this->postJson($url,$data)->assertOk()->assertJsonPath('result','success')->assertJsonPath('time',$first['time']);
+            $data['request_id']=(string)\Illuminate\Support\Str::uuid();
+            $this->postJson($url,$data)->assertOk()->assertJsonPath('result','already_scanned')->assertJsonPath('time',$first['time']);
+            $this->assertDatabaseHas('attendance_records',['participant_id'=>$participant,'congress_edition_id'=>$this->edition,'voided_at'=>null]);
+        }
+        $this->assertDatabaseCount('attendance_records',3);
+        $this->assertCongressFacts(3);
+        $after=$this->congressRegistrationSnapshot();
+        unset($snapshot['attendance_records'],$after['attendance_records']);
+        self::assertEquals($snapshot,$after);
+    }
+
     private function mutateWorkbook(string $bytes,string $entry,callable $change): string
     {
         $path=tempnam(sys_get_temp_dir(),'test-roster-');
@@ -748,6 +838,8 @@ final class BulkRegistrationTest extends IntegrationTestCase
                 if($paid)$approval+=['payment_confirmed'=>true,'verified_reference'=>'COMPPAY001','verified_amount'=>'125.50','verified_paid_at'=>now()->setTimezone('Asia/Manila')->subMinute()->format('Y-m-d\TH:i')];
                 $this->postJson($reviewUrl,$approval)->assertRedirect('/manage/competitions');
                 $original=DB::table('competition_registrations')->where('id',$x->id)->sole();
+                $congressBefore=$this->congressRegistrationSnapshot();
+                $this->assertCongressFacts(0);
                 $before=$current();$old=$before['roster_members'][0]['id'];
                 $amendUrl='/manage/competitions/'.$x->id.'/amendments';
                 $data=array_replace($data,['revision'=>$before['roster_revision'],'operation'=>$paid?'add':'replace','old_member'=>$paid?null:$old]);
@@ -766,6 +858,8 @@ final class BulkRegistrationTest extends IntegrationTestCase
                 self::assertEquals($original,DB::table('competition_registrations')->where('id',$x->id)->sole());
                 $this->assertDatabaseCount('competition_members',1);$this->assertDatabaseCount('competition_attendee_identities',1);
                 $this->assertDatabaseCount('competition_payment_allocations',$paid?1:0);
+                self::assertEquals($congressBefore,$this->congressRegistrationSnapshot());
+                $this->assertCongressFacts(0);
                 $submit($data)->assertUnprocessable()->assertJsonValidationErrors('operation');
                 $this->postJson($reviewUrl,$approval)->assertStatus(409);
                 $decide=$amendUrl.'/'.$a->id.'/decision';
@@ -802,6 +896,7 @@ final class BulkRegistrationTest extends IntegrationTestCase
                     self::assertStringContainsString('authorized reconciliation',$content['body']);
                     self::assertStringNotContainsString($reject['reason'],$content['body']);
                     $submit($data)->assertUnprocessable()->assertJsonValidationErrors('operation');
+                    $this->assertAmendmentWorkflow($congressBefore,[$p->id,...$newParticipants],[$p->id],12550,$committee,$registrationActor,$current());
                     Mail::assertNothingSent();return;
                 }
                 $file=DB::table('competition_submissions')->where('id',$a->evidence_submission_id)->sole();
@@ -818,6 +913,8 @@ final class BulkRegistrationTest extends IntegrationTestCase
                 $this->assertDatabaseCount('participants',3);$this->assertDatabaseCount('attendee_identities',3);
                 self::assertSame($paid?2:1,DB::table('competition_members')->whereNull('removed_at')->count());
                 self::assertSame($paid?25100:0,(int)DB::table('competition_payment_allocations')->sum('amount_centavos'));
+                self::assertEquals($congressBefore,$this->congressRegistrationSnapshot());
+                $this->assertCongressFacts(0);
                 $this->postJson($decide,$decision)->assertStatus(409);
                 // Same-fee decline leaves the latest effective entry exactly unchanged.
                 $next=$current();$new=DB::table('competition_registrations')->where('id',$x->id)->sole();
@@ -835,8 +932,7 @@ final class BulkRegistrationTest extends IntegrationTestCase
                 self::assertStringNotContainsString($decision['reason'],$content['body']);
                 $declined=app(\App\Services\CongressDelivery::class)->content($notices[1]);
                 self::assertStringContainsString('previous approved roster remains effective',$declined['body']);
-                $csv=$this->get('/manage/competitions/export')->assertOk()->streamedContent();
-                self::assertStringContainsString($x->reference_code,$csv);
+                $this->assertAmendmentWorkflow($congressBefore,[$p->id,...$newParticipants],$paid?[$p->id,$newParticipants[0]]:[$newParticipants[0]],$paid?25100:0,$committee,$registrationActor,$current());
                 Mail::assertNothingSent();
                 return;
             }

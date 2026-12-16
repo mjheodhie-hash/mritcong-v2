@@ -106,6 +106,13 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         $this->withCookie($session->getName(),$session->getId())->withCredentials();
     }
 
+    private function assertParticipantReportFacts(int $participant, int $present, int $evaluated, int $issued): void
+    {
+        $base=\App\Services\ReportingFacts::approved($this->edition)->where('p.id',$participant);
+        $facts=\App\Services\ReportingFacts::counts($base)->first();
+        self::assertSame([1,$present,$evaluated,$issued],[(int)$facts->approved,(int)$facts->present,(int)$facts->evaluated,(int)$facts->issued]);
+    }
+
     public function test_matrix_configuration_is_versioned_and_rejects_duplicate_rows(): void
     {
         $this->adminBrowser();
@@ -327,6 +334,7 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         $this->assertDatabaseCount('attendance_records',1);
 
         $p=DB::table('participants')->where('registration_id',$r->id)->sole();
+        $this->assertParticipantReportFacts($p->id,1,0,0);
         $this->postJson('/manage/evaluation/publish',[])->assertForbidden();
         $this->adminBrowser();
         $this->get('/manage/attendance?list_search='.urlencode($r->reference_code).'&list_status=keyboard_scanner&list_sort=asc')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',1)->where('rows.data.0.reference_code',$r->reference_code));
@@ -447,6 +455,7 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
             }
 
         } else $this->assertDatabaseCount('certificates',0);
+        $this->assertParticipantReportFacts($p->id,1,1,$qa?1:0);
         $this->postJson('/evaluation/submit',$answers)->assertStatus(409);
         $this->get('/evaluation')->assertOk()->assertSee('Your evaluation has been recorded')->assertDontSee('@endif',false)->assertDontSee('@if($authorized)',false);
         $response=$this->get('/manage/reports/csv?status=approved')->assertOk();
@@ -526,6 +535,7 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         $this->postJson('/manage/certificates/'.$p->id.'/issue',['confirmed'=>true,'reason'=>'TEST ONLY repeated'])->assertRedirect();
         $this->assertDatabaseCount('certificates',1);
         $cert=DB::table('certificates')->sole();self::assertSame('issued',$cert->status);self::assertSame('TEST ONLY José D. Cruz',$cert->recipient_name);
+        $this->assertParticipantReportFacts($p->id,1,1,1);
         $this->get('/manage/certificates?list_search='.urlencode('José').'&list_status=issued&list_sort=desc')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',1)->where('rows.data.0.certificate_id',$cert->id));
         $pdf=$this->get('/manage/certificates/'.$cert->id.'/download')->assertOk()->getContent();self::assertStringStartsWith('%PDF-1.4',$pdf);self::assertSame($cert->file_sha256,hash('sha256',$pdf));
         self::assertSame(360,json_decode($cert->render_snapshot,true)['name_center_x']);
@@ -598,6 +608,11 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         $this->postJson('/manage/certificates/'.$cert->id.'/revoke',['password'=>'Integration-only!42','confirmed'=>true,'reason'=>'TEST ONLY revocation'])->assertRedirect();
         $this->post('/certificate/verify',['code'=>$verification])->assertOk()->assertSee('Not verified');
         $this->get('/manage/certificates/'.$cert->id.'/download')->assertNotFound();
+        $this->assertParticipantReportFacts($p->id,1,1,0);
+        $this->get('/manage/attendee-status?list_status=certificate_issued')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',0));
+        $this->get('/manage/attendee-status?list_status=certificate_pending')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',1)->where('rows.data.0.id',$p->id));
+        self::assertStringNotContainsString($r->reference_code,$this->get('/manage/reports/csv?certificate=issued')->assertOk()->streamedContent());
+        self::assertStringContainsString($r->reference_code,$this->get('/manage/reports/csv?certificate=not_issued')->assertOk()->streamedContent());
         $this->adminBrowser($committee);
         $attendance=DB::table('attendance_records')->where('participant_id',$p->id)->sole();
         $this->postJson('/manage/attendance/manual',['participant_id'=>$p->id,'version'=>$p->occupant_version,'attendance_id'=>$attendance->id,'request_id'=>(string)\Illuminate\Support\Str::uuid(),'reason'=>'TEST ONLY requested correction','confirmed'=>true])->assertStatus(409);
