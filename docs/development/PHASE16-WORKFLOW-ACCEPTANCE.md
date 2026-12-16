@@ -1,6 +1,6 @@
 # Phase 16 workflow and security acceptance
 
-Baseline: synchronized Phase 15 commit `627b0bac7eec78c6696fd3593b37040b599efb30`. This is a candidate; run the guarded installer before committing. No schema migrations or dependency updates.
+Baseline: synchronized Phase 15 commit `627b0bac7eec78c6696fd3593b37040b599efb30`. Final R4 gate passed and synchronized at `36af4914f3b49ed5c00bbd2ef475d15c76b11c45` (284 tests, 8,800 assertions); no schema migrations or dependency updates. The following hosted manual checks remain pending.
 
 ## Automated regression scope
 
@@ -29,4 +29,4 @@ Record PASS/FAIL/NOT RUN individually, only in safe test context for mutations. 
 | Operational | Existing public access; Brevo actual eligible email addresses without manual allowlist; monitor pending/retry/accepted, do not treat accepted as delivered. |
 | Reports and other workflows | Use Phase 13–15 verification lists, shared filters, QR, PDF, mail clients, real device, allowed personal access, parallel workloads and recovery testing. |
 
-Phase 19 is blocked until the user completes the consolidated Phase 18 acceptance and explicitly approves continuation.
+Phase 19 is blocked until the user completes the consolidated Phase 18 acceptance and explicitly approves continuation. See [consolidated Phase 18 acceptance](phase17/PHASE18-ACCEPTANCE.md) and [traceability](phase17/TRACEABILITY.md).

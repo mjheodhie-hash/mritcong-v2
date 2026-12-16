@@ -60,3 +60,5 @@
 | Repeat batch-wide email collision check under existing edition transaction | Representative contact is not an attendee identity; preview is not a reservation. |
 | Explicit recipient-facing rejection reason, encrypted with the outbox | Mandatory content must reach the verified contact without leaking historic internal notes; identify ineligible roster positions without unrelated PII. |
 | Preserve QA-only test fixtures; no production recipient list | Production operational mode, guardrails and cutoff are retained. No dependency/schema/env changes. |
+
+- Phase 17 is deliberately documentation-only from the verified Phase 16 checkpoint. Editable domain ERD is a source-based map, not an introspected hosted schema. Prior local regression results are not newly executed tests. G01 post-submission competition roster correction decision remains outstanding, with separate controlled design/test plan; no direct edit workaround. Official acceptance after Phase 18 and explicit user approval before Phase 19.

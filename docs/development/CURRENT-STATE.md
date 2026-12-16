@@ -1,9 +1,9 @@
 # Current development state
 
-Phase 15 is committed, synchronized and deployed. Its consolidated hosted manual acceptance is deferred by the user until the end of Phase 18, before any subsequent phase. This is not an official operational acceptance.
+Phase 16 is committed, synchronized and deployed. Its consolidated hosted manual acceptance is deferred by the user until the end of Phase 18, before any subsequent phase. This is not an official operational acceptance.
 
 - Branch: `feature/post-defense-redevelopment`.
-- Authoritative baseline: `627b0bac7eec78c6696fd3593b37040b599efb30`.
+- Authoritative baseline: `36af4914f3b49ed5c00bbd2ef475d15c76b11c45`.
 - Phase 14: user-reported guarded local regression 272 Pest tests, 8,324 assertions; 46 staged files, no migrations or dependency changes. Railway active deployment `4f1af72c-5689-40b4-9d8a-09d95fd346c6` SUCCESS (2026-12-15 Asia/Manila). /up, /, /login HTTP 200. Startup read-only preflight: 26 migrations, 14 private references, 1 verified active administrator, 0 queued jobs. Email mode enabled, scoped worker launched; startup did not test provider delivery. The repeated Phase 14 install/commit guard correctly rejected an already-advanced HEAD.
 - Phase 13 manual smoke tests passed, but they are not Phase 14 acceptance. Actual camera, PDF fidelity, accessibility, browser/email clients and large parallel workloads remain to be exercised.
 - Production: Railway Apache Docker, Supabase PostgreSQL, private volume, Laravel 13/PHP 8.5, React/Inertia, Tailwind, Brevo API. Phase 12 sender authorization and controlled password reset inbox receipt were confirmed; delivery webhook receipt was not established.
@@ -18,6 +18,10 @@ The Phase 15 candidate was built against a sanitized reconstruction of Phase 14;
 
 User's additional requirements are tracked in REQUIREMENTS.md and ROADMAP.md. Those not implemented in this candidate must be resolved or explicitly acknowledged before Phase 18 manual acceptance.
 
-## Phase 16 candidate
+## Phase 16 completed
 
-Workflow and security corrections documented in PHASE16-WORKFLOW-ACCEPTANCE.md. Mandatory isolated installer gate expected 284 Pest cases (150 unit, 134 integration) plus expanded assertions and all prior checks. Actual counts and status remain pending. No runtime PHP/Blade/DB/Pest/build/type success is claimed in the package builder; no production edits made. Initial privacy gate retained before data processing, plus server-enforced final confirmation. Historical audit roles that cannot be safely attributed remain admin-only. New strict bulk roster templates apply to uploads, not historical evidence. Competition rejection uses explicitly recipient-facing message, not old internal notes.
+User-reported R4 isolated regression: 150 unit (1,547 assertions), 134 integration (7,253 assertions), 284 total and 8,800 assertions. 37 compiled Blade templates passed; original 13-migration isolated database restoration, offline regressions, build and TypeScript, 8 record-list and 27 workflow presentation checks passed. 40 files staged then committed and synchronized at the authoritative baseline. Active Railway deployment `675c4cfd-02f1-4c4a-86fb-d0fd6466b2c6` SUCCESS on 2026-12-16 Asia/Manila; /up, /, /login HTTP 200, service Online, public access enabled; preflight 26 migrations, 14 private references, 1 active verified administrator, 0 queued jobs. Operational mail configuration and scoped worker launched; no evidence of fresh provider authorization/inbox receipt from this startup alone. Initial consent before collection and final explicit confirmation retained, committee audit scope, strict new eight-column rosters, distinct representative vs attendee email, safe rejection wording and eligibility. See PHASE16-WORKFLOW-ACCEPTANCE.md.
+
+## Phase 17 documentation candidate
+
+See [Phase 17 handover index](phase17/README.md). Documentation, data model/diagrams, user guide, operational runbook, test evidence, demonstration, requirement traceability and consolidated Phase 18 acceptance. No runtime code, schema, dependency, config, mail or hosted data changes. G01 controlled post-submission competition roster change remains open for owner resolution; no unsupported workflow claimed. Actual browser/phone/accessibility/PDF/inbox, parallel load/failure and backup/restore evidence remain pending. Phase 19 blocked until Phase 18 manual acceptance and explicit user approval.

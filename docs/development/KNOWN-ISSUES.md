@@ -26,3 +26,7 @@
 - Existing attendee replacements and authorized additions have reason/evidence. No new post-submission competition roster editing workflow is introduced; reject/re-register where appropriate unless a separately designed audited change is approved. Before official release, verify which roster changes organizers need.
 - Rejection messages need the edition approval-email setting enabled and delivery ready; existing older rejection messages are not re-sent with notes. Operational actual inbox delivery remains an acceptance item.
 - Builder lacks PHP, Composer, PostgreSQL, installed frontend deps and PowerShell. Direct JS checks could not run due to absent TypeScript. All are required by the guarded Windows installer; static integrity does not prove functional success.
+
+## Phase 17 reconciliation
+
+Earlier builder limitations and failed R2/R3 attempts are historical. User reported final Phase 16 R4 full runtime gate passing (284 Pest tests/8,800 assertions); active deployment SUCCESS, three HTTP 200. Phase 17 has no runtime changes. Remaining acceptance gaps are consolidated in [traceability](phase17/TRACEABILITY.md) and [Phase 18 matrix](phase17/PHASE18-ACCEPTANCE.md). All Phase 18 rows deliberately start NOT RUN; earlier smoke/regression evidence is not manual sign-off. G01 competition post-submission in-place roster change remains open: owner decision and controlled implementation/test if required, or documented reject/re-register acceptance. No schema workaround, no QA recipient allowlist, no production synthetic writes.
