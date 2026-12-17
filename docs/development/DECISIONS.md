@@ -66,3 +66,7 @@
 ## Phase 18 candidate decisions
 - Amend pending/on-hold competition rosters only; same event, institution, approved attendee and unchanged amount due. Reason, private authorization PDF, revision check and edition lock, audit actor/member references/policy hashes; preserve originals and require fresh review. Do not reopen approved entries or reconcile changed payments without separate design and explicit approval.
 - Keep no new schema/dependencies/config; no operational message merely for amendment. Final decision uses existing authorized workflow delivery. Do not claim release without actual local gate, backup/restore and owner sign-off.
+
+## Phase 23 candidate decision
+
+Treat a pending approved-entry proposal as an attendee reservation within the same competition for all member-claiming paths under the existing edition lock. Share the preexisting amendment predicate rather than add state, schema or a new personnel step. Stale proposal reservations are released by an authorized final decline, not by silently editing/deleting a proposal. Maintain original approved entry and settlement hold boundaries. Extend existing tests and one synthetic scenario; no production maintenance now. Phase 24 consolidated manual acceptance remains last.

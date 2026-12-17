@@ -150,6 +150,25 @@ final class BulkRegistrationTest extends IntegrationTestCase
         return $snapshot;
     }
 
+    /** Compare all synthetic decision rows and private file names across failed writes.
+     * The test transaction and fake storage never contain production data.
+     */
+    private function competitionDecisionSnapshot(): array
+    {
+        $snapshot=[];
+        foreach (['competition_registrations','competition_members','competition_attendee_identities',
+            'competition_amendments','competition_submissions','competition_payment_claims',
+            'competition_payment_allocations','payment_transactions','competition_policy_acknowledgments',
+            'privacy_acknowledgments','audit_logs','email_messages','email_attachments','jobs'] as $table) {
+            $snapshot[$table]=DB::table($table)->orderBy('id')->get()->all();
+        }
+        $snapshot['counters']=DB::table('registration_counters')->orderBy('kind')->get()->all();
+        $files=Storage::disk('local')->allFiles();sort($files,SORT_STRING);
+        $snapshot['private_hashes']=[];
+        foreach($files as $file)$snapshot['private_hashes'][$file]=hash('sha256',Storage::disk('local')->get($file));
+        return $snapshot;
+    }
+
     private function assertCongressFacts(int $present): void
     {
         $facts=\App\Services\ReportingFacts::counts(\App\Services\ReportingFacts::approved($this->edition))->first();
@@ -542,7 +561,7 @@ final class BulkRegistrationTest extends IntegrationTestCase
 
     public function test_same_representative_can_submit_distinct_rosters_but_attendee_emails_cannot_repeat(): void
     {
-        DB::table('congress_editions')->where('id',$this->edition)->update(['capacity'=>20]);
+        DB::table('congress_editions')->where('id',$this->edition)->update(['capacity'=>7]);
         DB::table('edition_settings')->where('id',$this->setting)->update(['public_bulk_enabled'=>true,'bulk_opens_at'=>now()->subHour(),'bulk_closes_at'=>now()->addHours(3),'regular_fee_centavos'=>0]);
         $this->unifiedPolicyFixture();
         $service=app(IndividualRegistration::class);$c=$service->configuration(false,'bulk');self::assertNotNull($c);
@@ -561,6 +580,8 @@ final class BulkRegistrationTest extends IntegrationTestCase
         [$next,$ticketNext,$dataNext]=$prepare('three@example.invalid','four@example.invalid');
         // A separate session previews the same email before the first roster commits.
         [$race,$ticketRace,$dataRace]=$prepare('ONE@example.invalid','five@example.invalid');
+        [$more,$ticketMore,$dataMore]=$prepare('seven@example.invalid','eight@example.invalid');
+        [$last,$ticketLast,$dataLast]=$prepare('nine@example.invalid','ten@example.invalid');
         // Free registration must still reject stale payment fields, without creating any rows.
         try{$service->submit(array_replace($dataOne,['payment_reference'=>'TESTONLY001']),$ticketOne,null,$one);self::fail('Free roster with payment details accepted.');}
         catch(ValidationException $ex){self::assertStringContainsString('Free registration does not require payment details',$ex->errors()['receipt'][0]);}
@@ -576,8 +597,37 @@ final class BulkRegistrationTest extends IntegrationTestCase
         try{$prepare('three@example.invalid','six@example.invalid');self::fail('Duplicate preview accepted.');}catch(ValidationException $ex){self::assertArrayHasKey('roster',$ex->errors());}
         $this->assertDatabaseCount('registrations',2);
         $this->assertDatabaseCount('participants',4);
+        // Both fresh rosters were prepared before the first two committed.
+        // A whole roster must fit; the last remaining slot cannot be partially filled.
+        $third=$service->submit($dataMore,$ticketMore,null,$more);
+        self::assertSame(2,(int)$third->participant_count);
+        $before=$this->congressRegistrationSnapshot();
+        $counters=DB::table('registration_counters')->orderBy('kind')->get()->all();
+        $audit=DB::table('audit_logs')->orderBy('id')->get()->all();
+        $files=Storage::disk('local')->allFiles();sort($files,SORT_STRING);
+        try{$service->submit($dataLast,$ticketLast,null,$last);self::fail('Oversized stale roster accepted.');}
+        catch(ValidationException $ex){self::assertArrayHasKey('registration',$ex->errors());}
+        self::assertEquals($before,$this->congressRegistrationSnapshot());
+        self::assertEquals($counters,DB::table('registration_counters')->orderBy('kind')->get()->all());
+        self::assertEquals($audit,DB::table('audit_logs')->orderBy('id')->get()->all());
+        $afterFiles=Storage::disk('local')->allFiles();sort($afterFiles,SORT_STRING);self::assertSame($files,$afterFiles);
+        $this->assertDatabaseCount('registrations',3);
+        $this->assertDatabaseCount('participants',6);
+        self::assertSame(6,(int)DB::table('registrations')->sum('participant_count'));
+        // The single remaining place can still be used by an independent individual.
+        $individual=$service->configuration();self::assertNotNull($individual);
+        $individualData=$this->details(['full_name'=>'TEST ONLY last individual','email'=>'last-individual@example.invalid']);
+        unset($individualData['payment_method_id'],$individualData['payment_reference'],$individualData['payment_amount']);
+        $oneTicket=$service->ticket($individual);$extraTicket=$service->ticket($individual);
+        $service->submit($individualData,$oneTicket,null);
+        try{$service->submit(array_replace($individualData,['full_name'=>'TEST ONLY extra individual','email'=>'extra-individual@example.invalid']),$extraTicket,null);self::fail('Capacity exceeded.');}
+        catch(ValidationException $ex){self::assertArrayHasKey('registration',$ex->errors());}
+        $this->assertDatabaseCount('registrations',4);
+        $this->assertDatabaseCount('participants',7);
+        $this->assertDatabaseCount('registration_files',3);
         $this->assertDatabaseCount('payment_claims',0);
         $this->assertDatabaseCount('email_messages',0);
+        Mail::assertNothingSent();
     }
 
     public function test_free_bulk_roster_has_no_payment_records(): void
@@ -712,14 +762,14 @@ final class BulkRegistrationTest extends IntegrationTestCase
 
     public static function coachModes(): array
     {
-        return ['no coach'=>['none'], 'verified self entry'=>['none',null,'self'], 'separate coach'=>['separate'], 'counted coach'=>['counted'], 'paid individual'=>['none','per_entry'], 'paid counted coach'=>['counted','per_contestant'], 'required documents and Drive'=>['none',null,'documents'], 'internal documented competition'=>['none',null,'internal'], 'rejected competition notice'=>['none',null,'reject'], 'authorized roster correction'=>['none',null,'correction'], 'paid roster fee guard'=>['none','per_contestant','paid-correction'], 'approved free amendment'=>['none',null,'approved-amendment'], 'approved paid amendment'=>['none','per_contestant','paid-approved-amendment'], 'supplemental claim reconciliation hold'=>['none','per_contestant','paid-declined-amendment']];
+        return ['no coach'=>['none'], 'verified self entry'=>['none',null,'self'], 'separate coach'=>['separate'], 'counted coach'=>['counted'], 'paid individual'=>['none','per_entry'], 'paid counted coach'=>['counted','per_contestant'], 'required documents and Drive'=>['none',null,'documents'], 'internal documented competition'=>['none',null,'internal'], 'rejected competition notice'=>['none',null,'reject'], 'authorized roster correction'=>['none',null,'correction'], 'paid roster fee guard'=>['none','per_contestant','paid-correction'], 'approved free amendment'=>['none',null,'approved-amendment'], 'approved paid amendment'=>['none','per_contestant','paid-approved-amendment'], 'supplemental claim reconciliation hold'=>['none','per_contestant','paid-declined-amendment'], 'pending amendment reserves attendee across entry paths'=>['none',null,'amendment-reservation']];
     }
 
     #[\PHPUnit\Framework\Attributes\DataProvider('coachModes')]
     public function test_competition_links_only_approved_attendees_and_enforces_version_and_roles(string $mode, ?string $feeBasis=null, ?string $scenario=null): void
     {
         $hasCoach=$mode!=='none';$counted=$mode==='counted';$paid=$feeBasis!==null;$internal=$scenario==='internal';$documents=$scenario==='documents';$base=$internal?'/manage/competitions/internal':'/register/competition';$sessionKey='mritcong.competition.agreement'.($internal?'.internal':'');
-        $correctionScenario=in_array($scenario,['correction','paid-correction','approved-amendment','paid-approved-amendment','paid-declined-amendment'],true);
+        $correctionScenario=in_array($scenario,['correction','paid-correction','approved-amendment','paid-approved-amendment','paid-declined-amendment','amendment-reservation'],true);
         if($hasCoach||$correctionScenario)DB::table('congress_editions')->where('id',$this->edition)->update(['capacity'=>$correctionScenario?3:2]);
         if ($paid && $counted) DB::table('edition_payment_methods')->where('id',$this->method)->update(['method_type'=>'cash','provider_name'=>'TEST ONLY in-person receipt','account_name'=>null,'account_number'=>null]);
         $r=$this->submit();$p=DB::table('participants')->where('registration_id',$r->id)->sole();$claim=DB::table('payment_claims')->where('registration_id',$r->id)->sole();
@@ -833,7 +883,7 @@ final class BulkRegistrationTest extends IntegrationTestCase
             $pdf=fn()=>UploadedFile::fake()->createWithContent('amendment.pdf',"%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n");
             $data=['revision'=>$before['roster_revision'],'operation'=>'add','role'=>'contestant','attendee_code'=>$newCodes[0],'reason'=>'TEST ONLY authorized roster addition','confirmed'=>true];
             $submitCorrection=fn($body,$file=null)=>$this->post($url,$body+['evidence'=>$file??$pdf()],['Accept'=>'application/json']);
-            if(in_array($scenario,['approved-amendment','paid-approved-amendment','paid-declined-amendment'],true)){
+            if(in_array($scenario,['approved-amendment','paid-approved-amendment','paid-declined-amendment','amendment-reservation'],true)){
                 $approval=['decision'=>'approved','confirmed'=>true,'documents_confirmed'=>true,'reason'=>'TEST ONLY original approved'];
                 if($paid)$approval+=['payment_confirmed'=>true,'verified_reference'=>'COMPPAY001','verified_amount'=>'125.50','verified_paid_at'=>now()->setTimezone('Asia/Manila')->subMinute()->format('Y-m-d\TH:i')];
                 $this->postJson($reviewUrl,$approval)->assertRedirect('/manage/competitions');
@@ -852,6 +902,13 @@ final class BulkRegistrationTest extends IntegrationTestCase
                 $submit(array_replace($data,['revision'=>str_repeat('0',64)]))->assertUnprocessable()->assertJsonValidationErrors('revision');
                 $submit(array_replace($data,['attendee_code'=>'NOT-AN-ATTENDEE']))->assertUnprocessable()->assertJsonValidationErrors('attendee_code');
                 $submit(array_replace($data,['confirmed'=>false]))->assertUnprocessable()->assertJsonValidationErrors('confirmed');
+                if($scenario==='amendment-reservation'){
+                    // Capture valid codes before the pending proposal exists. Submission must
+                    // recheck eligibility rather than trusting previously issued codes.
+                    $reservedToken=$this->postJson('/manage/competitions/'.$newParticipants[0].'/access',$issue)->assertOk()->json('code');
+                    $availableToken=$this->postJson('/manage/competitions/'.$newParticipants[1].'/access',$issue)->assertOk()->json('code');
+                    self::assertIsString($reservedToken);self::assertIsString($availableToken);
+                }
                 $submit($data)->assertRedirect('/manage/competitions');
                 $a=DB::table('competition_amendments')->sole();
                 $this->assertDatabaseHas('competition_amendments',['id'=>$a->id,'status'=>'pending','previous_due'=>$paid?12550:0,'proposed_due'=>$paid?25100:0]);
@@ -863,6 +920,46 @@ final class BulkRegistrationTest extends IntegrationTestCase
                 $submit($data)->assertUnprocessable()->assertJsonValidationErrors('operation');
                 $this->postJson($reviewUrl,$approval)->assertStatus(409);
                 $decide=$amendUrl.'/'.$a->id.'/decision';
+                if($scenario==='amendment-reservation'){
+                    $this->travel(61)->seconds();
+                    $this->postJson($base.'/acknowledge',$agreement)->assertRedirect($base);
+                    $session=$this->app['session']->driver();$secondTicket=$session->get($sessionKey);self::assertIsArray($secondTicket);
+                    $this->withCookie($session->getName(),$session->getId())->withCredentials();
+                    $secondEntry=array_replace($entry,['ticket_key'=>$secondTicket['key'],'contact_email'=>'second-team@example.invalid','team_name'=>'TEST ONLY second team','codes'=>[$reservedToken]]);
+                    $this->verifyRegistrationEmail('competition',$secondEntry['contact_email']);
+                    $beforeConflict=$this->competitionDecisionSnapshot();
+                    $response=$this->postJson($base,$secondEntry)->assertUnprocessable()->assertJsonValidationErrors('codes');
+                    self::assertStringContainsString('pending roster change',$response->json('errors.codes.0'));
+                    self::assertEquals($beforeConflict,$this->competitionDecisionSnapshot());
+                    // A different, unreserved attendee may register for the same event.
+                    $this->postJson($base,array_replace($secondEntry,['codes'=>[$availableToken]]))->assertRedirect($base);
+                    $other=DB::table('competition_registrations')->where('public_id',$secondTicket['key'])->sole();
+                    $this->assertDatabaseHas('competition_members',['competition_registration_id'=>$other->id,'participant_id'=>$newParticipants[1],'removed_at'=>null]);
+                    $this->adminBrowser($committee);
+                    $otherRow=collect($this->get('/manage/competitions',$headers)->assertOk()->json('props.entries.data'))->firstWhere('id',$other->id);
+                    self::assertNotNull($otherRow);
+                    $correction=['revision'=>$otherRow['roster_revision'],'operation'=>'add','role'=>'contestant','attendee_code'=>$newCodes[0],
+                        'reason'=>'TEST ONLY authorized addition to second team','confirmed'=>true];
+                    $otherUrl='/manage/competitions/'.$other->id.'/roster-correction';
+                    $beforeConflict=$this->competitionDecisionSnapshot();
+                    $response=$this->post($otherUrl,$correction+['evidence'=>$pdf()],['Accept'=>'application/json'])->assertUnprocessable()->assertJsonValidationErrors('attendee_code');
+                    self::assertStringContainsString('pending roster change',$response->json('errors.attendee_code.0'));
+                    self::assertEquals($beforeConflict,$this->competitionDecisionSnapshot());
+                    // Once the original free proposal is declined, only the active roster remains reserved.
+                    $this->postJson($decide,['decision'=>'rejected','reason'=>'TEST ONLY authorized decline','confirmed'=>true])->assertRedirect('/manage/competitions');
+                    $this->assertDatabaseHas('competition_amendments',['id'=>$a->id,'status'=>'rejected','settlement_status'=>'none']);
+                    self::assertEquals($original,DB::table('competition_registrations')->where('id',$x->id)->sole());
+                    $this->post($otherUrl,$correction+['evidence'=>$pdf()],['Accept'=>'application/json'])->assertRedirect('/manage/competitions');
+                    $this->assertDatabaseHas('competition_registrations',['id'=>$other->id,'status'=>'on_hold','amount_due_centavos'=>0]);
+                    $this->assertDatabaseHas('competition_members',['competition_registration_id'=>$other->id,'participant_id'=>$newParticipants[0],'removed_at'=>null]);
+                    $this->assertDatabaseCount('competition_members',3);
+                    $this->assertDatabaseCount('competition_attendee_identities',1);
+                    $this->assertDatabaseCount('competition_payment_allocations',0);
+                    self::assertEquals($congressBefore,$this->congressRegistrationSnapshot());
+                    $this->assertCongressFacts(0);
+                    Mail::assertNothingSent();
+                    return;
+                }
                 $decision=['decision'=>'approved','confirmed'=>true,'documents_confirmed'=>true,'reason'=>'TEST ONLY independently reviewed'];
                 if($paid)$decision+=['payment_confirmed'=>true,'verified_reference'=>'TOPUP001','verified_amount'=>'125.50','verified_paid_at'=>now()->setTimezone('Asia/Manila')->subMinute()->format('Y-m-d\TH:i')];
                 $this->adminBrowser($registrationActor);$this->postJson($decide,$decision)->assertForbidden();
@@ -881,6 +978,17 @@ final class BulkRegistrationTest extends IntegrationTestCase
                 config(['app.url'=>'https://mritcong.example.com','app.debug'=>false,'mritcong-delivery.enabled'=>true,'mail.from.address'=>'sender@example.invalid','mail.from.name'=>'TEST ONLY',
                     'mail.default'=>'array','mail.mailers'=>['array'=>['transport'=>'array'],'brevo'=>['transport'=>'brevo','key'=>'TEST ONLY']],
                     'mail.operational.not_before'=>now()->utc()->subMinute()->format('Y-m-d\TH:i:s\Z'),'mail.qa'=>[]]);
+                $failureDecision=$scenario==='paid-declined-amendment'
+                    ? ['decision'=>'rejected','reason'=>'TEST ONLY declined supplemental request','confirmed'=>true]
+                    : $decision;
+                $beforeFailure=$this->competitionDecisionSnapshot();
+                config(['mritcong-delivery.enabled'=>false]);
+                try{
+                    $this->postJson($decide,$failureDecision)->assertUnprocessable()->assertJsonValidationErrors('decision');
+                    self::assertEquals($beforeFailure,$this->competitionDecisionSnapshot());
+                    self::assertEquals($congressBefore,$this->congressRegistrationSnapshot());
+                    $this->assertDatabaseHas('competition_amendments',['id'=>$a->id,'status'=>'pending']);
+                }finally{config(['mritcong-delivery.enabled'=>true]);}
                 if($scenario==='paid-declined-amendment'){
                     $reject=['decision'=>'rejected','reason'=>'TEST ONLY declined supplemental request','confirmed'=>true];
                     $this->postJson($decide,$reject)->assertRedirect('/manage/competitions');

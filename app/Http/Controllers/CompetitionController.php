@@ -261,7 +261,10 @@ final class CompetitionController extends Controller
                 }
                 if($school!==null&&$school!==(int)$p->institution_id)throw ValidationException::withMessages(['codes'=>'All contestants must belong to the same institution.']);$school=(int)$p->institution_id;
                 // Each contestant is already linked to an approved attendee; no duplicate school allow-list gate.
-                if(DB::table('competition_members as m')->join('competition_registrations as x','x.id','=','m.competition_registration_id')->where('x.competition_id',$cv->competition_id)->whereIn('x.status',['pending','on_hold','approved'])->where('m.participant_id',$p->id)->whereNull('m.removed_at')->exists())throw ValidationException::withMessages(['codes'=>'A contestant already has an active entry in this competition.']);$p->member_role=$item['role'];$members[$p->id]=$p;
+                if(DB::table('competition_members as m')->join('competition_registrations as x','x.id','=','m.competition_registration_id')->where('x.competition_id',$cv->competition_id)->whereIn('x.status',['pending','on_hold','approved'])->where('m.participant_id',$p->id)->whereNull('m.removed_at')->exists())throw ValidationException::withMessages(['codes'=>'A contestant already has an active entry in this competition.']);
+                if($this->hasPendingAmendmentReservation((int)$cv->competition_id,(int)$p->id))
+                    throw ValidationException::withMessages(['codes'=>'An attendee has a pending roster change in this competition. Contact the Competition Committee before registering.']);
+                $p->member_role=$item['role'];$members[$p->id]=$p;
             }
             $due=$this->due($cv,$n);$method=null;$bytes=null;$refPayment=null;
             if($due>0){$method=$c['methods']->firstWhere('id',(int)($v['payment_method_id']??0));$refPayment=IndividualRegistration::reference((string)($v['payment_reference']??''));if(!$method||$refPayment===''||(filled($v['payment_amount']??null)&&IndividualRegistration::centavos((string)$v['payment_amount'])!==$due)||!$r->hasFile('receipt'))throw ValidationException::withMessages(['payment_amount'=>'Choose an authorized payment method, enter the receipt reference and upload the separate competition receipt. If an amount is supplied, it must match the published fee.']);[$bytes,$mime,$ext]=$this->receiptBytes($r->file('receipt'),$s);}
@@ -399,6 +402,8 @@ final class CompetitionController extends Controller
                 $p=$this->eligible($e->id)->where('ai.attendee_code',strtoupper(trim($v['attendee_code'])))->first();
                 if(!$p||!$p->attendee_code||(int)$p->institution_id!==(int)$x->institution_id)throw ValidationException::withMessages(['attendee_code'=>'Choose a confirmed current attendee from this entry’s institution.']);
                 if(DB::table('competition_members as m')->join('competition_registrations as cr','cr.id','=','m.competition_registration_id')->where('cr.competition_id',$x->competition_id)->whereIn('cr.status',['pending','on_hold','approved'])->where('m.participant_id',$p->id)->whereNull('m.removed_at')->exists())throw ValidationException::withMessages(['attendee_code'=>'This attendee already has an active entry in this competition.']);
+                if($this->hasPendingAmendmentReservation((int)$x->competition_id,(int)$p->id))
+                    throw ValidationException::withMessages(['attendee_code'=>'This attendee has a pending roster change in this competition. Resolve it before correcting another entry.']);
                 $remaining=$members->reject(fn($m)=>$old&&(int)$m->id===(int)$old->id);
                 foreach($remaining as $m){
                     $current=$this->eligible($e->id)->where('p.id',$m->participant_id)->first();

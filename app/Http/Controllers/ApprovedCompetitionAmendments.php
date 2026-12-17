@@ -68,6 +68,17 @@ trait ApprovedCompetitionAmendments
         return $sum;
     }
 
+    /** All member-claiming paths call this under the current congress edition lock.
+     * A finalized/declined proposal no longer reserves the attendee.
+     */
+    private function hasPendingAmendmentReservation(int $competition,int $participant,?int $except=null): bool
+    {
+        $pending=DB::table('competition_amendments as a')->join('competition_registrations as cr','cr.id','=','a.competition_registration_id')
+            ->where('cr.competition_id',$competition)->where('a.status','pending')->whereRaw("a.proposal->>'participant_id' = ?",[(string)$participant]);
+        if($except!==null)$pending->where('a.id','<>',$except);
+        return $pending->exists();
+    }
+
     private function amendmentRoster(object $e,object $x,object $cv,$members,array $v,?int $amendment=null): array
     {
         $old=$v['operation']==='replace'?$members->first(fn($m)=>(int)$m->id===(int)($v['old_member']??0)):null;
@@ -78,10 +89,8 @@ trait ApprovedCompetitionAmendments
         if(DB::table('competition_members as m')->join('competition_registrations as cr','cr.id','=','m.competition_registration_id')
             ->where('cr.competition_id',$x->competition_id)->whereIn('cr.status',['pending','on_hold','approved'])->where('m.participant_id',$p->id)->whereNull('m.removed_at')->exists())
             $this->amendmentError('attendee_code','This attendee already has an active entry in the competition.');
-        $pending=DB::table('competition_amendments as a')->join('competition_registrations as cr','cr.id','=','a.competition_registration_id')
-            ->where('cr.competition_id',$x->competition_id)->where('a.status','pending')->whereRaw("a.proposal->>'participant_id' = ?",[(string)$p->id]);
-        if($amendment!==null)$pending->where('a.id','<>',$amendment);
-        if($pending->exists())$this->amendmentError('attendee_code','This attendee is already proposed in another pending amendment.');
+        if($this->hasPendingAmendmentReservation((int)$x->competition_id,(int)$p->id,$amendment))
+            $this->amendmentError('attendee_code','This attendee is already proposed in another pending amendment.');
         $remaining=$members->reject(fn($m)=>$old&&(int)$m->id===(int)$old->id);
         foreach($remaining as $m){
             $current=$this->eligible($e->id)->where('p.id',$m->participant_id)->first();

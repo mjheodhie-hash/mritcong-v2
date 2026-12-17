@@ -46,3 +46,7 @@ Consent wording (Phase 16 revision): initial guest agreement reads “I agree to
 
 ## Phase 18 candidate scope
 Controlled current-edition pending/on-hold competition roster additions/replacements require same-institution approved attendees, unchanged payable amount, current privacy acknowledgment evidence, reason, confirmation, stale-revision prevention, append-only history and fresh review. No ordinary config reason prompt. Approved-entry reopening and payment-changing amendments remain explicit restricted scope; do not certify that workflow as implemented. Retain all earlier guest/privacy/audit/report/bulk/email requirements and verify with A01–A33.
+
+## Phase 23 refinement — pending approved competition amendment reservation
+
+A confirmed congress attendee proposed in a pending amendment cannot be claimed by another entry or pending/on-hold roster correction for that competition. Enforce within the existing current-edition transaction lock, after active-eligibility/duplicate checks; do not rely on a previously issued entry code. Pending proposal is not effective; final approval converts to normal active membership, rejection releases only the pending reservation; independent active membership and financial reconciliation restrictions still apply. Other competition events are unaffected. Keep distinct congress/competition identities, accurate effective reports, original QR and payment histories. Explain refusals in plain language without exposing another team's proposal or staff reason.

@@ -27,3 +27,7 @@ Builder: exact prior manifest hashes verified for all modified paths; patch appl
 ## Remaining gates
 
 This is cross-module test coverage, not a new production feature or proof of every possible workflow. No browser/device, physical scanner, real inbox, external provider/volume fault, parallel bulk or amendment decision contention, throughput, accessibility or operational backup validation is established by these tests. Existing known issues remain open. Before any accumulated Phase 20+ production release, separately coordinate the migration with authorized consistent backups and isolated recovery evidence or an explicitly chosen safer scope; don't silently bypass production safeguards. Preserve public access and operational Brevo without requiring MRITCONG_QA_RECIPIENTS. Final consolidated manual verification and owner sign-off remain the last acceptance gate.
+
+## Actual Phase 22 result
+
+Owner reported 150 unit/1,547 and 141 integration/8,923 assertions (291/10,470 total, +302 since Phase 21); all six extended amendment/evaluation cases, the original three concurrent service batches/eight workers, exact fixture cleanup and trigger-state parity, original 13/55 schema restoration, frontend build/types and 8/27 presentation checks passed. Nine manifest paths verified and committed locally at `e5f1fd9647a88bec9047bbc295428cb9d0297d37`; clean branch ahead four, no push/deployment/production migration. This supersedes the pending runtime statements above.
