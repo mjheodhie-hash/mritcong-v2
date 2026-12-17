@@ -60,3 +60,8 @@ Phase 25: use each confirmed contestant and coach’s current ATT-IND/ATT-BLK co
 ## Phase 26 — database consolidation
 
 Retain existing rules, historical records, attendance-only QR, independent bulk proof, privacy, audit and operational Brevo. No new separate competition personal code, only existing congress attendee ID; preserve historical membership codes and separate submission references.
+
+
+## Phase 27 — final usability
+
+Keep search/filter controls compact and keyboard accessible, the “All” option selectable, and public registration distinct from per-event competitions. Preserve existing authorization and workflows.

@@ -67,3 +67,8 @@ Phase 25 R4 is a migration-bearing candidate. See phase25/BULK-MEMBER-VERIFICATI
 ## Phase 26 — database consolidation
 
 Phase 26 changes explicit migration instruction to apply-30-after-backup or apply-30-without-backup. Exact Phase 24 (28) or Phase 25 (29) schema can advance to 30 only in final maintenance; currently no push, variable changes or production seed.
+
+
+## Phase 27 — final usability
+
+No Phase 27 migration. No Railway variable changes for installation or local commit. Phase 28 handles one consolidated production upgrade and restoration of public/Brevo operation using existing migration intent.

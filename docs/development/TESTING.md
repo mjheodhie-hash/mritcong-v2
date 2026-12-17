@@ -70,3 +70,8 @@ R2 additionally verifies refusal of occupied evaluation extension history, archi
 Original Phase 26 user-reported runtime: 295 tests, 11,356 assertions, concurrency, populated legacy upgrade, exact 13/55 restoration, compiled frontend and eight responsive fixture viewports passed. R3 is a source delta from that verified local checkpoint; its additional 55-table runtime checks still need execution.
 
 R3 runtime reported: 150 unit + 145 integration cases, 11,356 assertions, 39 compiled Blade files, 3 concurrency batches / 8 workers and populated legacy upgrade passed; current demo seed raised SQLSTATE 42703 from obsolete cv.entry_capacity. R4 removes only that active predicate, adds guards against both retired columns and the retired evaluation extension table, and checks active demo SQL for retired identifiers. Legacy fixture remains unchanged. Run the corrected seed gate before repeating the full isolated integration suite.
+
+
+## Phase 27 — final usability
+
+Run Phase 27 source/React rendered ChoiceField tests and extended eight-viewport compact-filter fixture alongside the full Phase 26 R4 gates. Prior R4 owner-reported regression passed; candidate runtime verification is required.

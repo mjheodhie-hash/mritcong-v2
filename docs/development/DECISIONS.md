@@ -86,3 +86,8 @@ Consolidate competition membership identity into competition_members, preserve p
 Phase 26 R2: retire unused manual evaluation exceptions only with empty history, preserve prior competition entry limits in append-only system audit evidence, remove active per-competition entry capacity, and retain distinct active payment and consent constraints.
 
 R3 delivers the same additional retirement design as R2, but as a delta from the locally committed and not deployed original Phase 26. The existing unpublished migration is revised rather than adding a redundant production migration.
+
+
+## Phase 27 — final usability
+
+Use compact native selects for filtering/sorting while keeping radio groups for small operational choices. Preserve a selectable empty “All” value; no duplicate disabled placeholder. Remove redundant homepage feature descriptions rather than adding new sections.

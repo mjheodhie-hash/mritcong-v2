@@ -47,7 +47,7 @@ export default function CongressReport({edition,filters,editions,institutions,ro
     const shown=(name:string)=>columnChoice[name]??(schools||submissions||['Attendee ID','Participant','Institution','Type','Status','Slot fee','Attendance','Evaluation','Certificate issued'].includes(name));
     const [detail,setDetail]=useState<{title:string;values:(string|number)[]}|null>(null);
 
-    const select = (title:string,key:keyof Filters,options:{value:string;label:string}[]) => options.length<=4&&key!=='edition'&&key!=='institution'?<ChoiceField label={title} value={form[key]} options={options.map(o=>[o.value,o.label] as const)} onChange={v=>set(key,v)}/>:<label className="grid gap-1 text-sm">{title}<select className="rounded-md border bg-card p-2" value={form[key]} onChange={e=>set(key,e.target.value)}>{options.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}</select></label>;
+    const select = (title:string,key:keyof Filters,options:{value:string;label:string}[]) => <ChoiceField compact label={title} value={form[key]} options={options.map(o=>[o.value,o.label] as const)} onChange={v=>set(key,v)}/>;
     const navigate = (next:Filters) => router.get('/manage/reports',next,{preserveState:false});
     return <><Head title="Reports"/><main className="space-y-5 p-4 md:p-7">
         <header><h1 className="text-2xl font-bold">Congress Reports</h1><p className="text-sm text-muted-foreground">{edition??'No available congress'} · {rows.total} matching {schools?'institution groups':submissions?'registration references':filters.view==='registrants'?'registration participant records':'approved attendees'}</p></header>

@@ -37,3 +37,8 @@ Phase 25 R4 supersedes all uninstalled Phase 25 packages. Next gate: complete is
 ## Phase 26 — database consolidation
 
 Phase 26 table consolidation; Phase 27 final UI/functional corrections; Phase 28 one consolidated release and manual acceptance. Local installs/commits until final deployment.
+
+
+## Phase 27 — final usability
+
+Phase 27: final presentation corrections and local commit only. Phase 28: one consolidated release and final manual acceptance. No additional schema changes planned.

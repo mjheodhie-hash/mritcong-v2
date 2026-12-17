@@ -37,3 +37,8 @@ Phase 25: use the existing confirmation email’s attendee code/ID directly. The
 ## Phase 26 — database consolidation
 
 See phase26/DATABASE-CONSOLIDATION.md, TABLE-INVENTORY.md and LOGICAL-ERD.md. Guarded installer runs only isolated database tests, leaves staging for local commit. Production migration and hosted validation deferred.
+
+
+## Phase 27 — final usability
+
+See [Phase 27 final usability](phase27/FINAL-USABILITY.md). Continue from the committed owner checkpoint above; do not reinstall older packages.

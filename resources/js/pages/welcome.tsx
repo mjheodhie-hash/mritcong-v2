@@ -35,7 +35,7 @@ export default function Welcome({ edition, registration, competitions, individua
                             <a href="#register" className="mrit-button mrit-button--primary">Register <ArrowRight size={18}/></a><a href="/track-registration" className="mrit-button mrit-button--outline">Track registration</a>
 
                         </div>
-                        <p className="mrit-availability"><Info size={17} aria-hidden="true" /> {edition?.status === 'archived' ? 'This congress has concluded. No upcoming congress is currently published.' : 'Check Registration Options for current availability.'}</p>
+                        <p className="mrit-availability"><Info size={17} aria-hidden="true" /> {edition?.status === 'archived' ? 'This congress has concluded. No upcoming congress is currently published.' : 'Check the registration options below for availability.'}</p>
                     </div>
                     <div className="mrit-hero-art" aria-hidden="true">
                         <span className="mrit-orbit mrit-orbit--outer" />
@@ -50,22 +50,15 @@ export default function Welcome({ edition, registration, competitions, individua
             <section id="about" className="mrit-section">
                 <div className="mrit-container">
                     <div className="mrit-section-heading">
-                        <span className="mrit-eyebrow">About the congress</span>
-                        <h2>A shared space for technology and collaboration</h2>
-                        <p>{edition?.description || 'MRITCONG supports the regional congress experience for students, educators, institutions, participants and authorized organizers.'}</p>{edition?.venue_address && <p>{edition.venue_address}</p>}{organizers.length > 0 && <div className="mt-4"><h3 className="font-semibold">Organizing organizations</h3><ul className="list-disc pl-5">{organizers.map(name=><li key={name}>{name}</li>)}</ul></div>}
-                    </div>
-                    <div className="mrit-feature-grid">
-                        <article className="mrit-public-card"><span className="mrit-icon-tile"><UsersRound size={22} aria-hidden="true" /></span><h3>Participant registration</h3><p>Individual and Bulk Registration, subject to the official congress requirements.</p></article>
-                        <article className="mrit-public-card"><span className="mrit-icon-tile"><Trophy size={22} aria-hidden="true" /></span><h3>Competitions</h3><p>Competition information and authorized team registration when offered by the organizers.</p></article>
-                        <article className="mrit-public-card"><span className="mrit-icon-tile"><ScanLine size={22} aria-hidden="true" /></span><h3>Attendance and evaluation</h3><p>Event participation and evaluation requirements support eligible certificate issuance.</p></article>
+                        <h2>About the congress</h2>
+                        <p>{edition?.description || 'A regional gathering for students, educators and technology professionals to learn, compete and collaborate.'}</p>{edition?.venue_address && <p>{edition.venue_address}</p>}{organizers.length > 0 && <div className="mt-4"><h3 className="font-semibold">Organizing organizations</h3><ul className="list-disc pl-5">{organizers.map(name=><li key={name}>{name}</li>)}</ul></div>}
                     </div>
                 </div>
             </section>
             <section id="competitions" className="mrit-section mrit-section--forest">
                 <div className="mrit-container">
                     <div className="mrit-section-heading">
-                        <span className="mrit-eyebrow">Competitions</span>
-                        <h2>Bring a team. Take on a challenge.</h2>
+                        <h2>Competitions</h2>
                         <p>{competitions.length ? 'Only confirmed congress attendees may register for competitions. Wait for your congress registration confirmation email before applying. Competition fees and rosters are reviewed separately.' : 'No competition information has been published for this congress.'}</p>
                     </div>
                     {competitions.length > 0 && <div className="mrit-feature-grid mrit-competition-list">{competitions.map(competition => <article className="mrit-public-card" key={competition.id}><span className="mrit-icon-tile"><Trophy size={22} aria-hidden="true" /></span><h3>{competition.title}</h3><p>{competition.format === 'team' ? 'Team competition' : 'Individual competition'}</p>{competition.venue && <p>{competition.venue}</p>}{competition.mechanics && <details><summary>Competition Rules</summary><p className="mrit-policy-text">{competition.mechanics}</p></details>}{competition.available?<a className="mrit-button mrit-button--outline" href={`/register/competition?event=${competition.id}`}>Register for {competition.title}</a>:<p className="text-sm font-semibold">Registration unavailable</p>}</article>)}</div>}
@@ -73,13 +66,13 @@ export default function Welcome({ edition, registration, competitions, individua
             </section>
             <section id="how" className="mrit-section mrit-section--tint">
                 <div className="mrit-container">
-                    <div className="mrit-section-heading"><span className="mrit-eyebrow">How it works</span><h2>From registration to participation</h2><p>A guide to the intended congress process. Actual availability and requirements depend on the published edition.</p></div>
+                    <div className="mrit-section-heading"><h2>How it works</h2></div>
                     <div className="mrit-steps">{steps.map(({title, description, Icon}, index) => <article className="mrit-public-card" key={title}><span className="mrit-step-number">{index + 1}</span><Icon size={24} aria-hidden="true" className="mrit-step-icon" /><h3>{title}</h3><p>{description}</p></article>)}</div>
                 </div>
             </section>
             <section id="register" className="mrit-section">
                 <div className="mrit-container">
-                    <div className="mrit-section-heading"><span className="mrit-eyebrow">Registration</span><h2>How would you like to register?</h2><p>Choose how you want to register. Availability depends on the current congress.</p></div>
+                    <div className="mrit-section-heading"><h2>Registration</h2></div>
                     <div id="participant-registration" className="mrit-feature-grid">
                         {([{id:'individual-registration',title:'Individual Registration',description:'Register yourself for the congress.',kind:'individual',Icon:UserRound},{id:'bulk-registration',title:'Bulk Registration',description:'Register multiple participants as a group representative.',kind:'bulk',Icon:UsersRound}] as const).map(({id,title,description,kind,Icon}) => <article key={id} id={id} className="mrit-public-card" tabIndex={-1}><span className="mrit-icon-tile"><Icon size={24} aria-hidden="true" /></span><h3>{title}</h3><p>{description}</p><RegistrationInfo title="Registration status" state={registration[kind]} />{kind==='individual'&&!individualAvailable&&registration.individual.state==='configured_open'&&<p className="text-sm font-semibold">Registration is currently unavailable.</p>}{kind === "individual" ? <a className="mrit-button mrit-button--outline" href="/register/individual">Register as an individual</a> : <a className="mrit-button mrit-button--outline" href="/register/bulk">Register a group</a>}</article>)}
                     </div>

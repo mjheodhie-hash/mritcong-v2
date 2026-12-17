@@ -405,3 +405,18 @@
 .mrit-combobox-hint { color:var(--muted-foreground); }
 .mrit-workspace :is(main,section,form,fieldset,.mrit-scroll-region,.mrit-table-shell) { min-width:0; max-width:100%; }
 .mrit-workspace :is(input,select,textarea) { min-width:0; max-width:100%; }
+
+/* Phase 27: compact filters that do not squeeze the search field. */
+.mrit-choice-select { min-width: 0; max-width: 100%; min-height: 2.75rem; }
+.mrit-choice-select:focus-visible, .mrit-filter-details > summary:focus-visible {
+    outline: 2px solid var(--ring); outline-offset: 2px;
+}
+.mrit-record-filters fieldset:has(> .mrit-filter-details[open]) { grid-template-columns: minmax(0,1fr); }
+.mrit-filter-fields > * { min-width: 0; }
+@media (min-width: 640px) {
+    .mrit-filter-fields { grid-template-columns: repeat(auto-fit,minmax(min(12rem,100%),1fr)); }
+}
+@media (max-width: 639px) {
+    .mrit-record-filters :is(input[type=search],select,button,summary) { min-height: 2.75rem; }
+    .mrit-filter-fields { grid-template-columns: minmax(0,1fr); }
+}

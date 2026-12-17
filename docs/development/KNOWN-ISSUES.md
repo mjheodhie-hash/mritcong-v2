@@ -67,3 +67,8 @@ Phase 25: attendee IDs are not secret. Verified contacts can attempt unauthorize
 ## Phase 26 — database consolidation
 
 55 tables is intentionally not an arbitrary minimum. Live production may contain unexpected historical retired-table rows; consolidation must refuse, not discard. Full catalog ERD and live workflow validation remain pending.
+
+
+## Phase 27 — final usability
+
+Full live mobile/tablet/desktop workflow acceptance remains pending until the consolidated deployment. The browser fixture and React server-render check do not establish complete real-device interactions.

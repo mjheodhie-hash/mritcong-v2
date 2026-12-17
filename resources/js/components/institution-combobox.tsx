@@ -23,8 +23,8 @@ export default function InstitutionCombobox({institutions,value,onChange,error}:
     return <div className="mrit-institution-combobox" ref={root}>
         <label htmlFor={id} className="text-sm font-medium">School or institution <span aria-hidden="true" className="text-destructive">*</span></label>
         <div className="mrit-combobox-input">
-            <input ref={input} id={id} type="text" role="combobox" aria-autocomplete="list" autoComplete="off" required
-                aria-expanded={open} aria-controls={id+'-options'} aria-activedescendant={open&&options[active]?id+'-option-'+active:undefined}
+            <input ref={input} id={id} type="text" role="combobox" aria-autocomplete="list" aria-required="true" autoComplete="off" required
+                aria-expanded={open} aria-controls={open?id+'-options':undefined} aria-activedescendant={open&&options[active]?id+'-option-'+active:undefined}
                 aria-invalid={!!error} aria-describedby={error?id+'-error':undefined} placeholder="Choose an institution" value={query}
                 onFocus={()=>{setOpen(true);setActive(0);}}
                 onChange={e=>{setQuery(e.target.value);onChange('');setOpen(true);setActive(0);}}

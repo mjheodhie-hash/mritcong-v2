@@ -67,3 +67,8 @@ Phase 26 R3 local-only follow-up candidate, Phase 25 committed at 831dfbf2e2283a
 Original Phase 26 local checkpoint 74411b9e1e39a03bf9b3f7f79e79fa66516e78fb: owner reported 295 passing tests (150 unit / 1,547 assertions, 145 integration / 9,809 assertions), isolated 30/56 candidate and original 13/55 baseline restored, guarded seed/concurrency/compiled frontend and eight Chromium fixture viewports passed. R3 carries the uninstalled R2 additional retirement changes onto this committed source; runtime R3 results remain pending. Production stays at Phase 24.
 
 R3 owner-reported isolated 30/55 schema, all 295 Pest cases / 11,356 assertions, Blade lint of 39 files, all concurrency cases and populated legacy upgrade passed. Current demonstration SQL failed only because a removed entry_capacity column remained in its competition lookup. Original 13/55 empty test baseline restored. R4 corrects the active seed, adds schema-refusal and static demo SQL checks; R4 runtime remains pending.
+
+
+## Phase 27 — final usability
+
+Phase 26 R4 owner-reported full isolated regression and local commit b1ce814cd3e6f838dd83ced4a0ee0390c56a9984; Phase 27 presentation-only candidate. Production remains Phase 24; 30 migration ledger entries and 55 public application tables expected after final consolidated upgrade.
