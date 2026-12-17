@@ -112,9 +112,9 @@ final class QaMailPolicy
     public function allowsMessage(object $message, ?object $edition): bool
     {
         if (!$this->allowsEdition($edition) || (int) $message->congress_edition_id !== (int) $edition->id
-            || !in_array($message->kind, ['committee_invitation', 'registration_approved', 'certificate_issued', 'password_reset', 'registration_rejected', 'competition_approved', 'competition_rejected', 'email_verification'], true)
+            || !in_array($message->kind, ['committee_invitation', 'registration_approved', 'certificate_issued', 'password_reset', 'registration_rejected', 'competition_approved', 'competition_rejected', 'email_verification','bulk_member_verification'], true)
             || !$this->allowsRecipient((string) $message->recipient_email)) return false;
-        if ($message->kind === 'email_verification' && (($message->recipient_type ?? null) !== 'member' || empty($message->participant_id) || empty($message->registration_id) || empty($message->occupant_version))) return false;
+        if (in_array($message->kind,['email_verification','bulk_member_verification'],true) && (($message->recipient_type ?? null) !== 'member' || empty($message->participant_id) || empty($message->registration_id) || empty($message->occupant_version))) return false;
         $createdAt = $message->created_at ?? null;
         if (!$createdAt instanceof \DateTimeInterface && (!is_string($createdAt) || trim($createdAt)==='')) return false;
         try {

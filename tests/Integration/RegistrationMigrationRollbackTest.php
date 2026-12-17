@@ -34,6 +34,7 @@ final class RegistrationMigrationRollbackTest extends IntegrationTestCase
         // exercise the corrected registration down(). Do not alter the ledger,
         // run Artisan rollback, commit DDL, or touch any non-testing database.
         $migrations = [
+            SchemaState::BULK_MEMBER_VERIFICATION,
             SchemaState::ATTENDANCE_ONLY,
             SchemaState::COMPETITION_AMENDMENTS,
             SchemaState::SNACK_CLAIMS,

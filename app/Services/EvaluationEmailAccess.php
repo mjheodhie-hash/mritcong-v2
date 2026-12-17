@@ -23,7 +23,7 @@ final class EvaluationEmailAccess
     {
         if (!self::policy($edition)) return null;
         $matches = DB::table('participants as p')->join('registrations as r','r.id','=','p.registration_id')
-            ->where('r.congress_edition_id',$edition->id)->where('r.status','approved')->where('p.status','active')
+            ->where('r.congress_edition_id',$edition->id)->where('r.status','approved')->where('p.status','active')->whereRaw('(NOT p.bulk_verification_required OR p.bulk_email_verified_at IS NOT NULL)')
             ->whereRaw('lower(btrim(p.email)) = ?', [RegistrationEmailVerification::normalize($email)])
             ->limit(2)->get(['p.*']);
         // Never guess which person owns an ambiguous address, even if only one has checked in.

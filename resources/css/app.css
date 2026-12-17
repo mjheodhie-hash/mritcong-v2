@@ -369,3 +369,39 @@
   .mrit-nav-section svg,.mrit-registration-progress li { transition:none; }
   .mrit-congress-hero::after { animation:none; }
 }
+
+/* Phase 25: calm, consistent workspace surfaces with accessible controls. */
+.mrit-workspace main { min-width: 0; }
+.mrit-workspace :is(section,article).bg-card { border-radius: 1rem; box-shadow: 0 3px 14px color-mix(in srgb,var(--foreground) 5%,transparent); }
+.mrit-workspace :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]),select,textarea) { min-height: 2.75rem; }
+.mrit-workspace .mrit-workspace-action { min-height: 2.5rem; display:inline-flex; align-items:center; justify-content:center; gap:.4rem; padding:.45rem .75rem; border:1px solid var(--border); border-radius:.65rem; background:var(--card); text-decoration:none; font-weight:600; }
+.mrit-workspace .mrit-workspace-action:hover { background:var(--accent); }
+.mrit-workspace .mrit-resource-table th, .mrit-workspace table th { font-weight: 600; }
+.mrit-workspace .mrit-record-filters { background:var(--card); padding:.7rem; }
+.mrit-filter-details { min-width:0; }
+.mrit-filter-details > summary { cursor:pointer; padding:.65rem .8rem; border:1px solid var(--border); border-radius:.65rem; font-size:.875rem; font-weight:600; background:var(--card); }
+.mrit-filter-fields { margin-top:.55rem; display:grid; gap:.6rem; min-width: min(15rem,100%); }
+.mrit-view-tabs { display:flex; flex-wrap:wrap; gap:.35rem; border-bottom:1px solid var(--border); padding-bottom:.5rem; }
+.mrit-view-tabs button { padding:.65rem 1rem; border-radius:.6rem; font-size:.875rem; font-weight:600; color:var(--foreground); }
+.mrit-view-tabs button[aria-pressed=true] { background:var(--primary); color:var(--primary-foreground); }
+.mrit-dashboard [hidden], .mrit-record-filters [hidden] { display:none !important; }
+.mrit-palette-builder { display:grid; gap:1.25rem; align-items:center; }
+.mrit-color-wheel { width:min(100%,15rem); aspect-ratio:1; position:relative; margin:auto; border-radius:50%; cursor:crosshair; background:radial-gradient(circle,white,transparent 72%),conic-gradient(red,yellow,lime,cyan,blue,magenta,red); box-shadow:0 4px 18px #0002; }
+.mrit-color-wheel span { position:absolute; width:1.2rem; height:1.2rem; border-radius:50%; border:2px solid white; box-shadow:0 0 0 2px #222; transform:translate(-50%,-50%); pointer-events:none; }
+@media(min-width:640px){ .mrit-palette-builder { grid-template-columns:minmax(0,1fr) minmax(0,1.2fr); } }
+@media(max-width:639px){ .mrit-view-tabs button { flex:1 1 auto; padding:.6rem .5rem; } }
+@media(prefers-reduced-motion:reduce){ .mrit-workspace *, .mrit-public * { scroll-behavior:auto !important; animation-duration:.01ms !important; transition-duration:.01ms !important; } }
+
+/* Shared searchable institution field. Inline list avoids off-screen mobile popovers. */
+.mrit-institution-combobox { position:relative; min-width:0; max-width:100%; }
+.mrit-combobox-input { display:flex; align-items:center; width:100%; min-width:0; margin-top:.25rem; border:1px solid var(--border); border-radius:.6rem; background:var(--card); }
+.mrit-combobox-input:focus-within { outline:2px solid var(--ring); outline-offset:1px; }
+.mrit-combobox-input input { min-width:0; flex:1; width:100%; border:0; padding:.65rem .75rem; background:transparent; outline:none; font-size:1rem; }
+.mrit-combobox-input button { flex:none; min-width:44px; min-height:44px; display:grid; place-items:center; }
+.mrit-combobox-options { max-height:15rem; overflow:auto; overscroll-behavior:contain; list-style:none; z-index:10; margin:.25rem 0 0; padding:.25rem; background:var(--card); border:1px solid var(--border); border-radius:.6rem; box-shadow:0 6px 20px #0001; }
+.mrit-combobox-options [role=option],.mrit-combobox-hint { padding:.7rem; overflow-wrap:anywhere; font-size:.875rem; border-radius:.35rem; }
+.mrit-combobox-options [role=option] { cursor:pointer; min-height:44px; }
+.mrit-combobox-options [data-active=true],.mrit-combobox-options [role=option]:hover { background:var(--accent); }
+.mrit-combobox-hint { color:var(--muted-foreground); }
+.mrit-workspace :is(main,section,form,fieldset,.mrit-scroll-region,.mrit-table-shell) { min-width:0; max-width:100%; }
+.mrit-workspace :is(input,select,textarea) { min-width:0; max-width:100%; }

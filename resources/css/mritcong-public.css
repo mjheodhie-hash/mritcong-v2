@@ -143,3 +143,47 @@
 @media(max-width:1200px){.mrit-nav { overscroll-behavior:contain; padding-bottom:max(20px,env(safe-area-inset-bottom)); }}
 @media(max-width:480px){.mrit-public-card { padding:1rem; } .mrit-public-card .mrit-button { max-width:100%; white-space:normal; }}
 @media(prefers-reduced-motion:reduce){.mrit-register-trigger svg,.mrit-button { transition:none; }}
+
+/* The two participant paths fill their own row; competitions retain their own section. */
+#participant-registration { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.mrit-public .mrit-public-card { border-radius:1.15rem; box-shadow:0 5px 20px color-mix(in srgb,var(--foreground) 7%,transparent); }
+.mrit-public .mrit-button { min-height:44px; font-weight:650; }
+.mrit-public .mrit-public-card > :last-child { margin-bottom:0; }
+@media(max-width:640px){ #participant-registration { grid-template-columns:1fr; } }
+.mrit-public .mrit-competition-list { grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr)); }
+
+/* Registration forms must shrink to the viewport; only explicit table regions may scroll. */
+.mrit-public,.mrit-public-main,.mrit-public .mrit-section,
+.mrit-public .mrit-container,.mrit-registration-flow,
+.mrit-registration-flow :is(form,section,fieldset,article,label,div) { min-inline-size:0; max-inline-size:100%; }
+.mrit-public,.mrit-public-main { inline-size:100%; }
+.mrit-registration-flow :is(input,select,textarea) { box-sizing:border-box; max-inline-size:100%; min-inline-size:0; }
+.mrit-registration-flow :is(p,dt,dd,th,td,label) { overflow-wrap:anywhere; }
+.mrit-registration-flow form { width:100%; }
+.mrit-registration-flow { padding-block:clamp(1.25rem,4vw,3rem); }
+.mrit-roster-guide { padding:clamp(.75rem,2vw,1rem); border:1px solid var(--border); background:var(--card); border-radius:.85rem; display:grid; gap:.75rem; }
+.mrit-roster-guide details { border-top:1px solid var(--border); padding-top:.65rem; }
+.mrit-roster-downloads { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.5rem; }
+.mrit-roster-example { display:grid; gap:.5rem; margin-top:.75rem; }
+.mrit-roster-example > div { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.3fr); gap:.5rem; border-bottom:1px solid var(--border); padding-bottom:.4rem; }
+.mrit-roster-preview { max-block-size:24rem; overflow:auto; max-inline-size:100%; border:1px solid var(--border); border-radius:.65rem; }
+.mrit-roster-preview table { table-layout:fixed; min-width:0; }
+.mrit-roster-preview :is(th,td) { overflow-wrap:anywhere; padding:.45rem; }
+.mrit-roster-preview thead { position:sticky; top:0; background:var(--card); }
+@media(max-width:767px) {
+    .mrit-roster-preview table,.mrit-roster-preview tbody,.mrit-roster-preview tr,.mrit-roster-preview td { display:block; width:100%; min-width:0; }
+    .mrit-roster-preview thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+    .mrit-roster-preview tr { padding:.5rem; }
+    .mrit-roster-preview td { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.5fr); gap:.5rem; }
+    .mrit-roster-preview td::before { content:attr(data-label); font-weight:600; color:var(--muted-foreground); }
+    .mrit-registration-flow :is(.mrit-button,button[type=submit]) { white-space:normal; min-height:44px; }
+    .mrit-registration-flow > .mrit-container { width:calc(100% - 24px); }
+    .mrit-registration-flow :is(section.rounded-lg,section.rounded-xl) { padding:clamp(.75rem,3vw,1rem); }
+}
+@media(max-width:360px){.mrit-roster-downloads{grid-template-columns:1fr}}
+/* Prevent long institution labels and browser-native file controls from enlarging the mobile grid. */
+.mrit-registration-flow .mrit-public-card { width:100%; min-width:0; }
+.mrit-registration-flow :is(input[type=file],.mrit-roster-downloads .mrit-button) { width:100%; min-width:0; max-width:100%; }
+.mrit-public .mrit-brand { min-width:0; }
+.mrit-public .mrit-brand__text { min-width:0; overflow-wrap:anywhere; }
+.mrit-public .mrit-nav-toggle { flex-shrink:0; }

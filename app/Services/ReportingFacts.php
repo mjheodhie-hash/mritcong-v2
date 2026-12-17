@@ -18,7 +18,7 @@ final class ReportingFacts
     public static function approved(int $edition): Builder
     {
         return DB::table('participants as p')->join('registrations as r', 'r.id', '=', 'p.registration_id')
-            ->where('r.congress_edition_id', $edition)->where('r.status', 'approved')->where('p.status', 'active');
+            ->where('r.congress_edition_id', $edition)->where('r.status', 'approved')->where('p.status', 'active')->whereRaw('(NOT p.bulk_verification_required OR p.bulk_email_verified_at IS NOT NULL)');
     }
 
     private static function occupant(Builder $query, string $alias): Builder

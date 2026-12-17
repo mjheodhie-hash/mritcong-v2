@@ -1,0 +1,13 @@
+# Phase 25 — Competition registration with congress attendee IDs
+
+Base: deployed Phase 24 R2, f7802ea01141f9a1e68fcebbeb1329768a5e46cd.
+No database migration, dependency or production configuration changes.
+
+- Individual, team, coach and documented staff-assisted entries use each confirmed current congress attendee's personalized ATT-IND- or ATT-BLK- ID from attendee_identities. Case is normalized. An application reference, competition member ID (ATT-COM), numeric database ID or encrypted legacy private code is not a substitute.
+- Public entrants agree to the Terms and Privacy Notice, attest authority and notice delivery, verify their own contact email, enter the roster IDs, confirm the entry, and upload separate payment evidence where applicable. The self-entry path prefills only the eligible attendee matching the verified email.
+- The scoped Competition Committee no longer generates private codes; its confirmed-attendee search remains authenticated. No public lookup or personal data returned by ID. Staff-assisted encoding still requires documented authorization and signed evidence.
+- Validate against the current approved registration, current active occupant and its current attendee identity in the current locked edition. Keep roster size, coach configuration, same institution, duplicate active entry, pending amendment reservation, capacity, payment and approval checks. Existing competition and congress records are not updated or reissued.
+- An attendee ID identifies a member; it is NOT secret or proof of their consent. Compared with Phase 24, a dishonest verified contact could attempt to reserve another attendee in a pending entry. The existing authority declaration is required and approval remains manual; the committee must verify each member’s authority, eligibility and role before approving; hold/reject unauthorized entries with a clear reason. No automatic acceptance. Do not use the ID as proof of identity for tracking, evaluation, QR scan or private document access. The form does not reveal other members’ names based on an ID.
+- The agreement and verified email session still expire; the attendee ID itself has no separate 30-minute expiry. Reload open old forms after deployment.
+- Regression cases: personal verified-email prefill, case-insensitive IDs, valid representative/coach and staff-assisted entries, missing/invalid/incorrect ID namespace, duplicate contestant/coach, unverified email/acknowledgment, scoped staff search, removed issuance route, payment, existing pending reservation, historical amendment, report and mail tests.
+- Full validation must pass in the guarded local installer before staging. This documentation does not claim a fresh local PHP/Pest result or hosted acceptance.

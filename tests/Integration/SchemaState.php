@@ -7,6 +7,7 @@ use RuntimeException;
 
 final class SchemaState
 {
+    public const BULK_MEMBER_VERIFICATION = '2026_12_17_200000_add_bulk_member_verification';
     public const COMPETITION_AMENDMENTS = '2026_12_16_200000_create_competition_amendments';
     public const ATTENDANCE_ONLY = '2026_12_17_100000_remove_retired_snack_tracking';
     public const SNACK_CLAIMS = '2026_12_13_120000_create_snack_claims';
@@ -35,10 +36,10 @@ final class SchemaState
         $files = glob(dirname(__DIR__, 2).'/database/migrations/*.php');
         $names = array_map(fn ($file) => basename($file, '.php'), $files ?: []);
         sort($names);
-        if (count($names) !== 28 || end($names) !== self::ATTENDANCE_ONLY || !in_array(self::COMPETITION_AMENDMENTS,$names,true) || !in_array(self::SNACK_CLAIMS,$names,true) || !in_array(self::ATTENDEE_IDENTITIES,$names,true) || !in_array(self::AUTOMATIC_REGISTRATION,$names,true) || !in_array(self::STRUCTURED_DETAILS,$names,true) || !in_array(self::TRACKING_EMAIL,$names,true) || !in_array(self::PERSONAL_BULK_QR,$names,true) || !in_array(self::REGISTRATION_EMAIL,$names,true) || !in_array(self::DELIVERY_CORRECTION,$names,true) || !in_array(self::DELIVERY_VERIFICATION,$names,true) || !in_array(self::PREFERRED_NAME,$names,true) || !in_array(self::FREE_REGISTRATION,$names,true) || !in_array(self::SINGLE_DAY,$names,true)) {
+        if (count($names) !== 29 || end($names) !== self::BULK_MEMBER_VERIFICATION || !in_array(self::ATTENDANCE_ONLY,$names,true) || !in_array(self::COMPETITION_AMENDMENTS,$names,true) || !in_array(self::SNACK_CLAIMS,$names,true) || !in_array(self::ATTENDEE_IDENTITIES,$names,true) || !in_array(self::AUTOMATIC_REGISTRATION,$names,true) || !in_array(self::STRUCTURED_DETAILS,$names,true) || !in_array(self::TRACKING_EMAIL,$names,true) || !in_array(self::PERSONAL_BULK_QR,$names,true) || !in_array(self::REGISTRATION_EMAIL,$names,true) || !in_array(self::DELIVERY_CORRECTION,$names,true) || !in_array(self::DELIVERY_VERIFICATION,$names,true) || !in_array(self::PREFERRED_NAME,$names,true) || !in_array(self::FREE_REGISTRATION,$names,true) || !in_array(self::SINGLE_DAY,$names,true)) {
             throw new RuntimeException('Unexpected migration inventory for single-date A7.3.');
         }
-        return $legacy ? array_values(array_diff($names,[self::SINGLE_DAY,self::FREE_REGISTRATION,self::PREFERRED_NAME,self::DELIVERY_VERIFICATION,self::DELIVERY_CORRECTION,self::REGISTRATION_EMAIL,self::EVALUATION_EMAIL,self::PERSONAL_BULK_QR,self::TRACKING_EMAIL,self::STRUCTURED_DETAILS,self::AUTOMATIC_REGISTRATION,self::ATTENDEE_IDENTITIES,self::SNACK_CLAIMS,self::COMPETITION_AMENDMENTS,self::ATTENDANCE_ONLY])) : $names;
+        return $legacy ? array_values(array_diff($names,[self::SINGLE_DAY,self::FREE_REGISTRATION,self::PREFERRED_NAME,self::DELIVERY_VERIFICATION,self::DELIVERY_CORRECTION,self::REGISTRATION_EMAIL,self::EVALUATION_EMAIL,self::PERSONAL_BULK_QR,self::TRACKING_EMAIL,self::STRUCTURED_DETAILS,self::AUTOMATIC_REGISTRATION,self::ATTENDEE_IDENTITIES,self::SNACK_CLAIMS,self::COMPETITION_AMENDMENTS,self::ATTENDANCE_ONLY,self::BULK_MEMBER_VERIFICATION])) : $names;
     }
 
     public static function check(Application $app, bool $legacy = false): array
@@ -59,6 +60,9 @@ final class SchemaState
         if ($schema->hasTable('registration_email_verifications') === $legacy) throw new RuntimeException('Unexpected registration email verification schema.');
         if (!$legacy && (!$schema->hasColumn('registration_email_verifications','tracking_policy_id') || !$schema->hasColumn('registration_email_verifications','tracking_acknowledged_at'))) throw new RuntimeException('Tracking privacy schema missing.');
         if (!$legacy && !$schema->hasColumn('registration_email_verifications','participant_id')) throw new RuntimeException('Shared evaluation email schema missing.');
+        foreach (['bulk_verification_required','bulk_email_verified_at','bulk_email_token_hash'] as $column) {
+            if ($schema->hasColumn('participants',$column) === $legacy) throw new RuntimeException('Unexpected bulk member verification schema.');
+        }
         if ($db->table('migrations')->orderBy('migration')->pluck('migration')->all() !== self::expectedMigrations($legacy)) {
             throw new RuntimeException('Migration inventory differs from this checkpoint.');
         }

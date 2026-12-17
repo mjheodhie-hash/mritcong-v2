@@ -1,3 +1,4 @@
+import { harmonies, harmonyHues, hslHex, semanticPalette, type Harmony } from '@/lib/color-harmony';
 import WorkspaceBack from '@/components/workspace-back';
 import { Head, useForm, usePage } from '@inertiajs/react';
 import { Palette } from 'lucide-react';
@@ -58,10 +59,34 @@ function ColorField({label,value,onChange}:{label:string;value:string;onChange:(
 }
 function PaletteChooser({colors,saved,onChange}:{colors:Colors;defaults:Colors;saved:Colors;onChange:(c:Colors)=>void}) {
     const check=checkPalette(colors);
+    const [hue,setHue]=useState(140);
+    const [saturation,setSaturation]=useState(68);
+    const [lightness,setLightness]=useState(50);
+    const [mode,setMode]=useState<Harmony>('triadic');
+    const hues=harmonyHues(hue,mode);
+    const generated=semanticPalette(hue,saturation,lightness,mode);
     return <section className="space-y-4 rounded-xl border p-4">
-        <div><h2 className="text-lg font-semibold">Choose your colors</h2><p className="text-sm text-muted-foreground">Select each color to see changes instantly.</p></div>
+        <div><h2 className="text-lg font-semibold">Choose your colors</h2><p className="text-sm text-muted-foreground">Generate a coordinated palette, then fine-tune any element.</p></div>
         <div className="flex h-12 overflow-hidden rounded-lg border" aria-label="Current color combination">{Object.entries(labels).map(([key,label])=><span key={key} title={label} className="flex-1" style={{backgroundColor:colors[key]}}/>)}</div>
-        <div className="grid gap-3 sm:grid-cols-2">{Object.entries(labels).map(([key,label])=><ColorField key={key} label={label} value={colors[key]} onChange={value=>onChange({...colors,[key]:value})}/>)}</div>
+        <div className="mrit-palette-builder">
+            <div className="mrit-color-wheel" aria-hidden="true" onPointerDown={event=>{
+                const rect=event.currentTarget.getBoundingClientRect(), x=event.clientX-rect.left-rect.width/2, y=event.clientY-rect.top-rect.height/2;
+                setHue(Math.round((Math.atan2(x,-y)*180/Math.PI+360)%360));
+                setSaturation(Math.round(Math.min(100,Math.hypot(x,y)/(rect.width/2)*100)));
+            }}>
+                {hues.map((h,i)=><span key={i} style={{left:(50+Math.sin(h*Math.PI/180)*saturation*.46)+'%',top:(50-Math.cos(h*Math.PI/180)*saturation*.46)+'%',background:hslHex(h,saturation,lightness)}}/>)}
+            </div>
+            <div className="space-y-3">
+                <label className="block text-sm font-medium">Color harmony<select value={mode} className={control} onChange={e=>setMode(e.target.value as Harmony)}>{Object.keys(harmonies).map(h=><option key={h} value={h}>{h[0].toUpperCase()+h.slice(1)}</option>)}</select></label>
+                <label className="block text-sm">Hue: {hue}°<input className="block w-full accent-primary" type="range" min={0} max={359} value={hue} onChange={e=>setHue(Number(e.target.value))}/></label>
+                <label className="block text-sm">Saturation: {saturation}%<input className="block w-full accent-primary" type="range" min={0} max={100} value={saturation} onChange={e=>setSaturation(Number(e.target.value))}/></label>
+                <label className="block text-sm">Lightness: {lightness}%<input className="block w-full accent-primary" type="range" min={0} max={100} value={lightness} onChange={e=>setLightness(Number(e.target.value))}/></label>
+                <div className="flex flex-wrap gap-2">{hues.map((h,i)=><span key={i} className="rounded-lg border px-2 py-1 font-mono text-xs" style={{borderBottomWidth:8,borderBottomColor:hslHex(h,saturation,lightness)}}>{hslHex(h,saturation,lightness)}</span>)}</div>
+                <button type="button" className="mrit-workspace-action" disabled={!checkPalette(generated).ok} onClick={()=>onChange(generated)}>Use this palette</button>
+                <p className="text-xs text-muted-foreground">Generated element colors use readable light and dark tones. Publishing is separate.</p>
+            </div>
+        </div>
+        <details className="mrit-filter-details"><summary>Customize individual elements</summary><div className="mt-3 grid gap-3 sm:grid-cols-2">{Object.entries(labels).map(([key,label])=><ColorField key={key} label={label} value={colors[key]} onChange={value=>onChange({...colors,[key]:value})}/>)}</div></details>
         <div className="flex flex-wrap items-center justify-between gap-3"><p role="status" className={`text-sm ${check.ok?'text-foreground':'text-destructive'}`}>{check.ok?'Colors are readable.':'Adjust the colors so all text is easy to read.'}</p><button type="button" className="mrit-workspace-action" onClick={()=>onChange({...saved})}>Reset colors</button></div>
     </section>;
 }
@@ -130,5 +155,5 @@ export default function SystemCustomization({ scopes, defaults, subjects, sender
     const scope=configurationEditionId?'edition':'global'; const [kind,setKind]=useState('branding'); const data=scopes[scope]??scopes.global;
     const parentEdition=configurationEditionId??fromEdition;
     const endpoint=configurationEditionId?`/admin/congress-editions/${configurationEditionId}/appearance`:`/admin/system-customization${fromEdition?`?from_edition=${fromEdition}`:''}`;
-    return <><Head title="Appearance & Email"/><main className="mx-auto max-w-4xl space-y-5 p-4 sm:p-6"><header className="space-y-2"><h1 className="flex items-center gap-2 font-heading text-3xl font-bold"><Palette aria-hidden="true" className="size-7 shrink-0 text-primary"/>{configurationEditionId?'Appearance & Email':'Appearance & Email defaults'}</h1>{parentEdition&&<WorkspaceBack href={`/admin/congress-editions/${parentEdition}/settings`}/>}</header><p className="text-muted-foreground">{configurationEditionId?'Choose colors, images and email designs for this edition. Other editions keep their own settings.':'Choose the default system appearance and email designs.'}</p><label className="block text-sm font-medium">Customize<select className={control} value={kind} onChange={e=>setKind(e.target.value)}>{[['branding','Appearance'],['email_design','Shared email design'],['committee_invitation','Committee invitation email'],['registration_approved','Registration approval email'],['certificate_issued','Certificate email'],['registration_rejected','Registration rejection email'],['competition_approved','Competition approval email'],['competition_rejected','Competition rejection email'],['password_reset','Password recovery email'],['registration_email_verification','Registration email verification'],['evaluation_email_verification','Evaluation email verification']].map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label><section className="rounded-xl border bg-card p-4 sm:p-6"><Editor endpoint={endpoint} key={`${configurationEditionId??'global'}-${scope}-${kind}-${data.branding[0]?.version??0}-${data.templates[kind==='email_design'?'committee_invitation':kind]?.[0]?.version??0}`} scope={scope} kind={kind==='email_design'?'committee_invitation':kind} sharedDesign={kind==='email_design'} data={data} fallback={scope==='edition'?scopes.global:undefined} defaults={defaults} subjects={subjects} senderDefault={senderDefault} variables={variables}/></section></main></>;
+    return <><Head title="Appearance & Email"/><main className="mx-auto max-w-4xl space-y-5 p-4 sm:p-6"><header className="space-y-2"><h1 className="flex items-center gap-2 font-heading text-3xl font-bold"><Palette aria-hidden="true" className="size-7 shrink-0 text-primary"/>Appearance & Email</h1>{parentEdition&&<WorkspaceBack href={`/admin/congress-editions/${parentEdition}/settings`}/>}</header><p className="text-muted-foreground">{configurationEditionId?'Choose colors, images and email designs for this edition. Other editions keep their own settings.':'Choose the default system appearance and email designs.'}</p><label className="block text-sm font-medium">Customize<select className={control} value={kind} onChange={e=>setKind(e.target.value)}>{[['branding','Appearance'],['email_design','Shared email design'],['committee_invitation','Committee invitation email'],['registration_approved','Registration approval email'],['certificate_issued','Certificate email'],['registration_rejected','Registration rejection email'],['competition_approved','Competition approval email'],['competition_rejected','Competition rejection email'],['password_reset','Password recovery email'],['registration_email_verification','Registration email verification'],['evaluation_email_verification','Evaluation email verification']].map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label><section className="rounded-xl border bg-card p-4 sm:p-6"><Editor endpoint={endpoint} key={`${configurationEditionId??'global'}-${scope}-${kind}-${data.branding[0]?.version??0}-${data.templates[kind==='email_design'?'committee_invitation':kind]?.[0]?.version??0}`} scope={scope} kind={kind==='email_design'?'committee_invitation':kind} sharedDesign={kind==='email_design'} data={data} fallback={scope==='edition'?scopes.global:undefined} defaults={defaults} subjects={subjects} senderDefault={senderDefault} variables={variables}/></section></main></>;
 }

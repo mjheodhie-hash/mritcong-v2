@@ -17,20 +17,20 @@ function Editor({audience,history,legacy}:{audience:Audience;history:Policy[];le
     const initial=draft?.content??current?.content??suggested[audience];
     const form=useForm({audience,content:initial,base_version:history[0]?.version??0,draft_hash:draft?.content_hash??null});
     function submit(operation:'draft'|'publish'){
-        if(operation==='publish'&&!window.confirm(audience==='registration'?'Publish the public privacy notice? Previous acknowledgments will remain on record.':'Publish the personnel privacy notice? Personnel must acknowledge the new version.'))return;
+        if(operation==='publish'&&!window.confirm(audience==='registration'?'Publish the public privacy notice? Previous acknowledgments will remain on record.':'Publish the personnel privacy notice? Personnel must acknowledge the updated notice.'))return;
         form.transform(data=>({...data,operation}));
         form.post('/admin/registration-privacy',{preserveScroll:true});
     }
     return <div className="space-y-5"><form className="space-y-4" onSubmit={e=>e.preventDefault()}>
         <p className="text-sm">{audience==='registration'?'One public notice for individual, bulk and competition registrations, tracking, attendance, evaluation and certificates.':'Separate notice for authorized personnel only.'} Previous acknowledgments remain on record.</p>
         {!current&&<p role="status" className="rounded-lg border p-3 text-sm">Review the full content against the organizer’s actual practices before publishing.</p>}
-        <p className="text-sm">{current?'Published · Version '+current.version:'Notice not yet published'}{draft?' · Unpublished changes':''}</p>
-        <div className="flex flex-wrap gap-2"><button type="button" className="rounded-md border px-3 py-2" onClick={()=>{if(window.confirm('Replace the editor contents with the suggested notice? Published versions remain unchanged.')){const next=suggested[audience];setLoaded(next);form.setData('content',next);setReset(v=>v+1);}}}>Load suggested notice</button></div>
+        <p className="text-sm">{current?'Published':'Notice not yet published'}{draft?' · Unpublished changes':''}</p>
+        <div className="flex flex-wrap gap-2"><button type="button" className="rounded-md border px-3 py-2" onClick={()=>{if(window.confirm('Replace the editor contents with the suggested notice? The published notice stays unchanged.')){const next=suggested[audience];setLoaded(next);form.setData('content',next);setReset(v=>v+1);}}}>Load suggested notice</button></div>
         <PolicyRichEditor key={reset} initial={loaded??initial} onChange={content=>form.setData('content',content)}/>
         <p className="text-sm text-muted-foreground">Review the organizer contact and all privacy practices. Replace all confirmation placeholders with approved details before publishing. Drafts are not visible to the affected audience.</p>
         {Object.values(form.errors).map((v,i)=><p key={i} role="alert" className="text-sm text-red-700">{v}</p>)}
         <div className="flex flex-wrap gap-2"><button type="button" disabled={form.processing||(!form.isDirty&&!isSuggested)||!form.data.content.trim()||form.data.content.length>20000} className="rounded-lg border px-4 py-2 font-semibold disabled:opacity-50" onClick={()=>submit('draft')}>Save draft</button><button type="button" disabled={form.processing||(!form.isDirty&&!draft&&!isSuggested)||!form.data.content.trim()||form.data.content.length>20000} className="rounded-lg bg-primary px-4 py-2 font-semibold text-primary-foreground disabled:opacity-50" onClick={()=>submit('publish')}>Publish notice</button></div>
-    </form><section className="space-y-3"><h2 className="font-heading text-lg font-bold">Version history (read-only)</h2>{[...history,...legacy].map(p=><details key={p.id} className="rounded-lg border p-3"><summary className="font-semibold">{p.title} · Version {p.version} · {p.status==='retired'?'Previous version':p.status}</summary><div className="mt-3"><PolicyDocument content={p.content}/></div></details>)}</section></div>;
+    </form></div>;
 }
 export default function ParticipantPrivacy({policies,legacyRegistration}:Props){
     const [audience,setAudience]=useState<Audience>('registration');

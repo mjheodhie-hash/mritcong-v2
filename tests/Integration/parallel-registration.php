@@ -189,7 +189,7 @@ function inspectFixture($db, array $tables, ?array $expected, bool $recovery): a
     ];
     demand(count($tables) === 59 && !array_diff(array_merge(['migrations'],$allowed),$tables)
         && $db->table('migrations')->orderBy('migration')->pluck('migration')->all() === SchemaState::expectedMigrations(),
-        'Recovery requires the exact 28-migration isolated schema.');
+        'Recovery requires the exact 29-migration isolated schema.');
     foreach ($tables as $table) {
         if ($table !== 'migrations' && !in_array($table,$allowed,true)) {
             demand(!$db->table($table)->exists(),'Unexpected retained table; recovery refused: '.$table);
@@ -378,7 +378,7 @@ function recover($app): void
         }
         demand(count($tables) === 59, 'Unexpected recovery table inventory.');
         // If recovery was previously completed but schema rollback was interrupted,
-        // verify the empty 28-migration schema and let the original runner restore it.
+        // verify the empty 29-migration schema and let the original runner restore it.
         $occupied = false;
         foreach ($tables as $table) {
             if ($table !== 'migrations' && $db->table($table)->exists()) {

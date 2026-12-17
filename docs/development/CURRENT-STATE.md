@@ -53,3 +53,9 @@ Phase 22 locally committed at `e5f1fd9647a88bec9047bbc295428cb9d0297d37`, branch
 ## Phase 23 actual and revised Phase 24 candidate
 
 Owner confirmed 292 Pest tests / 10,688 assertions and clean local Phase 23 commit `36aabaf5f375518cf6f360afc61541a51a2285e6`. Source readiness passed; hosted restricted Phase 18 private-volume archive was prepared but database backup/restore did not complete. Owner declined further backup/recovery for the project and accepts the risk. Revised attendance-only [Phase 24 release](phase24/REVISED-RELEASE.md) adds explicit no-backup acceptance (not backup-confirmed), stricter migration safeguards, guarded fictional current-edition SQL and isolated tests. Owner confirmed edition ID 3 is empty and authorized its disposable demonstration use only; never mix demonstration and genuine records. No hosted migration, production seed, synchronization or manual sign-off yet.
+
+Phase 25 candidate replaces competition private member codes with existing personalized congress attendee IDs. See [Phase 25](phase25/ATTENDEE-ID-COMPETITION.md). Release and acceptance pending.
+
+- Phase 25 R2: see [workflow and design refinement](phase25/WORKFLOW-AND-DESIGN-REFINEMENT.md) for the consolidated UI, attendee ID, consent, demonstration phone repair and acceptance requirements.
+
+- Phase 25 R4: consolidated UI, roster import and attendee ID corrections plus implemented independent bulk member verification candidate. See [workflow](phase25/WORKFLOW-AND-DESIGN-REFINEMENT.md), [verification](phase25/BULK-MEMBER-VERIFICATION.md) and [ERD](phase25/BULK-MEMBER-VERIFICATION-ERD.md). Exact Phase 24 base; 29 candidate migrations; full isolated runtime and final hosted acceptance pending.

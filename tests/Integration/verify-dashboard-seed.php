@@ -47,6 +47,13 @@ try {
         };
         $reject('missing opt-in');
         $pdo->exec("SET LOCAL mritcong.demo_seed_confirmation = 'current-9th-disposable-only'");
+        // The exact migration ledger is part of the seed guard. Prove the
+        // old Phase 24 inventory fails closed, even with the disposable opt-in.
+        $pdo->exec("SAVEPOINT old_seed_schema");
+        $pdo->exec("DELETE FROM public.migrations WHERE migration='2026_12_17_200000_add_bulk_member_verification'");
+        $reject('old Phase 24 migration ledger');
+        $pdo->exec("ROLLBACK TO SAVEPOINT old_seed_schema");
+        $pdo->exec("RELEASE SAVEPOINT old_seed_schema");
         $pdo->exec("UPDATE public.congress_editions SET capacity=999 WHERE id=3");
         $reject('changed target configuration');
         $pdo->exec("UPDATE public.congress_editions SET capacity=1000 WHERE id=3");
@@ -67,6 +74,11 @@ try {
             "SELECT count(*) FROM public.registrations WHERE congress_edition_id=3 AND status='on_hold'" => 8,
             "SELECT count(*) FROM public.registrations WHERE congress_edition_id=3 AND status='rejected'" => 7,
             "SELECT count(*) FROM public.participants" => 172,
+            "SELECT count(*) FROM public.participants WHERE NOT bulk_verification_required AND bulk_email_verified_at IS NULL AND bulk_email_token_hash IS NULL" => 172,
+            "SELECT count(*) FROM public.participants WHERE contact_number ~ '^09[0-9]{9}$'" => 172,
+            "SELECT count(*) FROM public.registrations WHERE congress_edition_id=3 AND contact_number ~ '^09[0-9]{9}$'" => 72,
+            "SELECT count(*) FROM public.competition_registrations WHERE contact_number ~ '^09[0-9]{9}$'" => 8,
+            "SELECT count(*) FROM public.participants p JOIN public.registrations r ON r.id=p.registration_id WHERE p.email=r.contact_email AND p.contact_number<>r.contact_number" => 0,
             "SELECT count(DISTINCT full_name) FROM public.participants" => 172,
             "SELECT count(DISTINCT institution_id) FROM public.registrations" => 8,
             "SELECT count(*) FROM public.attendee_identities" => 106,
@@ -101,11 +113,30 @@ try {
             if ((int)$pdo->query($sql)->fetchColumn() !== $value) throw new RuntimeException('Demonstration count mismatch: '.$sql);
         }
         $reject('target already seeded/rerun');
+        $repair = file_get_contents(dirname(__DIR__,2).'/database/demo/update-dashboard-mobile-numbers.sql');
+        if (!is_string($repair) || $repair === '') throw new RuntimeException('Missing demonstration phone cleanup.');
+        $pdo->exec("UPDATE public.registrations SET contact_number='00000000001' WHERE congress_edition_id=3");
+        $pdo->exec("UPDATE public.participants SET contact_number='00000000001'");
+        $pdo->exec("UPDATE public.competition_registrations SET contact_number='00000000001'");
+        $pdo->exec("SET LOCAL mritcong.demo_phone_confirmation = 'current-9th-disposable-only'");
+        $pdo->exec($repair);
+        $pdo->exec($repair);
+        foreach ([
+            "SELECT count(*) FROM public.registrations WHERE congress_edition_id=3 AND contact_number ~ '^09[0-9]{9}$'"=>72,
+            "SELECT count(*) FROM public.participants WHERE contact_number ~ '^09[0-9]{9}$'"=>172,
+            "SELECT count(*) FROM public.competition_registrations WHERE contact_number ~ '^09[0-9]{9}$'"=>8,
+            "SELECT count(*) FROM public.registrations WHERE congress_edition_id=2 AND contact_number='00000000000'"=>1,
+            "SELECT count(*) FROM public.audit_logs WHERE module='demonstration' AND action='dashboard_phone_cleanup'"=>1,
+            "SELECT count(*) FROM public.jobs"=>0,
+            "SELECT count(*) FROM public.email_messages"=>0,
+        ] as $sql=>$value) {
+            if ((int)$pdo->query($sql)->fetchColumn() !== $value) throw new RuntimeException('Demonstration phone repair mismatch: '.$sql);
+        }
     } finally {
         $pdo->rollBack();
     }
     SchemaState::check($app);
-    echo "Dashboard SQL seed: ".count($expected)." count checks and 4 refusal cases passed; isolated transaction rolled back. No mail or private files.\n";
+    echo "Dashboard SQL seed: ".count($expected)." count checks and 5 refusal cases passed; isolated transaction rolled back. No mail or private files.\n";
 } catch (Throwable $e) {
     fwrite(STDERR,"Dashboard SQL verification failed: ".get_class($e)."\n");
     // The Safety guard guarantees that subsequent diagnostics concern synthetic isolated data only.

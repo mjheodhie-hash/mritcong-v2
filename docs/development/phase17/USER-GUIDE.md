@@ -23,7 +23,7 @@ Use the organizer's approved congress website: https://mritcong.up.railway.app. 
 ### Competition registration
 1. Become an approved congress attendee first. Wait for the congress confirmation email; a pending submission is not sufficient.
 2. Choose the specific available competition card, read mechanics, team/coach limits and separate fee. Agree to Terms and Privacy Notice and representative distribution/authority where required.
-3. Verify the relevant email. Use authorized private contestant/coach codes for team or representative entries (request through the Competition Committee if required); eligible individual self-entry may use their own verified email where supported.
+3. Verify the relevant email. Use each authorized contestant or coach’s confirmed congress Attendee ID; eligible individual self-entry may prefill it using verified email.
 4. Complete event questions, roster and supporting documents. Review separate payment evidence. Confirm final accuracy/acknowledgment and submit. Do not assume the congress payment pays a separate competition fee.
 5. Wait for committee review. If a member is not approved, the entry may be rejected with a specific reason and guidance to wait for confirmation before reapplying. Email depends on applicable settings and delivery. Do not change a submitted roster by making duplicate entries; contact the Competition Committee. Pending/on-hold same-fee changes may be handled by the committee after documented authorization.
 
@@ -50,7 +50,7 @@ Use the organizer's approved congress website: https://mritcong.up.railway.app. 
 6. Use Reports with correct scope, columns and selected/current/all matching counts. Audit Logs show only allowed same-role activity, not the other committee.
 
 ## Competition Committee
-1. Sign in and open All competitions or an event-specific workspace. Check event, filter by status and institution. Issue private access codes only when member is approved congress attendee and correct event/role.
+1. Sign in and open All competitions or an event-specific workspace. Check event, filter by status and institution. Check the confirmed attendee IDs and verify each member’s authority, eligibility and event/role during entry review.
 2. Open entry, verify roster (and coach rules), each member's approval, required submissions, independent competition payment and evidence. Hold or reject an ineligible entry rather than approve prematurely. Review all roster positions flagged by the system.
 3. Provide specific recipient-facing rejection reason, e.g., “Contestant 2 must first receive congress attendance registration confirmation. Please wait for approval before registering again.” Never include another person's confidential information or old internal notes. If an entry is pending or on hold and the fee is unchanged, use Correct roster: look up the confirmed attendee code, choose Add or Replace, enter a reason, upload signed authorization PDF and confirm. Review the amended roster, original files and every correction PDF before deciding. Approved/closed or fee-changing entries cannot be edited here; seek organizer-authorized handling.
 4. Export scoped competition reports, compare filters and counts, and review own committee Audit Logs. Do not attempt registration committee or administrator settings.

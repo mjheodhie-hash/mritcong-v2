@@ -54,3 +54,9 @@ Phase 22 actual owner-reported 150/1,547 unit and 141/8,923 integration (291/10,
 
 ### Phase 24 candidate
 Retain the Phase 23 regression suite, add one attendance-only migration assurance test (293 expected total Pest tests, 150 unit/143 integration), verify 28 migrations/59 tables and add `php scripts/verify-release-intent.php` (17 intentional-mode cases) and `php tests/Integration/verify-dashboard-seed.php` in the upgraded isolated guarded runner (37 count checks, 4 refusals and rollback). Actual result pending; no external services or real data for these tests. Demo SQL is explicitly synthetic; the only authorized hosted target is the guarded empty disposable current 9th edition after the additive migration and before normal public/mail restoration.
+
+Phase 25: revised competition integration provider tests cover attendee IDs, verified email self-prefill, missing/invalid IDs, duplicate roles, staff authorization and pending reservations. Run the complete guarded regression; candidate test evidence pending.
+
+- Phase 25 R2: see [workflow and design refinement](phase25/WORKFLOW-AND-DESIGN-REFINEMENT.md) for the consolidated UI, attendee ID, consent, demonstration phone repair and acceptance requirements.
+
+- Phase 25 R4: consolidated UI, roster import and attendee ID corrections plus implemented independent bulk member verification candidate. See [workflow](phase25/WORKFLOW-AND-DESIGN-REFINEMENT.md), [verification](phase25/BULK-MEMBER-VERIFICATION.md) and [ERD](phase25/BULK-MEMBER-VERIFICATION-ERD.md). Exact Phase 24 base; 29 candidate migrations; full isolated runtime and final hosted acceptance pending.

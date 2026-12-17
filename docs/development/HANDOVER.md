@@ -27,3 +27,9 @@ Phase 21 R2 local verified checkpoint `9729e8fdb4adb50829f2ab164add5bb9476aaff2`
 Phase 22 actual local checkpoint `e5f1fd9647a88bec9047bbc295428cb9d0297d37`; 291 tests/10,470 assertions and all guarded restoration and build gates. Phase 23 exact-base guarded package changes the two competition controller paths to share the pending-proposal predicate; new regression plus existing guards; expected 292 tests, actual results pending. Follow [Phase 23](phase23/FINAL-TECHNICAL-ASSURANCE.md). Phase 24 uses a single 40-row [final checklist](phase23/FINAL-ACCEPTANCE.md); no manual verification in Phase 23. Last verified remote Phase 18 remains active, additive Phase 20 schema must be coordinated separately, no changing mail/QA variables or pushing now.
 
 - Revised Phase 24 R2 attendance-only migration, risk decision and demo SQL instructions: [REVISED-RELEASE](phase24/REVISED-RELEASE.md). Phase 23 technical evidence is owner-reported; Phase 24 remains a candidate until isolated verification and coordinated deployment. Actual manual sign-off still required.
+
+Phase 25: use the existing confirmation email’s attendee code/ID directly. The old temporary member code route is retired. See [Phase 25](phase25/ATTENDEE-ID-COMPETITION.md). Re-run guarded full regression before release.
+
+- Phase 25 R2: see [workflow and design refinement](phase25/WORKFLOW-AND-DESIGN-REFINEMENT.md) for the consolidated UI, attendee ID, consent, demonstration phone repair and acceptance requirements.
+
+- Phase 25 R4: consolidated UI, roster import and attendee ID corrections plus implemented independent bulk member verification candidate. See [workflow](phase25/WORKFLOW-AND-DESIGN-REFINEMENT.md), [verification](phase25/BULK-MEMBER-VERIFICATION.md) and [ERD](phase25/BULK-MEMBER-VERIFICATION-ERD.md). Exact Phase 24 base; 29 candidate migrations; full isolated runtime and final hosted acceptance pending.

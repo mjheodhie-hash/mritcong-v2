@@ -1,5 +1,5 @@
 -- Fictional dashboard data for the authorized disposable current 9th edition ONLY.
--- After the 28th migration, in the restricted maintenance window, with email disabled
+-- After the 29th migration (Phase 25), in the restricted maintenance window, with email disabled
 -- and all writers stopped: execute the entire file as one transaction, preceded by
 -- BEGIN; SET LOCAL mritcong.demo_seed_confirmation = 'current-9th-disposable-only';
 -- and followed by COMMIT; (or ROLLBACK for a trial).
@@ -68,12 +68,15 @@ BEGIN
            '2026_12_13_040000_create_attendee_identities',
            '2026_12_13_120000_create_snack_claims',
            '2026_12_16_200000_create_competition_amendments',
-           '2026_12_17_100000_remove_retired_snack_tracking'
+           '2026_12_17_100000_remove_retired_snack_tracking',
+           '2026_12_17_200000_add_bulk_member_verification'
        ]::text[]
        OR to_regclass('public.competition_amendments') IS NULL
        OR to_regclass('public.snack_claims') IS NOT NULL
-       OR EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='attendance_scan_requests' AND column_name='checkpoint') THEN
-        RAISE EXCEPTION 'Expected complete Phase 24 schema. No records inserted.';
+       OR EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='attendance_scan_requests' AND column_name='checkpoint')
+       OR (SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='participants'
+           AND column_name IN ('bulk_verification_required','bulk_email_verified_at','bulk_email_token_hash'))<>3 THEN
+        RAISE EXCEPTION 'Expected complete Phase 25 schema. No records inserted.';
     END IF;
     SELECT id INTO edition_id FROM public.congress_editions WHERE id=3 AND edition_number=9
         AND title='9th MIMAROPA Regional IT Congress' AND is_current AND status='published'
@@ -169,7 +172,7 @@ BEGIN
         reg_ref:=CASE WHEN reg_kind='individual' THEN 'ATT-IND-' ELSE 'ATT-BLK-' END||lpad((CASE WHEN reg_kind='individual' THEN ind_base+r ELSE bulk_base+r-52 END)::text,6,'0');
         contact:=first_names[1+(n%24)]||' '||surnames[1+((n/24+n%7)%24)];
         contact_mail:='registrant.'||lpad(r::text,3,'0')||'@example.invalid';
-        phone:='0000000'||lpad(r::text,4,'0');
+        phone:='09'||lpad((123456789+r*7937)::text,9,'0');
         INSERT INTO public.registrations(public_id,reference_code,congress_edition_id,edition_setting_id,institution_id,institution_name_snapshot,institution_address_snapshot,
             kind,source,status,contact_name,contact_email,contact_number,additional_fields,representative_is_authorized,participant_count,paid_slots,free_slots,
             faculty_count_mode,declared_faculty_count,currency,unit_fee_centavos,gross_centavos,discount_centavos,amount_due_centavos,pricing_snapshot,
@@ -189,7 +192,7 @@ BEGIN
             person_mail:=CASE WHEN j=1 AND reg_kind='individual' THEN contact_mail ELSE 'attendee.'||lpad(n::text,3,'0')||'@example.invalid' END;
             INSERT INTO public.participants(public_id,participant_code,registration_id,slot_number,occupant_version,full_name,normalized_name,email,contact_number,
                 role,education_level,program,year_level,fee_class,slot_fee_centavos,status,created_at,updated_at)
-            VALUES(gen_random_uuid(),reg_ref||'-'||lpad(j::text,2,'0'),reg_id,j,1,fullname,lower(fullname),person_mail,'0000000'||lpad(n::text,4,'0'),
+            VALUES(gen_random_uuid(),reg_ref||'-'||lpad(j::text,2,'0'),reg_id,j,1,fullname,lower(fullname),person_mail,CASE WHEN person_mail=contact_mail THEN phone ELSE '09'||lpad((345678901+n*7937)::text,9,'0') END,
                 role_name,CASE WHEN role_name='student' THEN CASE WHEN school_is_high THEN 'senior_high' ELSE 'undergraduate' END END,
                 CASE WHEN role_name='student' THEN CASE WHEN school_is_high THEN (ARRAY['STEM','ICT'])[1+(n%2)] ELSE (ARRAY['BS Information Technology','BS Computer Science','BS Information Systems'])[1+(n%3)] END END,
                 CASE WHEN role_name='student' THEN CASE WHEN school_is_high THEN (ARRAY['Grade 11','Grade 12'])[1+(n%2)] ELSE (ARRAY['1st Year','2nd Year','3rd Year','4th Year'])[1+(n%4)] END END,

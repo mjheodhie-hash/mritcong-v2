@@ -67,8 +67,8 @@ try {
         sort($expected); sort($actual);
         if ($expected !== $actual) stopDeployment('database migration history does not match this release; inspect before migrating');
         $schema = DB::connection('pgsql')->getSchemaBuilder();
-        if (!$schema->hasTable('competition_amendments') || $schema->hasTable('snack_claims') || $schema->hasColumn('attendance_scan_requests','checkpoint')) {
-            stopDeployment('attendance-only or competition amendment schema does not match this release');
+        if (!$schema->hasTable('competition_amendments') || $schema->hasTable('snack_claims') || $schema->hasColumn('attendance_scan_requests','checkpoint') || !$schema->hasColumn('participants','bulk_verification_required') || !$schema->hasColumn('participants','bulk_email_verified_at') || !$schema->hasColumn('participants','bulk_email_token_hash')) {
+            stopDeployment('attendance-only, competition amendment or bulk verification schema does not match this release');
         }
         $admins = DB::table('users')->where('account_type', 'super_admin')->where('is_active', true)->whereNotNull('email_verified_at')->count();
         if ($admins !== 1 || !app(\App\Services\PersonnelPrivacy::class)->current()) stopDeployment('verified active administrator or valid published personnel privacy notice missing');

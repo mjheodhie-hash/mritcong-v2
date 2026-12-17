@@ -232,7 +232,7 @@ final class IndividualRegistration
                     $slot=$i+1;$isFree=$slot>$count-$free;
                     DB::table('participants')->insert(['public_id'=>(string)Str::uuid(),'participant_code'=>$code.'-'.str_pad((string)$slot,2,'0',STR_PAD_LEFT),'registration_id'=>$id,'slot_number'=>$slot,
                         'full_name'=>$member['full_name'],'normalized_name'=>self::normalize($member['full_name']),'email'=>$member['email']?mb_strtolower($member['email']):null,'contact_number'=>$member['contact_number'],
-                        'role'=>$member['role'],'role_detail'=>$member['role_detail']??null,'education_level'=>$member['education_level']??null,'program'=>$member['program']??null,'year_level'=>$member['year_level']??null,'fee_class'=>$isFree?'free':'paid','slot_fee_centavos'=>$isFree?0:$fee,'created_at'=>$now,'updated_at'=>$now]);
+                        'role'=>$member['role'],'bulk_verification_required'=>(bool)$roster,'role_detail'=>$member['role_detail']??null,'education_level'=>$member['education_level']??null,'program'=>$member['program']??null,'year_level'=>$member['year_level']??null,'fee_class'=>$isFree?'free':'paid','slot_fee_centavos'=>$isFree?0:$fee,'created_at'=>$now,'updated_at'=>$now]);
                 }
                 if ($roster) {
                     $rosterBytes=file_get_contents($roster->getRealPath());$rosterPath='registration-rosters/'.Str::uuid().'.'.$format;
@@ -265,7 +265,10 @@ final class IndividualRegistration
                 }
                 DB::table('audit_logs')->insert(['public_id'=>(string)Str::uuid(),'congress_edition_id'=>$e->id,'actor_type'=>$actor?'personnel':'public','actor_user_id'=>$actor?->id,'actor_role'=>$actor?'registration_committee':null,'reason'=>$actor?trim($data['internal_reason']):null,
                     'module'=>'registration','action'=>'registration.submitted','subject_type'=>'registration','subject_id'=>(string)$id,'result'=>'success','occurred_at'=>$now]);
-                return DB::table('registrations')->where('id',$id)->first();
+                $registration=DB::table('registrations')->where('id',$id)->sole();
+                if($roster)foreach(DB::table('participants')->where('registration_id',$id)->orderBy('id')->get() as $member)
+                    app(BulkMemberVerification::class)->invite($registration,$member,$actor?->id);
+                return $registration;
             });
         } catch (Throwable $ex) {
             if ($path) Storage::disk('local')->delete($path);

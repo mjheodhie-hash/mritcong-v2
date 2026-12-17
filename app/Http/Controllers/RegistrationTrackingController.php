@@ -179,11 +179,12 @@ final class RegistrationTrackingController extends Controller
             ->where('r.congress_edition_id',$edition)->where('p.status','active')->whereRaw('lower(btrim(p.email)) = ?',[$email]);
         // A bulk member can use their own attendee code or the batch reference with their own email.
         $members = $base->where(fn($q)=>$q->where('ai.attendee_code',$reference)->orWhere(fn($q)=>$q->where('p.participant_code',$reference)->where('p.occupant_version',1))->orWhere('r.reference_code',$reference))
-            ->limit(2)->get(['p.id','ai.attendee_code','p.occupant_version','r.id as registration_id','r.status','r.reference_code']);
+            ->limit(2)->get(['p.id','ai.attendee_code','p.occupant_version','r.id as registration_id','r.status','r.reference_code','p.bulk_verification_required','p.bulk_email_verified_at']);
         if ($members->count()===1) {
             $p=$members->first();
             $result=['type'=>'Congress registration','reference'=>$p->reference_code,'status'=>$p->status];
-            if ($p->status==='approved') {
+            if($p->bulk_verification_required && !$p->bulk_email_verified_at && in_array($p->status,['pending','on_hold','approved'],true))$result['status']='awaiting_email_verification';
+            if ($p->status==='approved' && \App\Services\BulkMemberVerification::verified($p)) {
                 $scope = fn(string $table)=>DB::table($table)->where('congress_edition_id',$edition)->where('registration_id',$p->registration_id)->where('participant_id',$p->id)->where('occupant_version',$p->occupant_version);
                 $attendance = $scope('attendance_records')->whereNull('voided_at')->first();
                 $evaluation = $attendance ? $scope('evaluation_submissions')->whereNull('voided_at')->where('attendance_record_id',$attendance->id)->first() : null;

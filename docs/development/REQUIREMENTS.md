@@ -50,3 +50,9 @@ Controlled current-edition pending/on-hold competition roster additions/replacem
 ## Phase 23 refinement — pending approved competition amendment reservation
 
 A confirmed congress attendee proposed in a pending amendment cannot be claimed by another entry or pending/on-hold roster correction for that competition. Enforce within the existing current-edition transaction lock, after active-eligibility/duplicate checks; do not rely on a previously issued entry code. Pending proposal is not effective; final approval converts to normal active membership, rejection releases only the pending reservation; independent active membership and financial reconciliation restrictions still apply. Other competition events are unaffected. Keep distinct congress/competition identities, accurate effective reports, original QR and payment histories. Explain refusals in plain language without exposing another team's proposal or staff reason.
+
+Phase 25: use each confirmed contestant and coach’s current ATT-IND/ATT-BLK congress attendee ID on competition registration. Require role, roster, eligibility, authority and payment review. Do not expose public attendee lookup.
+
+- Phase 25 R2: see [workflow and design refinement](phase25/WORKFLOW-AND-DESIGN-REFINEMENT.md) for the consolidated UI, attendee ID, consent, demonstration phone repair and acceptance requirements.
+
+- Phase 25 R4: consolidated UI, roster import and attendee ID corrections plus implemented independent bulk member verification candidate. See [workflow](phase25/WORKFLOW-AND-DESIGN-REFINEMENT.md), [verification](phase25/BULK-MEMBER-VERIFICATION.md) and [ERD](phase25/BULK-MEMBER-VERIFICATION-ERD.md). Exact Phase 24 base; 29 candidate migrations; full isolated runtime and final hosted acceptance pending.

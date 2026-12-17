@@ -30,6 +30,29 @@ final class BulkRegistrationTest extends IntegrationTestCase
         try { \App\Services\BulkRoster::parseBytes("FULL NAME\tACTIVE EMAIL ADDRESS\tROLE\tACTIVE MOBILE NUMBER\n=1+1\tattendee@example.invalid\tfaculty\t09123456789",$context,null,'tsv'); $this->fail('Formula-like cells must be rejected.'); }
         catch (ValidationException $e) { $this->assertArrayHasKey('roster',$e->errors()); }
     }
+    private function verifyBulkMember(object $member,bool $approved): void
+    {
+        $message=DB::table('email_messages')->where('kind','bulk_member_verification')->where('participant_id',$member->id)
+            ->where('occupant_version',$member->occupant_version)->where('recipient_email',$member->email)->orderByDesc('id')->first();
+        self::assertNotNull($message);
+        $token=json_decode(\Illuminate\Support\Facades\Crypt::decryptString($message->payload_ciphertext),true,512,JSON_THROW_ON_ERROR)['token'];
+        $this->assertDatabaseMissing('qr_credentials',['participant_id'=>$member->id,'occupant_version'=>$member->occupant_version]);
+        $this->assertDatabaseMissing('attendee_identities',['participant_id'=>$member->id,'occupant_version'=>$member->occupant_version]);
+        $service=app(\App\Services\BulkMemberVerification::class);
+        self::assertNull($service->verify(str_repeat('0',64)));
+        self::assertSame($approved?'confirmed':'awaiting_review',$service->verify($token));
+        self::assertNull($service->verify($token));
+        self::assertNotNull(DB::table('participants')->where('id',$member->id)->value('bulk_email_verified_at'));
+        self::assertNull(DB::table('participants')->where('id',$member->id)->value('bulk_email_token_hash'));
+    }
+
+    private function resolveTestConfirmation(int $participant): void
+    {
+        // Fake a terminal delivery; no provider or real inbox is involved.
+        DB::table('email_messages')->where('participant_id',$participant)->where('kind','registration_approved')->where('status','pending')
+            ->update(['status'=>'accepted','accepted_at'=>now(),'payload_ciphertext'=>null,'payload_purged_at'=>now(),'updated_at'=>now()]);
+    }
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -69,17 +92,77 @@ final class BulkRegistrationTest extends IntegrationTestCase
         $seen=[];
         for($i=1;$i<=5;$i++){
             $bytes=file_get_contents($dir.sprintf('valid_bulk_school_%02d.csv',$i));
-            $members=\App\Services\BulkRoster::parseBytes($bytes,$c);
+            $members=\App\Services\BulkRoster::parseBytes($bytes,$c,null,'csv',null,true,true,true);
             self::assertCount(30,$members);
             $rows=array_map(fn($line)=>str_getcsv($line,',','"',''),explode("\n",trim($bytes)));
             $book=\App\Services\ReportWorkbook::render($rows,[],true);
-            self::assertSame($members,\App\Services\BulkRoster::parseBytes($book,$c,null,'xlsx'));
+            self::assertSame($members,\App\Services\BulkRoster::parseBytes($book,$c,null,'xlsx',null,true,true,true));
             foreach($members as $m){self::assertStringEndsWith('@example.invalid',$m['email']);self::assertArrayNotHasKey($m['email'],$seen);$seen[$m['email']]=true;}
         }
         self::assertCount(150,$seen);
         foreach(['missing_email'=>'email must be filled','missing_mobile'=>'contact number must be filled','duplicate_email'=>'already used','wrong_student_year'=>'year level'] as $file=>$message){
             try{\App\Services\BulkRoster::parseBytes(file_get_contents($dir.'invalid_'.$file.'.csv'),$c);self::fail('Invalid synthetic roster was accepted.');}
             catch(ValidationException $ex){self::assertStringContainsString($message,$ex->errors()['roster'][0]);}
+        }
+        $this->assertDatabaseCount('registrations',0);
+        $this->assertDatabaseCount('email_messages',0);
+    }
+
+    public function test_excel_email_autolinks_from_filled_roster_are_safe_but_other_links_are_rejected(): void
+    {
+        $c=['s'=>(object)['roster_max_bytes'=>1048576,'roster_max_rows'=>500,'maximum_bulk_size'=>500,'minimum_bulk_size'=>2]];
+        $bytes=file_get_contents(__DIR__.'/fixtures/synthetic-rosters/valid_bulk_school_01.csv');
+        $expected=\App\Services\BulkRoster::parseBytes($bytes,$c,null,'csv',null,true,true,true);
+        $rows=array_map(fn($line)=>str_getcsv($line,',','"',''),explode("\n",trim($bytes)));
+        $book=\App\Services\ReportWorkbook::render($rows,[],true);
+        $mutate=function(string $target,string $ref,bool $formula=false)use($book):string{
+            $tmp=tempnam(sys_get_temp_dir(),'mrit-link-test-');
+            try {
+                file_put_contents($tmp,$book);
+                $zip=new \ZipArchive;
+                self::assertTrue($zip->open($tmp)===true);
+                $sheet=$zip->getFromName('xl/worksheets/sheet1.xml');
+                $sheet=str_replace('</worksheet>','<hyperlinks><hyperlink ref="'.$ref.'" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rId17"/></hyperlinks></worksheet>',$sheet);
+                if($formula)$sheet=str_replace('</row>','<c r="I1"><f>1+1</f></c></row>',$sheet);
+                self::assertTrue($zip->addFromString('xl/worksheets/sheet1.xml',$sheet));
+                self::assertTrue($zip->addFromString('xl/worksheets/_rels/sheet1.xml.rels','<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId17" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" TargetMode="External" Target="'.htmlspecialchars($target,ENT_XML1|ENT_QUOTES,'UTF-8').'"/></Relationships>'));
+                self::assertTrue($zip->close());
+                return file_get_contents($tmp);
+            } finally { if(is_file($tmp))unlink($tmp); }
+        };
+        $email=$expected[0]['email'];
+        self::assertSame($expected,\App\Services\BulkRoster::parseBytes($mutate('mailto:'.$email,'B2'),$c,null,'xlsx',null,true,true,true));
+        foreach([['https://example.invalid','B2',false],['mailto:wrong@example.invalid','B2',false],['mailto:'.$email,'A2',false],['mailto:'.$email.'?subject=x','B2',false],['mailto:'.$email,'B2',true]] as [$target,$ref,$formula]){
+            try{\App\Services\BulkRoster::parseBytes($mutate($target,$ref,$formula),$c,null,'xlsx',null,true,true,true);self::fail('Unsafe or mismatched hyperlink accepted.');}
+            catch(ValidationException $e){self::assertArrayHasKey('roster',$e->errors());}
+        }
+        $this->assertDatabaseCount('registrations',0);
+        $this->assertDatabaseCount('email_messages',0);
+    }
+
+    public function test_current_bulk_template_and_row_limits_for_csv_and_xlsx(): void
+    {
+        $c=['s'=>(object)['roster_max_bytes'=>1048576,'roster_max_rows'=>500,'maximum_bulk_size'=>500,'minimum_bulk_size'=>2]];
+        $header=[...\App\Services\BulkRoster::TEMPLATE_COLUMNS,...\App\Services\BulkRoster::DETAIL_COLUMNS];
+        $blank=$this->get('/register/bulk/template/xlsx')->assertOk()->getContent();
+        $csv=$this->get('/register/bulk/template/csv')->assertOk()->getContent();
+        foreach([[$blank,'xlsx'],[$csv,'csv']] as [$bytes,$format]){
+            try{\App\Services\BulkRoster::parseBytes($bytes,$c,null,$format,null,true,true,true);self::fail('Blank template must require participants.');}
+            catch(ValidationException $e){self::assertArrayHasKey('roster',$e->errors());}
+        }
+        foreach([1,2,500,501] as $count){
+            $rows=[$header];
+            for($i=1;$i<=$count;$i++)$rows[]=['Test Attendee '.$i,'bulk-boundary-'.$i.'@example.invalid','Faculty','09'.str_pad((string)(123400000+$i),9,'0',STR_PAD_LEFT),'','','',''];
+            $csv=implode("\n",array_map(fn($row)=>implode(',',$row),$rows));
+            $book=\App\Services\ReportWorkbook::render($rows,[],true);
+            foreach([[$csv,'csv'],[$book,'xlsx']] as [$bytes,$format]){
+                if(in_array($count,[2,500],true)){
+                    self::assertCount($count,\App\Services\BulkRoster::parseBytes($bytes,$c,null,$format,null,true,true,true));
+                }else{
+                    try{\App\Services\BulkRoster::parseBytes($bytes,$c,null,$format,null,true,true,true);self::fail('Out-of-range roster accepted.');}
+                    catch(ValidationException $e){self::assertArrayHasKey('roster',$e->errors());}
+                }
+            }
         }
         $this->assertDatabaseCount('registrations',0);
         $this->assertDatabaseCount('email_messages',0);
@@ -188,6 +271,15 @@ final class BulkRegistrationTest extends IntegrationTestCase
         $expectedNames=DB::table('participants')->whereIn('id',$effective)->pluck('full_name')->all();
         self::assertCount(count($effective),$expectedNames);
         self::assertEqualsCanonicalizing($expectedNames,array_column($entry['roster_members'],'name'));
+        // Current roster exposes congress attendee identity, not the separate
+        // competition identity or a mutable submission reference.
+        $expectedCongressIds=DB::table('competition_members as cm')
+            ->join('attendee_identities as ai',fn($j)=>$j->on('ai.participant_id','=','cm.participant_id')->on('ai.occupant_version','=','cm.occupant_version'))
+            ->where('cm.competition_registration_id',$entry['id'])->whereNull('cm.removed_at')->pluck('ai.attendee_code','cm.id');
+        self::assertCount(count($effective),$expectedCongressIds);
+        foreach($entry['roster_members'] as $member){
+            self::assertSame($expectedCongressIds[$member['id']],$member['congress_attendee_id']);
+        }
         $members=DB::table('competition_members as m')->join('competition_attendee_identities as ci','ci.competition_member_id','=','m.id')
             ->where('m.competition_registration_id',$entry['id'])->whereNull('m.removed_at')->get(['m.participant_id','ci.attendee_code']);
         self::assertEqualsCanonicalizing(array_map('intval',$effective),$members->pluck('participant_id')->map(fn($id)=>(int)$id)->all());
@@ -395,7 +487,14 @@ final class BulkRegistrationTest extends IntegrationTestCase
             $this->postJson('/manage/registrations/'.$r->id.'/review',$approval)->assertUnprocessable()->assertJsonValidationErrors('roster');
             $approval['roster_review_version']=$this->getJson('/manage/registrations/'.$r->id.'/roster')->assertOk()->headers->get('X-Roster-Review-Version');
         }
+        $membersBefore=DB::table('participants')->where('registration_id',$r->id)->orderBy('slot_number')->get();
+        foreach($membersBefore->take(3) as $person)$this->verifyBulkMember($person,false);
         $this->postJson('/manage/registrations/'.$r->id.'/review',$approval)->assertRedirect();
+        self::assertSame(3,DB::table('attendee_identities')->whereIn('participant_id',$membersBefore->pluck('id'))->count());
+        self::assertSame(3,DB::table('qr_credentials')->where('registration_id',$r->id)->where('kind','individual')->count());
+        $this->verifyBulkMember($membersBefore[3],true);
+        foreach($membersBefore as $person)$this->resolveTestConfirmation((int)$person->id);
+
         $this->postJson($correct,array_replace($correction,['expected_revision'=>1,'full_name'=>'TEST ONLY blocked']))->assertUnprocessable();
         $q=DB::table('qr_credentials')->where('registration_id',$r->id)->where('kind','bulk')->sole();self::assertSame('bulk',$q->kind);self::assertNull($q->participant_id);
         $token=\Illuminate\Support\Facades\Crypt::decryptString($q->token_ciphertext);
@@ -407,22 +506,12 @@ final class BulkRegistrationTest extends IntegrationTestCase
         $before=DB::table('participants')->where('registration_id',$r->id)->orderBy('slot_number')->get();
         $originalIdentities=DB::table('attendee_identities')->whereIn('participant_id',$before->pluck('id'))->get()->keyBy('participant_id');
         self::assertCount(4,$originalIdentities);
-        // Simulate an older group-only ticket on a synthetic, unsent fixture. No production records are modified.
-        $legacyMember=$before[3];
-        $legacyQr=DB::table('qr_credentials')->where('participant_id',$legacyMember->id)->sole();
-        self::assertFalse(DB::table('email_messages')->where('qr_credential_id',$legacyQr->id)->exists());
-        DB::table('qr_credentials')->where('id',$legacyQr->id)->delete();
-        $issueUrl='/manage/attendees/'.$legacyMember->id.'/issue-personal-ticket';
-        $issueData=['expected_occupant_version'=>$legacyMember->occupant_version,'reason'=>'TEST ONLY older bulk registration','confirmed'=>true];
+        // Already-confirmed current members cannot be issued duplicate personal tickets.
+        $currentMember=$before[3];
+        $issueUrl='/manage/attendees/'.$currentMember->id.'/issue-personal-ticket';
+        $issueData=['expected_occupant_version'=>$currentMember->occupant_version,'reason'=>'TEST ONLY duplicate ticket','confirmed'=>true];
         $this->adminBrowser();$this->postJson($issueUrl,$issueData)->assertForbidden();$this->adminBrowser($committee);
-        $this->postJson($issueUrl,array_replace($issueData,['expected_occupant_version'=>99]))->assertStatus(409);
-        $this->postJson($issueUrl,$issueData)->assertRedirect();
         $this->postJson($issueUrl,$issueData)->assertStatus(409);
-        $newLegacyQr=DB::table('qr_credentials')->where('participant_id',$legacyMember->id)->sole();
-        self::assertNotSame($legacyQr->token_hash,$newLegacyQr->token_hash);
-        $this->assertDatabaseHas('qr_credentials',['id'=>$q->id,'revoked_at'=>null]);
-        $this->assertDatabaseHas('attendee_identities',['id'=>$originalIdentities[$legacyMember->id]->id]);
-        self::assertFalse(DB::table('email_messages')->where('qr_credential_id',$newLegacyQr->id)->exists());
         $headers=['X-Inertia'=>'true','X-Inertia-Version'=>(string)app(\App\Http\Middleware\HandleInertiaRequests::class)->version(request())];
         $this->get('/dashboard',$headers)->assertOk()->assertJsonPath('props.attendeeAnalytics.totals.approved',4)->assertJsonPath('props.attendeeAnalytics.schools.0.bulk',4)->assertJsonPath('props.attendeeAnalytics.schools.0.individual',0);
         $oldPersonal=DB::table('qr_credentials')->where('participant_id',$before[0]->id)->whereNull('revoked_at')->sole();
@@ -438,6 +527,7 @@ final class BulkRegistrationTest extends IntegrationTestCase
         $this->postJson($subUrl,$payload)->assertUnprocessable(); // replay must not replace a newer occupant
         $after=DB::table('participants')->where('registration_id',$r->id)->orderBy('slot_number')->get();
         foreach($before as $i=>$p){self::assertSame($p->id,$after[$i]->id);self::assertSame($p->participant_code,$after[$i]->participant_code);self::assertSame($p->slot_fee_centavos,$after[$i]->slot_fee_centavos);self::assertSame($p->fee_class,$after[$i]->fee_class);self::assertSame($p->role,$after[$i]->role);self::assertSame((int)$p->occupant_version+($i<2?1:0),(int)$after[$i]->occupant_version);}
+        foreach($after->take(2) as $person)$this->verifyBulkMember($person,true);
         foreach($after as $i=>$p){
             $current=DB::table('attendee_identities')->where('participant_id',$p->id)->where('occupant_version',$p->occupant_version)->sole();
             if($i<2)self::assertNotSame($originalIdentities[$p->id]->attendee_code,$current->attendee_code);
@@ -546,7 +636,15 @@ final class BulkRegistrationTest extends IntegrationTestCase
         $session=$this->app['session']->driver();$this->withCookie($session->getName(),$session->getId());
         $this->get('/evaluation')->assertOk()->assertSee('TEST ONLY rating')->assertSee($present->full_name)->assertDontSee($absent->full_name);
         self::assertTrue(\App\Services\CertificateDeliveryAddress::registeredEmailVerified($present));
-        self::assertFalse(\App\Services\CertificateDeliveryAddress::registeredEmailVerified($absent));
+        // Both members independently proved their registered mailbox during the
+        // new bulk workflow. This does not make an absent member eligible for
+        // evaluation or certificates (see the denied challenge above).
+        self::assertNotNull($absent->bulk_email_verified_at);
+        self::assertTrue(\App\Services\CertificateDeliveryAddress::registeredEmailVerified($absent));
+        $this->assertDatabaseMissing('registration_email_verifications',['kind'=>'evaluation','participant_id'=>$absent->id]);
+        self::assertNull(\App\Services\CertificateDeliveryAddress::submission($absent));
+        self::assertNull(\App\Services\CertificateDeliveryAddress::destination($absent,null));
+        self::assertNull(app(\App\Services\CertificateIssuance::class)->eligible($this->edition,(int)$absent->id));
         $this->postJson('/evaluation/exit')->assertRedirect('/evaluation');$this->withCookie($session->getName(),$session->getId());
         $this->get('/evaluation')->assertOk()->assertDontSee('TEST ONLY rating');
         $this->adminBrowser($committee);
@@ -626,7 +724,7 @@ final class BulkRegistrationTest extends IntegrationTestCase
         $this->assertDatabaseCount('participants',7);
         $this->assertDatabaseCount('registration_files',3);
         $this->assertDatabaseCount('payment_claims',0);
-        $this->assertDatabaseCount('email_messages',0);
+        self::assertSame(6,DB::table('email_messages')->where('kind','bulk_member_verification')->count());
         Mail::assertNothingSent();
     }
 
@@ -644,21 +742,35 @@ final class BulkRegistrationTest extends IntegrationTestCase
         $data=$this->details(['ticket_key'=>$ticket['key'],'roster_hash'=>$preview['hash'],'roster_preview_key'=>$preview['preview_key'],'roster'=>$file(),'authority'=>true]);unset($data['payment_method_id'],$data['payment_reference'],$data['payment_amount']);
         $this->post('/register/bulk',array_replace($data,['final_agreement'=>false]),['Accept'=>'application/json'])->assertUnprocessable()->assertJsonValidationErrors('final_agreement');
         $this->assertDatabaseCount('registrations',0);
+        config(['app.url'=>'https://mritcong.example.com','app.debug'=>false,'mritcong-delivery.enabled'=>true,'mail.from.address'=>'sender@example.invalid','mail.from.name'=>'TEST ONLY','mail.default'=>'smtp','mail.mailers'=>['smtp'=>['transport'=>'array','host'=>'smtp.example.invalid','username'=>'sender@example.invalid','password'=>'TEST ONLY']]]);
         $data['roster']=$file();
         $this->post('/register/bulk',$data)->assertRedirect('/register/bulk');$r=DB::table('registrations')->sole();
         $this->assertDatabaseHas('registrations',['id'=>$r->id,'status'=>'pending','paid_slots'=>0,'free_slots'=>2,'amount_due_centavos'=>0]);
         self::assertSame(2,DB::table('participants')->where('fee_class','free')->count());$this->assertDatabaseCount('payment_claims',0);
         $committee=DB::table('users')->insertGetId(['name'=>'TEST ONLY reviewer','email'=>'free-bulk-reviewer@example.invalid','password'=>Hash::make('Integration-only!42'),'email_verified_at'=>now(),'account_type'=>'committee','is_active'=>true,'created_at'=>now(),'updated_at'=>now()]);
         DB::table('edition_memberships')->insert(['user_id'=>$committee,'congress_edition_id'=>$this->edition,'committee_role'=>'registration_committee','is_active'=>true,'assigned_by'=>$this->admin,'activated_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);
-        config(['app.url'=>'https://mritcong.example.com','app.debug'=>false,'mritcong-delivery.enabled'=>true,'mail.from.address'=>'sender@example.invalid','mail.from.name'=>'TEST ONLY','mail.default'=>'smtp','mail.mailers'=>['smtp'=>['transport'=>'array','host'=>'smtp.example.invalid','username'=>'sender@example.invalid','password'=>'TEST ONLY']]]);
         DB::table('edition_settings')->where('id',$this->setting)->update(['approval_email_enabled'=>true]);
+        $members=DB::table('participants')->where('registration_id',$r->id)->orderBy('slot_number')->get();
+        self::assertSame(2,DB::table('email_messages')->where('kind','bulk_member_verification')->count());
+        $firstMail=DB::table('email_messages')->where('kind','bulk_member_verification')->where('participant_id',$members[0]->id)->sole();
+        $invitation=app(\App\Services\CongressDelivery::class)->content($firstMail);
+        self::assertNotNull($invitation);
+        self::assertStringContainsString('/register/bulk/member-verification#token=',$invitation['body']);
+        self::assertEmpty($invitation['bytes']??null);
+        $this->get('/register/bulk/member-verification')->assertOk();
+        self::assertNull(DB::table('participants')->where('id',$members[0]->id)->value('bulk_email_verified_at'));
+        $this->post('/register/bulk/member-verification',['token'=>str_repeat('a',64),'confirm'=>false])->assertStatus(422);
+        $this->verifyBulkMember($members[0],false);
         $this->adminBrowser($committee);$this->postJson('/manage/registrations/'.$r->id.'/review',['decision'=>'approved','confirmed'=>true,'reason'=>'TEST ONLY reviewed free bulk'])->assertRedirect();
+        self::assertSame(1,DB::table('qr_credentials')->where('registration_id',$r->id)->where('kind','individual')->count());
+        $this->verifyBulkMember($members[1],true);
+
         $group=DB::table('representative_access_credentials')->where('registration_id',$r->id)->sole();
         $code=\Illuminate\Support\Facades\Crypt::decryptString($group->token_ciphertext);
         $this->assertDatabaseCount('participant_access_credentials',2);
         $this->assertDatabaseHas('email_messages',['registration_id'=>$r->id,'representative_access_credential_id'=>$group->id,'recipient_email'=>$r->contact_email]);
         $mail=DB::table('email_messages')->where('registration_id',$r->id)->where('recipient_type','representative')->sole();
-        self::assertSame(2,DB::table('email_messages')->where('registration_id',$r->id)->where('recipient_type','member')->count());
+        self::assertSame(2,DB::table('email_messages')->where('registration_id',$r->id)->where('recipient_type','member')->where('kind','registration_approved')->count());
         self::assertSame(2,DB::table('qr_credentials')->where('registration_id',$r->id)->where('kind','individual')->count());
         self::assertSame(2,DB::table('qr_credentials')->where('registration_id',$r->id)->where('kind','individual')->distinct()->count('token_hash'));
         $migration = require database_path('migrations/'.SchemaState::PERSONAL_BULK_QR.'.php');
@@ -669,19 +781,21 @@ final class BulkRegistrationTest extends IntegrationTestCase
             self::assertStringContainsString('Personal tickets exist.', $ex->getMessage());
         }
         self::assertSame(2, DB::table('qr_credentials')->where('registration_id',$r->id)->where('kind','individual')->count());
-        foreach(DB::table('email_messages')->where('registration_id',$r->id)->where('recipient_type','member')->get() as $memberMail){
+        foreach(DB::table('email_messages')->where('registration_id',$r->id)->where('recipient_type','member')->where('kind','registration_approved')->get() as $memberMail){
             $this->assertDatabaseHas('participants',['id'=>$memberMail->participant_id,'registration_id'=>$r->id,'email'=>$memberMail->recipient_email,'status'=>'active','occupant_version'=>$memberMail->occupant_version]);
             $memberContent=app(\App\Services\CongressDelivery::class)->content($memberMail);
             self::assertNotNull($memberContent);
             self::assertSame('image/png',$memberContent['mime']);
-            self::assertStringContainsString('Attendee code:', $memberContent['body']);
+            self::assertStringContainsString('Attendee ID:', $memberContent['body']);
         }
-        $personal=DB::table('email_messages')->where('registration_id',$r->id)->where('recipient_type','member')->orderBy('id')->first();
+        $personal=DB::table('email_messages')->where('registration_id',$r->id)->where('recipient_type','member')->where('kind','registration_approved')->orderBy('id')->first();
         $retryUrl='/manage/attendees/'.$personal->participant_id.'/ticket-email';
         $retryData=['reason'=>'TEST ONLY failed personal email','confirmed'=>true];
         $this->postJson($retryUrl,$retryData)->assertStatus(409);
         DB::table('edition_settings')->where('id',$this->setting)->update(['approval_email_enabled'=>false]);
-        (new \App\Jobs\SendCongressDelivery($personal->id))->handle(app(\App\Services\CongressDelivery::class));
+        // Member confirmation remains enabled despite the optional representative toggle.
+        self::assertNotNull(app(\App\Services\CongressDelivery::class)->content($personal));
+        DB::table('email_messages')->where('id',$personal->id)->update(['status'=>'cancelled','cancelled_at'=>now(),'payload_ciphertext'=>null,'payload_purged_at'=>now(),'updated_at'=>now()]);
         $this->assertDatabaseHas('email_messages',['id'=>$personal->id,'status'=>'cancelled']);
         DB::table('edition_settings')->where('id',$this->setting)->update(['approval_email_enabled'=>true]);
         $this->travel(2)->minutes();
@@ -756,8 +870,37 @@ final class BulkRegistrationTest extends IntegrationTestCase
         $this->postJson('/manage/registrations/'.$r->id.'/review',$decision)->assertUnprocessable()->assertJsonValidationErrors('internal_evidence_confirmed');
         $this->postJson('/manage/registrations/'.$r->id.'/review',$decision+['internal_evidence_confirmed'=>true])->assertRedirect();
         $this->assertDatabaseHas('registrations',['id'=>$r->id,'status'=>'approved']);$this->assertDatabaseHas('qr_credentials',['registration_id'=>$r->id,'kind'=>'bulk']);
-        $this->assertDatabaseCount('participants',$excel?2:31);
-        Queue::assertNothingPushed();Mail::assertNothingSent();
+        $count=$excel?2:31;
+        $this->assertDatabaseCount('participants',$count);
+        // Staff-assisted registrants are not exempt from their own mailbox
+        // verification. Approval alone must not issue personal credentials.
+        $members=DB::table('participants')->where('registration_id',$r->id)->orderBy('id')->get();
+        $messages=DB::table('email_messages')->where('registration_id',$r->id)->orderBy('participant_id')->get();
+        self::assertCount($count,$messages);
+        self::assertSame($count,DB::table('email_messages')->count());
+        foreach($members as $index=>$member){
+            self::assertTrue((bool)$member->bulk_verification_required);
+            self::assertNull($member->bulk_email_verified_at);
+            self::assertNotNull($member->bulk_email_token_hash);
+            self::assertFalse(\App\Services\CertificateDeliveryAddress::registeredEmailVerified($member));
+            $message=$messages[$index];
+            self::assertSame('bulk_member_verification',$message->kind);
+            self::assertSame('pending',$message->status);
+            self::assertSame((int)$member->id,(int)$message->participant_id);
+            self::assertSame($member->email,$message->recipient_email);
+            self::assertSame((int)$member->occupant_version,(int)$message->occupant_version);
+            self::assertNull($message->qr_credential_id);
+            $this->assertDatabaseMissing('qr_credentials',['participant_id'=>$member->id,'occupant_version'=>$member->occupant_version]);
+            $this->assertDatabaseMissing('attendee_identities',['participant_id'=>$member->id,'occupant_version'=>$member->occupant_version]);
+        }
+        $this->assertDatabaseCount('qr_credentials',1); // representative group ticket only
+        $this->assertDatabaseCount('attendee_identities',0);
+        Queue::assertPushed(\App\Jobs\SendCongressDelivery::class,$count);
+        foreach($messages as $message){
+            Queue::assertPushed(\App\Jobs\SendCongressDelivery::class,fn($job)=>(int)$job->messageId===(int)$message->id);
+        }
+        Queue::assertNotPushed(\App\Jobs\SendRegistrationVerification::class);
+        Mail::assertNothingSent();
     }
 
     public static function coachModes(): array
@@ -787,20 +930,30 @@ final class BulkRegistrationTest extends IntegrationTestCase
         if($paid){$data['fee_amount']='125.50';$data['fee_basis']=$feeBasis;}if($documents){$data['requirements']=['document','image','image_1','spreadsheet','drive_video','drive_video_1'];$data['requirement_labels']=['document'=>'TEST ONLY endorsement','image'=>'TEST ONLY team photo','image_1'=>'TEST ONLY group photo','drive_video_1'=>'TEST ONLY demo link','spreadsheet'=>'TEST ONLY roster','drive_video'=>'TEST ONLY pitch deck'];}
         $this->postJson('/manage/competitions/publish',array_replace($data,['format'=>'individual','min_members'=>1,'max_members'=>2]))->assertUnprocessable();$this->postJson('/manage/competitions/publish',$data)->assertRedirect('/manage/competitions');
         $cv=DB::table('competition_versions')->sole();if($documents)self::assertSame('TEST ONLY pitch deck',json_decode($cv->submission_requirements,true)['drive_video']);self::assertSame($paid?12550:0,(int)$cv->fee_centavos);self::assertSame($feeBasis??'per_entry',$cv->fee_basis);self::assertSame($mode,$cv->coach_mode);self::assertSame($hasCoach,(bool)$cv->coach_required);DB::table('edition_settings')->where('id',$this->setting)->update(['participant_fields'=>json_encode([['scope'=>'competition','label'=>'TEST ONLY entry question','type'=>'short_text','required'=>true,'placeholder'=>'','options'=>[]]]),'public_competition_enabled'=>!$internal,'internal_competition_enabled'=>$internal,'competition_opens_at'=>now()->subHour(),'competition_closes_at'=>now()->addHours(2)]);
-        $issue=['version_id'=>$cv->id,'confirmed'=>true,'reason'=>'TEST ONLY verified eligibility','internal'=>$internal];$this->postJson('/manage/competitions/'.$p->id.'/access',$issue)->assertForbidden();
+        $attendeeId=DB::table('attendee_identities')->where('participant_id',$p->id)->sole()->attendee_code;
+        $this->get('/manage/registrations?search='.urlencode($attendeeId),['X-Inertia'=>'true','X-Inertia-Version'=>(string)app(\App\Http\Middleware\HandleInertiaRequests::class)->version(request())])->assertOk()->assertJsonPath('props.rows.data.0.attendee_code',$attendeeId);
+        $coachId=$hasCoach?DB::table('attendee_identities')->where('participant_id',$coach->id)->sole()->attendee_code:null;
+        $this->postJson('/manage/competitions/'.$p->id.'/access',[])->assertStatus(404);
         $committee=DB::table('users')->insertGetId(['name'=>'TEST ONLY competition committee','email'=>'competition-test@example.invalid','password'=>Hash::make('Integration-only!42'),'email_verified_at'=>now(),'account_type'=>'committee','is_active'=>true,'created_at'=>now(),'updated_at'=>now()]);
-        DB::table('edition_memberships')->insert(['user_id'=>$committee,'congress_edition_id'=>$this->edition,'committee_role'=>'registration_committee','is_active'=>true,'assigned_by'=>$this->admin,'activated_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);$this->adminBrowser($committee);$this->postJson('/manage/competitions/'.$p->id.'/access',$issue)->assertForbidden();
+        DB::table('edition_memberships')->insert(['user_id'=>$committee,'congress_edition_id'=>$this->edition,'committee_role'=>'registration_committee','is_active'=>true,'assigned_by'=>$this->admin,'activated_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);$this->adminBrowser($committee);$this->get('/manage/competitions?search='.urlencode($attendeeId))->assertForbidden();
         DB::table('edition_memberships')->where('user_id',$committee)->update(['is_active'=>false,'deactivated_at'=>now()]);DB::table('edition_memberships')->insert(['user_id'=>$committee,'congress_edition_id'=>$this->edition,'committee_role'=>'competition_committee','is_active'=>true,'assigned_by'=>$this->admin,'activated_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);$this->adminBrowser($committee);
-        $code=$this->postJson('/manage/competitions/'.$p->id.'/access',$issue)->assertOk()->json('code');self::assertIsString($code);$coachCode=null;
-        if($hasCoach){$coachCode=$this->postJson('/manage/competitions/'.$coach->id.'/access',array_replace($issue,['member_role'=>'coach']))->assertOk()->json('code');self::assertIsString($coachCode);}
-        else{$this->postJson('/manage/competitions/'.$p->id.'/access',array_replace($issue,['member_role'=>'coach']))->assertUnprocessable();}
+        $this->get('/manage/competitions?search='.urlencode($attendeeId),['X-Inertia'=>'true','X-Inertia-Version'=>(string)app(\App\Http\Middleware\HandleInertiaRequests::class)->version(request())])->assertOk()->assertJsonPath('props.people.0.attendee_code',$attendeeId);
+        $this->postJson('/manage/competitions/'.$p->id.'/access',[])->assertStatus(404);
         // Public route does not expose attendee identities. Agreement version comes from the rendered form.
         if($internal)$this->get('/register/competition')->assertOk()->assertSee('closed or unavailable');$page=$this->get($base)->assertOk()->assertSee('TEST ONLY competition')->assertDontSee($p->full_name)->getContent();preg_match('/name="revision" value="([a-f0-9]{64})"/',$page,$m);self::assertArrayHasKey(1,$m);
         if(!$internal){self::assertStringContainsString('aria-label="I agree to the Terms and Privacy Notice"',$page);self::assertStringNotContainsString('name="final_agreement"',$page);}
         $agreement=['version_id'=>$cv->id,'revision'=>$m[1],'privacy'=>true,'representative'=>true,'terms'=>true,'refund'=>true,'authority'=>true];
-        $this->postJson($base.'/acknowledge',array_replace($agreement,['authority'=>false]))->assertUnprocessable();$this->postJson($base.'/acknowledge',$agreement)->assertRedirect($base);
+        if ($internal) {
+            $this->postJson($base.'/acknowledge',array_replace($agreement,['authority'=>false,'public_agreement'=>true]))->assertUnprocessable();
+            $this->postJson($base.'/acknowledge',$agreement)->assertRedirect($base);
+        } else {
+            self::assertStringContainsString('name="public_agreement"',$page);
+            $publicAgreement=['version_id'=>$cv->id,'revision'=>$m[1],'public_agreement'=>false];
+            $this->postJson($base.'/acknowledge',$publicAgreement)->assertUnprocessable();
+            $this->postJson($base.'/acknowledge',array_replace($publicAgreement,['public_agreement'=>true]))->assertRedirect($base);
+        }
         $session=$this->app['session']->driver();$ticket=$session->get($sessionKey);self::assertIsArray($ticket);$this->withCookie($session->getName(),$session->getId())->withCredentials();
-        $entry=['final_agreement'=>true,'additional_answers'=>['q0'=>'Sample entry answer'],'ticket_key'=>$ticket['key'],'contact_name'=>'TEST ONLY representative','contact_email'=>'contestant@example.invalid','contact_number'=>'09000000000','codes'=>[$code],'coach_code'=>$coachCode,'team_name'=>($counted||$correctionScenario)?'TEST ONLY team':null];
+        $entry=['final_agreement'=>true,'additional_answers'=>['q0'=>'Sample entry answer'],'ticket_key'=>$ticket['key'],'contact_name'=>'TEST ONLY representative','contact_email'=>'contestant@example.invalid','contact_number'=>'09000000000','attendee_ids'=>[$attendeeId],'coach_attendee_id'=>$coachId,'team_name'=>($counted||$correctionScenario)?'TEST ONLY team':null];
         if (!$internal && !$hasCoach && !$paid && !$documents && $scenario===null) {
             $this->postJson($base,array_replace($entry,['contact_number'=>'not a number']))->assertUnprocessable()->assertJsonValidationErrors('contact_number');
             $this->assertDatabaseCount('competition_registrations',0);
@@ -813,18 +966,22 @@ final class BulkRegistrationTest extends IntegrationTestCase
             if(!$hasCoach&&!$paid&&!$documents&&$scenario===null){$this->postJson($base,array_replace($entry,['final_agreement'=>false]))->assertUnprocessable()->assertJsonValidationErrors('final_agreement');$this->travel(61)->seconds();}
             if($scenario==='self'){
                 $html=$this->get($base)->assertOk()->assertSee('Approved attendee confirmed:')->assertSee($p->full_name)->getContent();
-                preg_match('/name="codes\[\]"[^>]*value="([^"]+)"/',$html,$selfMatch);
+                preg_match('/name="attendee_ids\[\]"[^>]*value="([^"]+)"/',$html,$selfMatch);
                 self::assertArrayHasKey(1,$selfMatch);
-                $entry['codes']=[html_entity_decode($selfMatch[1],ENT_QUOTES,'UTF-8')];
-                $decoded=json_decode(\Illuminate\Support\Facades\Crypt::decryptString($entry['codes'][0]),true);
-                self::assertSame($ticket['key'],$decoded['self_ticket']);
-                self::assertSame((int)$p->id,(int)$decoded['participant']);
-                $wrongTicket=\Illuminate\Support\Facades\Crypt::encryptString(json_encode(array_replace($decoded,['self_ticket'=>(string)\Illuminate\Support\Str::uuid()]),JSON_THROW_ON_ERROR));
-                $this->postJson($base,array_replace($entry,['codes'=>[$wrongTicket]]))->assertUnprocessable()->assertJsonValidationErrors('codes');
+                self::assertSame($attendeeId,html_entity_decode($selfMatch[1],ENT_QUOTES,'UTF-8'));
+                $this->postJson($base,array_replace($entry,['attendee_ids'=>['ATT-IND-9999999']]))->assertUnprocessable()->assertJsonValidationErrors('attendee_ids');
             } else $this->get($base)->assertOk()->assertDontSee('Approved attendee confirmed:');
         }
-        if($hasCoach){$this->postJson($base,array_replace($entry,['coach_code'=>null]))->assertUnprocessable();$this->postJson($base,array_replace($entry,['coach_code'=>$code]))->assertUnprocessable();$this->postJson($base,array_replace($entry,['codes'=>[$coachCode],'coach_code'=>$code]))->assertUnprocessable();} else {$this->postJson($base,array_replace($entry,['coach_code'=>$code]))->assertUnprocessable();}
-        if(!$paid||!$hasCoach)$this->postJson($base,array_replace($entry,['codes'=>[$code,'invalid']]))->assertUnprocessable();$this->postJson($base,array_replace($entry,['codes'=>['invalid']]))->assertUnprocessable();if($paid){
+        if (!$internal && !$hasCoach && !$paid && !$documents && $scenario===null) {
+            // Old registration references, competition IDs and encrypted private codes are not congress IDs.
+            $this->postJson($base,array_replace($entry,['attendee_ids'=>['ATT-COM-0001']]))->assertUnprocessable()->assertJsonValidationErrors('attendee_ids.0');
+            $this->postJson($base,array_replace($entry,['attendee_ids'=>[$r->reference_code]]))->assertUnprocessable();
+            $this->assertDatabaseCount('competition_registrations',0);
+            $this->travel(61)->seconds();
+        }
+        $entry['attendee_ids']=[strtolower($attendeeId)];
+        if($hasCoach){$this->postJson($base,array_replace($entry,['coach_attendee_id'=>null]))->assertUnprocessable();$this->postJson($base,array_replace($entry,['coach_attendee_id'=>$attendeeId]))->assertUnprocessable();$this->postJson($base,array_replace($entry,['attendee_ids'=>[$attendeeId],'coach_attendee_id'=>'ATT-COM-0001']))->assertUnprocessable();} else {$this->postJson($base,array_replace($entry,['coach_attendee_id'=>$attendeeId]))->assertUnprocessable();}
+        if(!$paid||!$hasCoach)$this->postJson($base,array_replace($entry,['attendee_ids'=>[$attendeeId,'invalid']]))->assertUnprocessable();$this->postJson($base,array_replace($entry,['attendee_ids'=>['ATT-IND-9999999']]))->assertUnprocessable();if($paid){
             $payment=['payment_method_id'=>$this->method,'payment_reference'=>'COMPPAY001','payment_amount'=>'125.50'];
             $this->postJson($base,$entry)->assertUnprocessable()->assertJsonValidationErrors('payment_amount');
             $this->post($base,array_replace($entry,$payment,['payment_amount'=>'125.00','receipt'=>UploadedFile::fake()->image('competition.png',140,140)]),['Accept'=>'application/json'])->assertUnprocessable()->assertJsonValidationErrors('payment_amount');
@@ -854,7 +1011,7 @@ final class BulkRegistrationTest extends IntegrationTestCase
             $this->postJson($base,$retry)->assertUnprocessable()->assertJsonValidationErrors('email');
             // A fresh agreement needs fresh proof; then test duplicate member protection itself.
             $this->verifyRegistrationEmail('competition',$entry['contact_email']);
-            $this->postJson($base,$retry)->assertUnprocessable()->assertJsonValidationErrors('codes');
+            $this->postJson($base,$retry)->assertUnprocessable()->assertJsonValidationErrors('attendee_ids');
         }else{
             $this->postJson($base,$retry)->assertUnprocessable();
         }
@@ -903,11 +1060,8 @@ final class BulkRegistrationTest extends IntegrationTestCase
                 $submit(array_replace($data,['attendee_code'=>'NOT-AN-ATTENDEE']))->assertUnprocessable()->assertJsonValidationErrors('attendee_code');
                 $submit(array_replace($data,['confirmed'=>false]))->assertUnprocessable()->assertJsonValidationErrors('confirmed');
                 if($scenario==='amendment-reservation'){
-                    // Capture valid codes before the pending proposal exists. Submission must
-                    // recheck eligibility rather than trusting previously issued codes.
-                    $reservedToken=$this->postJson('/manage/competitions/'.$newParticipants[0].'/access',$issue)->assertOk()->json('code');
-                    $availableToken=$this->postJson('/manage/competitions/'.$newParticipants[1].'/access',$issue)->assertOk()->json('code');
-                    self::assertIsString($reservedToken);self::assertIsString($availableToken);
+                    // The new IDs are stable identifiers; a pending reservation must still be rejected.
+                    $reservedId=$newCodes[0];$availableId=$newCodes[1];
                 }
                 $submit($data)->assertRedirect('/manage/competitions');
                 $a=DB::table('competition_amendments')->sole();
@@ -925,14 +1079,14 @@ final class BulkRegistrationTest extends IntegrationTestCase
                     $this->postJson($base.'/acknowledge',$agreement)->assertRedirect($base);
                     $session=$this->app['session']->driver();$secondTicket=$session->get($sessionKey);self::assertIsArray($secondTicket);
                     $this->withCookie($session->getName(),$session->getId())->withCredentials();
-                    $secondEntry=array_replace($entry,['ticket_key'=>$secondTicket['key'],'contact_email'=>'second-team@example.invalid','team_name'=>'TEST ONLY second team','codes'=>[$reservedToken]]);
+                    $secondEntry=array_replace($entry,['ticket_key'=>$secondTicket['key'],'contact_email'=>'second-team@example.invalid','team_name'=>'TEST ONLY second team','attendee_ids'=>[$reservedId]]);
                     $this->verifyRegistrationEmail('competition',$secondEntry['contact_email']);
                     $beforeConflict=$this->competitionDecisionSnapshot();
-                    $response=$this->postJson($base,$secondEntry)->assertUnprocessable()->assertJsonValidationErrors('codes');
-                    self::assertStringContainsString('pending roster change',$response->json('errors.codes.0'));
+                    $response=$this->postJson($base,$secondEntry)->assertUnprocessable()->assertJsonValidationErrors('attendee_ids');
+                    self::assertStringContainsString('pending roster change',$response->json('errors.attendee_ids.0'));
                     self::assertEquals($beforeConflict,$this->competitionDecisionSnapshot());
                     // A different, unreserved attendee may register for the same event.
-                    $this->postJson($base,array_replace($secondEntry,['codes'=>[$availableToken]]))->assertRedirect($base);
+                    $this->postJson($base,array_replace($secondEntry,['attendee_ids'=>[$availableId]]))->assertRedirect($base);
                     $other=DB::table('competition_registrations')->where('public_id',$secondTicket['key'])->sole();
                     $this->assertDatabaseHas('competition_members',['competition_registration_id'=>$other->id,'participant_id'=>$newParticipants[1],'removed_at'=>null]);
                     $this->adminBrowser($committee);

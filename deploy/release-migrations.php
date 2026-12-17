@@ -1,5 +1,5 @@
 <?php
-// Explicit 26 -> 28 release: additive amendments and guarded removal of empty retired tracking.
+// Explicit 28 -> 29 release: durable bulk member verification.
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Facades\DB;
 
@@ -28,32 +28,31 @@ try {
     if ($identity->name !== $db['database']) throw new RuntimeException('Database identity mismatch.');
     if (app()->environment('local') && !in_array($identity->host,['127.0.0.1','::1'],true)) throw new RuntimeException('Local database is not on loopback.');
     $expected=array_map(fn($f)=>basename($f,'.php'),glob(database_path('migrations/*.php')));sort($expected);
-    $pendingNames=['2026_12_16_200000_create_competition_amendments','2026_12_17_100000_remove_retired_snack_tracking'];
-    if(count($expected)!==28 || array_slice($expected,26)!==$pendingNames) throw new RuntimeException('Unexpected source migration inventory.');
+    $pendingNames=['2026_12_17_200000_add_bulk_member_verification'];
+    if(count($expected)!==29 || array_slice($expected,28)!==$pendingNames) throw new RuntimeException('Unexpected source migration inventory.');
     $run=function()use($conn,$expected,$pendingNames,$apply,$kernel){
         if($apply){
             $conn->statement("SET LOCAL lock_timeout = '5s'");
             $conn->statement('SELECT pg_advisory_xact_lock(260613, 27)');
         } else $conn->statement('SET TRANSACTION READ ONLY');
         $actual=$conn->table('migrations')->orderBy('migration')->pluck('migration')->all();
-        if($actual===$expected){if(!$conn->getSchemaBuilder()->hasTable('competition_amendments') || $conn->getSchemaBuilder()->hasTable('snack_claims') || $conn->getSchemaBuilder()->hasColumn('attendance_scan_requests','checkpoint'))throw new RuntimeException('Migration ledger and amendment table disagree.');echo "All 28 migrations already applied.\n";return;}
-        if($actual!==array_slice($expected,0,26))throw new RuntimeException('Expected exact 26 migration history; partial or unknown state requires review.');
-        echo "Matched exact 26 migrations. Two migrations pending: additive amendments and removal of empty retired tracking:\n".implode("\n",$pendingNames)."\n";
-        if (!$conn->getSchemaBuilder()->hasTable('snack_claims') || !$conn->getSchemaBuilder()->hasColumn('attendance_scan_requests','checkpoint')
-            || $conn->table('snack_claims')->exists() || $conn->table('attendance_scan_requests')->where('checkpoint','<>','entry')->exists()) {
-            throw new RuntimeException('Retired tracking history or unexpected schema; no removal permitted.');
+        if($actual===$expected){if(!$conn->getSchemaBuilder()->hasTable('competition_amendments') || $conn->getSchemaBuilder()->hasTable('snack_claims') || $conn->getSchemaBuilder()->hasColumn('attendance_scan_requests','checkpoint') || !$conn->getSchemaBuilder()->hasColumn('participants','bulk_email_token_hash') || !$conn->getSchemaBuilder()->hasColumn('participants','bulk_email_verified_at') || !$conn->getSchemaBuilder()->hasColumn('participants','bulk_verification_required'))throw new RuntimeException('Migration ledger and amendment table disagree.');echo "All 29 migrations already applied.\n";return;}
+        if($actual!==array_slice($expected,0,28))throw new RuntimeException('Expected exact 28 migration history; partial or unknown state requires review.');
+        echo "Matched exact 28 migrations. One migration pending: bulk member verification:\n".implode("\n",$pendingNames)."\n";
+        if ($conn->getSchemaBuilder()->hasTable('snack_claims') || $conn->getSchemaBuilder()->hasColumn('attendance_scan_requests','checkpoint') || !$conn->getSchemaBuilder()->hasTable('competition_amendments') || $conn->getSchemaBuilder()->hasColumn('participants','bulk_verification_required')) {
+            throw new RuntimeException('Unexpected Phase 24 schema; no upgrade permitted.');
         }
         if(!$apply){echo "Read-only plan complete. No schema or records changed.\n";return;}
         if(app()->isProduction() && ($conn->table('jobs')->exists() ||
             $conn->table('email_messages')->whereIn('status',['pending','sending','retry_wait','uncertain'])->exists() ||
             $conn->table('users')->where('account_type','super_admin')->where('is_active',true)->whereNotNull('email_verified_at')->count() !== 1 ||
-            $conn->getSchemaBuilder()->hasTable('competition_amendments'))) {
+            $conn->getSchemaBuilder()->hasColumn('participants','bulk_verification_required'))) {
             throw new RuntimeException('Production queue, administrator or schema guard failed.');
         }
         if($kernel->call('migrate',['--database'=>'pgsql','--force'=>true])!==0)throw new RuntimeException('Migration command failed.');
         if($conn->table('migrations')->orderBy('migration')->pluck('migration')->all()!==$expected)throw new RuntimeException('Migration inventory differs after upgrade.');
-        if(!$conn->getSchemaBuilder()->hasTable('competition_amendments') || $conn->getSchemaBuilder()->hasTable('snack_claims') || $conn->getSchemaBuilder()->hasColumn('attendance_scan_requests','checkpoint'))throw new RuntimeException('Post-upgrade attendance-only or amendment schema mismatch.');
-        echo "All 28 migrations applied and inventory checked.\n";
+        if(!$conn->getSchemaBuilder()->hasTable('competition_amendments') || $conn->getSchemaBuilder()->hasTable('snack_claims') || $conn->getSchemaBuilder()->hasColumn('attendance_scan_requests','checkpoint') || !$conn->getSchemaBuilder()->hasColumn('participants','bulk_email_token_hash') || !$conn->getSchemaBuilder()->hasColumn('participants','bulk_email_verified_at') || !$conn->getSchemaBuilder()->hasColumn('participants','bulk_verification_required'))throw new RuntimeException('Post-upgrade attendance-only or amendment schema mismatch.');
+        echo "All 29 migrations applied and inventory checked.\n";
     };
     $conn->transaction($run);
 } catch(Throwable $e) {

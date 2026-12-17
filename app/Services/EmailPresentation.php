@@ -32,8 +32,14 @@ final class EmailPresentation
     /** Call only with a server-generated, already authorized password recovery URL. */
     public static function withResetAction(string $html, string $url, string $color = '#032902'): string
     {
+        return self::withAction($html,$url,'Reset password',$color);
+    }
+
+    /** Only server-generated, authorized links; the label is escaped as text. */
+    public static function withAction(string $html,string $url,string $label,string $color='#032902'): string
+    {
         if (!preg_match('/\A#[a-fA-F0-9]{6}\z/D', $color)) $color = '#032902';
-        $action = '<p style="margin:24px 0 0"><a href="'.self::escape($url).'" style="display:inline-block;background:'.$color.';color:#fff;text-decoration:none;font-weight:bold;padding:12px 20px;border-radius:6px">Reset password</a></p>';
+        $action = '<p style="margin:24px 0 0"><a href="'.self::escape($url).'" style="display:inline-block;background:'.$color.';color:#fff;text-decoration:none;font-weight:bold;padding:12px 20px;border-radius:6px">' . self::escape($label) . '</a></p>';
         return str_replace(self::ACTION_MARKER, $action, $html);
     }
 }

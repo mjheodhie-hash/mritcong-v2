@@ -30,11 +30,12 @@ final class IndividualAttendance
             'issued_at'=>now(),'issued_by'=>$actor]);
         if($registration->kind==='bulk'){
             foreach(DB::table('participants')->where('registration_id',$registration->id)->where('status','active')->lockForUpdate()->get() as $member){
-                $this->issuePersonal($registration,$member,$actor);
+                if(BulkMemberVerification::verified($member))$this->issuePersonal($registration,$member,$actor);
             }
         }
     }
     public function issuePersonal(object $registration,object $member,int $actor): int {
+        abort_unless(BulkMemberVerification::verified($member),409,'Attendee email verification is required.');
         $token=bin2hex(random_bytes(32));
         return DB::table('qr_credentials')->insertGetId(['public_id'=>(string)Str::uuid(),'registration_id'=>$registration->id,
             'congress_edition_id'=>$registration->congress_edition_id,'kind'=>'individual','participant_id'=>$member->id,
@@ -46,7 +47,7 @@ final class IndividualAttendance
             ->join('participants as p','p.id','=','q.participant_id')->whereColumn('p.registration_id','r.id')
             ->where('q.kind','individual')->where('q.congress_edition_id',$edition->id)->where('r.congress_edition_id',$edition->id)
             ->leftJoin('attendee_identities as ai',function($j){$j->on('ai.participant_id','=','p.id')->on('ai.occupant_version','=','p.occupant_version');})
-            ->where('p.id',$participant)->where('r.status','approved')->where('p.status','active')->whereColumn('p.occupant_version','q.occupant_version')
+            ->where('p.id',$participant)->where('r.status','approved')->where('p.status','active')->whereRaw('(NOT p.bulk_verification_required OR p.bulk_email_verified_at IS NOT NULL)')->whereColumn('p.occupant_version','q.occupant_version')
             ->whereNull('q.revoked_at')->where(fn($q)=>$q->whereNull('q.expires_at')->orWhere('q.expires_at','>',now()))
             ->first(['q.id','q.token_ciphertext','q.token_hash','p.full_name','p.email','p.occupant_version','p.participant_code as reference_code','ai.attendee_code','r.institution_name_snapshot',DB::raw("'individual' as kind"),DB::raw('1 as participant_count')]);
     }
@@ -61,6 +62,7 @@ final class IndividualAttendance
         $members=DB::table('participants')->where('registration_id',$registration->id)->where('status','active')->lockForUpdate()->get();
         $personal=null;
         foreach($members as $p){
+            if(!BulkMemberVerification::verified($p))continue;
             $id=$this->issueEvaluationCode($p,$expiry,$actor);
             if($registration->kind==='individual')$personal=$id;
         }
@@ -77,7 +79,7 @@ final class IndividualAttendance
         $group=DB::table('representative_access_credentials')->where('registration_id',$registration->id)->where('purpose','member_distribution')->where('recipient_email',$registration->contact_email)->whereNull('revoked_at')->where('expires_at','>',now())->first();
         if(!$group)return;
         $p=DB::table('participants')->where('registration_id',$registration->id)->where('id',$participant)->where('status','active')->first();
-        if($p)$this->issueEvaluationCode($p,CarbonImmutable::parse($group->expires_at),$actor);
+        if($p&&BulkMemberVerification::verified($p))$this->issueEvaluationCode($p,CarbonImmutable::parse($group->expires_at),$actor);
     }
     public function ticket(object $edition,int $registration): ?object {
         return DB::table('qr_credentials as q')->join('registrations as r','r.id','=','q.registration_id')
@@ -100,7 +102,7 @@ final class IndividualAttendance
             $e=$this->current(true);abort_unless($e&&$user->can('mritcong.attendance.manage',$e->id),403);abort_unless($this->open($e),409);
             $q=DB::table('qr_credentials')->where('token_hash',hash('sha256',$token))->where('kind','bulk')->where('congress_edition_id',$e->id)->whereNull('revoked_at')->where(fn($q)=>$q->whereNull('expires_at')->orWhere('expires_at','>',now()))->first();abort_unless($q,404);
             $r=DB::table('registrations')->where('id',$q->registration_id)->where('congress_edition_id',$e->id)->where('status','approved')->where('kind','bulk')->first();abort_unless($r,404);
-            $members=DB::table('participants as p')->where('p.registration_id',$r->id)->where('p.status','active')->orderBy('p.slot_number')->select(['p.id','p.full_name','p.occupant_version'])->selectRaw("EXISTS (SELECT 1 FROM attendance_records a WHERE a.participant_id=p.id AND a.occupant_version=p.occupant_version AND a.voided_at IS NULL) AS present")->get();
+            $members=DB::table('participants as p')->where('p.registration_id',$r->id)->where('p.status','active')->whereRaw('(NOT p.bulk_verification_required OR p.bulk_email_verified_at IS NOT NULL)')->orderBy('p.slot_number')->select(['p.id','p.full_name','p.occupant_version'])->selectRaw("EXISTS (SELECT 1 FROM attendance_records a WHERE a.participant_id=p.id AND a.occupant_version=p.occupant_version AND a.voided_at IS NULL) AS present")->get();
             return ['reference'=>$r->reference_code,'institution'=>$r->institution_name_snapshot,'members'=>$members];
         });
     }
@@ -111,7 +113,7 @@ final class IndividualAttendance
         return DB::table('participants as p')->join('registrations as r','r.id','=','p.registration_id')
             ->leftJoin('attendee_identities as ai',function($j){$j->on('ai.participant_id','=','p.id')->on('ai.occupant_version','=','p.occupant_version');})
             ->leftJoin('attendance_records as a',function($j){$j->on('a.participant_id','=','p.id')->on('a.occupant_version','=','p.occupant_version')->whereNull('a.voided_at');})
-            ->where('r.congress_edition_id',$e->id)->where('r.status','approved')->where('p.status','active')
+            ->where('r.congress_edition_id',$e->id)->where('r.status','approved')->where('p.status','active')->whereRaw('(NOT p.bulk_verification_required OR p.bulk_email_verified_at IS NOT NULL)')
             ->where(function($q)use($term){foreach(['p.full_name','p.participant_code','ai.attendee_code','r.reference_code','r.institution_name_snapshot'] as $column){$q->orWhereRaw("strpos(lower($column), lower(?)) > 0",[$term]);}})
             ->orderBy('p.full_name')->orderBy('p.id')->limit(51)
             ->get(['p.id','p.full_name','p.participant_code','ai.attendee_code','p.occupant_version','r.reference_code','r.institution_name_snapshot','r.kind','a.id as attendance_id','a.checked_in_at','a.source'])->all();
@@ -128,7 +130,7 @@ final class IndividualAttendance
             if($prior){abort_unless((int)$prior->actor_user_id===(int)$user->id&&(int)$prior->congress_edition_id===(int)$e->id&&hash_equals($prior->request_fingerprint,$fingerprint),409);return json_decode($prior->response_metadata,true,512,JSON_THROW_ON_ERROR);}
             abort_unless($this->open($e),409,'Attendance is closed.');
             $r=DB::table('registrations')->where('congress_edition_id',$e->id)->where('status','approved')->whereIn('id',DB::table('participants')->where('id',$participant)->select('registration_id'))->lockForUpdate()->first();abort_unless($r,404);
-            $p=DB::table('participants')->where('id',$participant)->where('registration_id',$r->id)->where('status','active')->lockForUpdate()->first();abort_unless($p,404);
+            $p=DB::table('participants')->where('id',$participant)->where('registration_id',$r->id)->where('status','active')->lockForUpdate()->first();abort_unless($p&&BulkMemberVerification::verified($p),404);
             abort_unless((int)$p->occupant_version===$version,409,'The roster changed. Search again.');
             $active=DB::table('attendance_records')->where('participant_id',$p->id)->whereNull('voided_at')->lockForUpdate()->first();
             $now=now();$state='success';$message='Attendance recorded.';$recordId=null;
@@ -168,7 +170,7 @@ final class IndividualAttendance
             if($q->kind==='bulk'){
                 if(!$r)return $finish('blocked','This group is no longer eligible.');
                 if($selected===null)return $finish('selection_required','Select only attendees physically present.',['reference'=>$r->reference_code]);
-                $members=DB::table('participants')->where('registration_id',$r->id)->where('status','active')->whereIn('id',array_column($selected,'id'))->lockForUpdate()->get()->keyBy('id');
+                $members=DB::table('participants')->where('registration_id',$r->id)->where('status','active')->whereRaw('(NOT bulk_verification_required OR bulk_email_verified_at IS NOT NULL)')->whereIn('id',array_column($selected,'id'))->lockForUpdate()->get()->keyBy('id');
                 foreach($selected as $item)if(!$members->has($item['id'])||(int)$members[$item['id']]->occupant_version!==(int)$item['version'])return $finish('blocked','The roster changed. Scan the group ticket again.');
                 $added=0;$already=0;foreach($members as $member){
                     if(DB::table('attendance_records')->where('participant_id',$member->id)->whereNull('voided_at')->exists()){$already++;continue;}
@@ -178,7 +180,7 @@ final class IndividualAttendance
             }
             if($selected!==null)return $finish('invalid','Use a group ticket for group check-in.');
             $p=DB::table('participants')->where('id',$q->participant_id)->where('registration_id',$q->registration_id)->where('status','active')->where('occupant_version',$q->occupant_version)->lockForUpdate()->first();
-            if(!$r||!$p)return $finish('blocked','This participant is no longer eligible.');
+            if(!$r||!$p||!BulkMemberVerification::verified($p))return $finish('blocked','This participant is no longer eligible.');
             $prior=DB::table('attendance_records')->where('participant_id',$p->id)->whereNull('voided_at')->first();
             $details=['name'=>$p->full_name,'institution'=>$r->institution_name_snapshot,'reference'=>$r->kind==='bulk'?$p->participant_code:$r->reference_code,
                 'attendee_code'=>DB::table('attendee_identities')->where('participant_id',$p->id)->where('occupant_version',$p->occupant_version)->value('attendee_code'),

@@ -46,11 +46,16 @@ class RegistrationReviewController extends Controller
             ->when(!in_array($payment,['all','free'],true),fn($q)=>$q->where('c.status',$payment))
             ->when($search!=='',fn($q)=>$q->where(function($q)use($search){
                 $q->where('r.reference_code','ilike','%'.$search.'%')->orWhere('r.contact_name','ilike','%'.$search.'%')
-                  ->orWhere('r.contact_email','ilike','%'.$search.'%')->orWhere('r.institution_name_snapshot','ilike','%'.$search.'%');
+                  ->orWhere('r.contact_email','ilike','%'.$search.'%')->orWhere('r.institution_name_snapshot','ilike','%'.$search.'%')
+                  ->orWhereExists(function($q)use($search){
+                      $q->selectRaw('1')->from('participants as p')->join('attendee_identities as ai',function($j){
+                          $j->on('ai.participant_id','=','p.id')->on('ai.occupant_version','=','p.occupant_version');
+                      })->whereColumn('p.registration_id','r.id')->where('ai.attendee_code','ilike','%'.$search.'%');
+                  });
             }))
             ->when($sort==='name_asc',fn($q)=>$q->orderByRaw('LOWER(r.contact_name) ASC'))
             ->when($sort==='name_desc',fn($q)=>$q->orderByRaw('LOWER(r.contact_name) DESC'))
-            ->orderBy('r.id',$sort==='oldest'?'asc':'desc')->paginate(25,['r.id','r.reference_code','r.contact_name','r.contact_email','r.contact_number','r.additional_fields',DB::raw("(SELECT verified_at FROM registration_email_verifications ev WHERE ev.ticket_key=r.public_id AND ev.congress_edition_id=r.congress_edition_id AND ev.kind=r.kind AND ev.email=lower(r.contact_email)) AS registration_email_verified_at"),
+            ->orderBy('r.id',$sort==='oldest'?'asc':'desc')->paginate(25,['r.id','r.reference_code',DB::raw("(SELECT ai.attendee_code FROM participants p JOIN attendee_identities ai ON ai.participant_id=p.id AND ai.occupant_version=p.occupant_version WHERE p.registration_id=r.id AND r.kind='individual' ORDER BY p.slot_number LIMIT 1) AS attendee_code"),'r.contact_name','r.contact_email','r.contact_number','r.additional_fields',DB::raw("(SELECT verified_at FROM registration_email_verifications ev WHERE ev.ticket_key=r.public_id AND ev.congress_edition_id=r.congress_edition_id AND ev.kind=r.kind AND ev.email=lower(r.contact_email)) AS registration_email_verified_at"),
                 DB::raw("(SELECT status FROM email_messages em WHERE em.registration_id=r.id AND em.kind='registration_approved' ORDER BY em.id DESC LIMIT 1) AS email_status"),'r.kind','r.source','r.internal_reason',DB::raw("(SELECT id FROM registration_files f WHERE f.registration_id=r.id AND f.kind='internal_evidence' LIMIT 1) AS internal_evidence_id"),'r.participant_count' ,'r.paid_slots','r.free_slots','r.declared_faculty_count','r.institution_name_snapshot','r.status','r.amount_due_centavos','r.review_reason','c.submitted_reference','c.submitted_amount_centavos',
                 'c.id as claim_id','c.status as payment_status','c.receipt_file_id','m.provider_name','m.account_name','m.account_number',DB::raw("EXISTS (SELECT 1 FROM qr_credentials q WHERE q.registration_id = r.id AND q.revoked_at IS NULL AND (q.expires_at IS NULL OR q.expires_at > CURRENT_TIMESTAMP)) AS has_ticket")])->withQueryString() : null;
         if($rows)$rows->getCollection()->transform(function($row){$row->custom_answers=json_decode($row->additional_fields??'{}',true)['custom_answers']??[];unset($row->additional_fields);return $row;});
@@ -66,7 +71,10 @@ class RegistrationReviewController extends Controller
     {
         $e=$this->edition($request);abort_unless($e,404);
         $r=DB::table('registrations')->where('id',$registration)->where('congress_edition_id',$e->id)->whereIn('kind',['individual','bulk'])->first();abort_unless($r,404);
-        $members=DB::table('participants')->where('registration_id',$r->id)->orderBy('slot_number')->get(['id','occupant_version','full_name','email','contact_number','role','role_detail','fee_class','status',DB::raw('(SELECT ai.attendee_code FROM attendee_identities ai WHERE ai.participant_id=participants.id AND ai.occupant_version=participants.occupant_version) AS attendee_code'),DB::raw('(SELECT COALESCE(MAX(revision_number),0) FROM participant_revisions pr WHERE pr.participant_id=participants.id) AS revision_number')]);
+        $members=DB::table('participants')->where('registration_id',$r->id)->orderBy('slot_number')->get(['id','occupant_version','full_name','email','contact_number','role','role_detail','fee_class','status','bulk_verification_required','bulk_email_verified_at',DB::raw("(SELECT em.status FROM email_messages em WHERE em.kind='bulk_member_verification' AND em.participant_id=participants.id AND em.occupant_version=participants.occupant_version AND em.recipient_email=participants.email ORDER BY em.id DESC LIMIT 1) AS verification_delivery"),DB::raw('(SELECT ai.attendee_code FROM attendee_identities ai WHERE ai.participant_id=participants.id AND ai.occupant_version=participants.occupant_version) AS attendee_code'),DB::raw('(SELECT COALESCE(MAX(revision_number),0) FROM participant_revisions pr WHERE pr.participant_id=participants.id) AS revision_number')]);
+        $members->each(function($p)use($r){
+            $p->confirmation_status=$r->status==='rejected'||$r->status==='cancelled'?$r->status:($p->status!=='active'?'removed':(!\App\Services\BulkMemberVerification::verified($p)?'awaiting_verification':($r->status==='approved'?'confirmed':'awaiting_review')));
+        });
         return response()->json($members)->header('Cache-Control','private, no-store')->header('X-Roster-Review-Version',$this->rosterVersion($members));
     }
 
@@ -130,6 +138,22 @@ class RegistrationReviewController extends Controller
         if($email)$duplicate->where(fn($q)=>$q->whereRaw('lower(p.email) = ?',[$email])->orWhere(fn($q)=>$q->whereNull('p.email')->where('r.institution_id',$r->institution_id)));
         else $duplicate->where('r.institution_id',$r->institution_id);
         if($duplicate->exists())$this->rosterError('Possible duplicate in another registration. Resolve the existing record before proceeding.');
+    }
+
+    public function retryBulkVerification(Request $request,int $participant)
+    {
+        $v=$request->validate(['reason'=>'required|string|min:5|max:500']);
+        DB::transaction(function()use($request,$participant,$v){
+            $actor=DB::table('users')->where('id',$request->user()->id)->where('is_active',true)->whereNotNull('email_verified_at')->lockForUpdate()->first();
+            abort_unless($actor,403);
+            $e=$this->edition($request,true);abort_unless($e&&$request->user()->can('mritcong.registration.manage',$e->id),403);
+            $r=DB::table('registrations')->where('congress_edition_id',$e->id)->where('kind','bulk')->whereIn('id',DB::table('participants')->where('id',$participant)->select('registration_id'))->lockForUpdate()->first();abort_unless($r,404);
+            $p=DB::table('participants')->where('registration_id',$r->id)->where('id',$participant)->lockForUpdate()->first();abort_unless($p,404);
+            abort_unless(app(\App\Services\BulkMemberVerification::class)->invite($r,$p,(int)$actor->id,true),409,'Verification cannot be resent now. Check the pending or uncertain delivery and try again later.');
+            DB::table('audit_logs')->insert(['public_id'=>(string)Str::uuid(),'congress_edition_id'=>$e->id,'actor_user_id'=>$actor->id,'actor_type'=>'personnel','actor_role'=>'registration_committee','module'=>'registration','action'=>'participant.bulk_verification_resent','subject_type'=>'participant','subject_id'=>(string)$p->id,'result'=>'success','reason'=>trim($v['reason']),'occurred_at'=>now()]);
+        },3);
+        \App\Services\WorkspaceNotice::success('Verification invitation queued.');
+        return back(303);
     }
 
     public function retryTicketEmail(Request $request,int $participant)
@@ -233,6 +257,10 @@ class RegistrationReviewController extends Controller
             $now=now();
             DB::table('participant_revisions')->insert(['participant_id'=>$p->id,'registration_id'=>$r->id,'revision_number'=>$revision+1,'kind'=>'correction','previous_occupant_version'=>$p->occupant_version,'new_occupant_version'=>$p->occupant_version,'before_values'=>json_encode($before,JSON_THROW_ON_ERROR),'after_values'=>json_encode($after,JSON_THROW_ON_ERROR),'reason'=>trim($v['reason']),'changed_by'=>$actor->id,'occurred_at'=>$now]);
             DB::table('participants')->where('id',$p->id)->update(['full_name'=>$name,'normalized_name'=>IndividualRegistration::normalize($name),'email'=>$email,'contact_number'=>$phone,'updated_at'=>$now]);
+            if($p->bulk_verification_required && $p->email!==$email){
+                \App\Services\BulkMemberVerification::cancelPending((int)$p->id);
+                app(\App\Services\BulkMemberVerification::class)->invite($r,DB::table('participants')->where('id',$p->id)->sole(),(int)$actor->id);
+            }
             DB::table('audit_logs')->insert(['public_id'=>(string)Str::uuid(),'congress_edition_id'=>$e->id,'actor_user_id'=>$actor->id,'actor_type'=>'personnel','actor_role'=>$actor->account_type==='super_admin'?'super_admin':'registration_committee','module'=>'registration','action'=>'participant.corrected','subject_type'=>'participant','subject_id'=>(string)$p->id,'result'=>'success','reason'=>'Verified correction recorded in restricted participant history.','metadata'=>json_encode(['registration_id'=>$r->id,'revision_number'=>$revision+1],JSON_THROW_ON_ERROR),'occurred_at'=>$now]);
         });
         \App\Services\WorkspaceNotice::success('Attendee details corrected.');
@@ -286,10 +314,11 @@ class RegistrationReviewController extends Controller
                 $revision=(int)DB::table('participant_revisions')->where('participant_id',$p->id)->max('revision_number');
                 if($revision!==(int)$item['revision'])$this->rosterError('A selected slot has a newer revision. Reload the roster.');
                 if(DB::table('attendance_records')->where('participant_id',$p->id)->whereNull('voided_at')->exists() || DB::table('evaluation_submissions')->where('participant_id',$p->id)->exists() || DB::table('certificates')->where('participant_id',$p->id)->exists() || DB::table('competition_members')->where('participant_id',$p->id)->whereNull('removed_at')->exists())$this->rosterError('A selected slot has attendance, evaluation, certificate or competition history requiring separate review. No replacements were applied.');
-                if(DB::table('email_messages')->where(fn($q)=>$q->where('participant_id',$p->id)->orWhere(fn($q)=>$q->where('registration_id',$r->id)->whereNull('participant_id')->where('recipient_type','individual')))->whereIn('status',['pending','retry_wait','sending','uncertain'])->exists())$this->rosterError('Resolve outstanding personal email delivery before replacing this attendee.');
+                if(DB::table('email_messages')->where(fn($q)=>$q->where('participant_id',$p->id)->orWhere(fn($q)=>$q->where('registration_id',$r->id)->whereNull('participant_id')->where('recipient_type','individual')))->whereIn('status',['pending','retry_wait','sending','uncertain'])->where(fn($q)=>$q->where('kind','<>','bulk_member_verification')->orWhere('status','<>','pending'))->exists())$this->rosterError('Resolve outstanding personal email delivery before replacing this attendee.');
                 if(!empty($p->additional_fields))$this->rosterError('Custom participant data requires separate review.');
                 $name=trim($item['full_name']);$email=isset($item['email'])?mb_strtolower(trim($item['email'])):null;$phone=$item['contact_number']??null;$normalized=IndividualRegistration::normalize($name);
                 if($name===''||preg_match('/^[=+@-]|[\x00-\x1f\x7f]/u',$name)||($email&&preg_match('/^[=+@-]/',$email))||($phone&&!\App\Services\WorkflowInput::contactNumber($phone))||in_array($normalized,$names,true))$this->rosterError('Enter a distinct new attendee with valid details. Same-person corrections and repeated names require separate review.');
+                if(!$individual&&!$email)$this->rosterError('A personal email is required for every bulk replacement.');
                 if($email&&DB::table('participants')->where('registration_id',$r->id)->where('status','active')->whereRaw('lower(email) = ?',[$email])->exists())$this->rosterError('Replacement email already belongs to an existing roster record.');
                 foreach($plans as $plan)if($email&&$plan['after']['email']===$email)$this->rosterError('Replacement emails must be distinct when provided.');
                 $this->ensureNoExternalDuplicate($r,$name,$email);$names[]=$normalized;
@@ -311,9 +340,10 @@ class RegistrationReviewController extends Controller
             $batch=(string)Str::uuid();$now=now();
             foreach($plans as $plan){
                 $p=$plan['p'];$next=(int)$p->occupant_version+1;
+                \App\Services\BulkMemberVerification::cancelPending((int)$p->id);
                 DB::table('participant_access_credentials')->where('participant_id',$p->id)->whereNull('revoked_at')->update(['revoked_at'=>$now,'revoked_by'=>$actor->id,'revocation_reason'=>'Attendee substitution']);
                 DB::table('participant_revisions')->insert(['participant_id'=>$p->id,'registration_id'=>$r->id,'revision_number'=>$plan['revision']+1,'kind'=>'replacement','previous_occupant_version'=>$p->occupant_version,'new_occupant_version'=>$next,'before_values'=>json_encode($plan['before'],JSON_THROW_ON_ERROR),'after_values'=>json_encode($plan['after'],JSON_THROW_ON_ERROR),'reason'=>trim($v['reason'])."\nAuthority evidence: ".trim($v['authority_evidence'])."\nPrivacy and policy evidence: ".trim($v['privacy_evidence']).($individual?"\nVerified tracking proof: ".$plan['proof']->ticket_key:''),'changed_by'=>$actor->id,'batch_id'=>$batch,'occurred_at'=>$now]);
-                DB::table('participants')->where('id',$p->id)->update($plan['after']+['normalized_name'=>$plan['normalized'],'occupant_version'=>$next,'updated_at'=>$now]);
+                DB::table('participants')->where('id',$p->id)->update($plan['after']+['normalized_name'=>$plan['normalized'],'occupant_version'=>$next,'bulk_verification_required'=>!$individual,'updated_at'=>$now]);
                 DB::table('qr_credentials')->where('participant_id',$p->id)->whereNull('revoked_at')->update(['revoked_at'=>$now,'revoked_by'=>$actor->id,'revocation_reason'=>'Attendee replacement']);
                 $member=DB::table('participants')->where('id',$p->id)->sole();
                 $attendance=app(\App\Services\IndividualAttendance::class);
@@ -324,9 +354,7 @@ class RegistrationReviewController extends Controller
                     $attendance->issue($r,(int)$actor->id);
                     if(app(\App\Services\CongressDelivery::class)->ready() && DB::table('edition_settings')->where('congress_edition_id',$e->id)->where('status','published')->value('approval_email_enabled'))app(\App\Services\CongressDelivery::class)->ticket($r,(int)$actor->id);
                 }else{
-                    $attendance->refreshGroupMemberCode($r,(int)$p->id,(int)$actor->id);
-                    $attendance->issuePersonal($r,$member,(int)$actor->id);
-                    if(DB::table('edition_settings')->where('congress_edition_id',$e->id)->where('status','published')->value('approval_email_enabled'))app(\App\Services\CongressDelivery::class)->personalTicket($r,$member,(int)$actor->id);
+                    app(\App\Services\BulkMemberVerification::class)->invite($r,$member,(int)$actor->id);
                 }
             }
             DB::table('audit_logs')->insert(['public_id'=>(string)Str::uuid(),'congress_edition_id'=>$e->id,'actor_user_id'=>$actor->id,'actor_type'=>'personnel','actor_role'=>$actor->account_type==='super_admin'?'super_admin':'registration_committee','module'=>'registration','action'=>$individual?'participant.individual_replaced':'participant.batch_replaced','subject_type'=>'registration','subject_id'=>(string)$r->id,'result'=>'success','reason'=>'Verified substitution evidence recorded in restricted participant history.','metadata'=>json_encode(['batch_id'=>$batch,'participant_ids'=>$ids,'setting_id'=>$c['setting_id'],'policy_revision'=>$c['revision'],'participant_notice_id'=>$c['privacy']['participant']['id'],'representative_notice_id'=>$c['privacy']['representative']['id']],JSON_THROW_ON_ERROR),'occurred_at'=>$now]);
@@ -453,9 +481,20 @@ class RegistrationReviewController extends Controller
             }
             if ($c) DB::table('payment_claims')->where('id',$c->id)->update(['status'=>$decision==='approved'?'verified':$decision,
                 'reviewed_by'=>$actor->id,'reviewed_at'=>$now,'review_reason'=>$v['reason'],'updated_at'=>$now]);
+            $previousStatus=$r->status;
             DB::table('registrations')->where('id',$r->id)->update(['status'=>$decision,'reviewed_by'=>$actor->id,'reviewed_at'=>$now,
                 'review_reason'=>$v['reason'],'approved_at'=>$decision==='approved'?$now:null,'updated_at'=>$now]);
-            if ($decision==='approved') { app(\App\Services\IndividualAttendance::class)->issue($r,(int)$actor->id); if($current->approval_email_enabled)app(\App\Services\CongressDelivery::class)->ticket($r,(int)$actor->id); }
+            if ($decision==='approved') {
+                $r=DB::table('registrations')->where('id',$r->id)->sole();
+                app(\App\Services\IndividualAttendance::class)->issue($r,(int)$actor->id);
+                if($current->approval_email_enabled)app(\App\Services\CongressDelivery::class)->ticket($r,(int)$actor->id);
+                if($r->kind==='bulk')foreach(DB::table('participants')->where('registration_id',$r->id)->where('status','active')->lockForUpdate()->get() as $member)
+                    app(\App\Services\BulkMemberVerification::class)->confirm($r,$member,(int)$actor->id);
+            }
+            if($decision==='rejected'&&$r->kind==='bulk'){
+                foreach(DB::table('participants')->where('registration_id',$r->id)->pluck('id') as $memberId) \App\Services\BulkMemberVerification::cancelPending((int)$memberId);
+                DB::table('participants')->where('registration_id',$r->id)->whereNotNull('bulk_email_token_hash')->update(['bulk_email_token_hash'=>null,'updated_at'=>now()]);
+            }
             if ($decision==='rejected' && DB::table('edition_settings')->where('congress_edition_id',$e->id)->where('status','published')->value('approval_email_enabled')) {
                 if (!app(\App\Services\CongressDelivery::class)->ready()) throw ValidationException::withMessages(['decision'=>'Email delivery is not ready. Restore email delivery before reviewing.']);
                 app(\App\Services\CongressDelivery::class)->registrationRejected($r,(int)$actor->id);
@@ -463,7 +502,7 @@ class RegistrationReviewController extends Controller
             DB::table('audit_logs')->insert(['public_id'=>(string)Str::uuid(),'congress_edition_id'=>$e->id,'actor_user_id'=>$actor->id,
                 'actor_type'=>'personnel','actor_role'=>$actor->account_type==='super_admin'?'super_admin':'registration_committee','module'=>'registration','action'=>'registration.'.$decision,
                 'subject_type'=>'registration','subject_id'=>(string)$r->id,'result'=>'success','reason'=>$v['reason'],
-                'metadata'=>json_encode(['claim_id'=>$c?->id,'previous_status'=>$r->status,'distinct_name_groups_verified'=>count($duplicateNames),'duplicate_evidence'=>$duplicateNames?trim($v['duplicate_evidence']):null],JSON_THROW_ON_ERROR),'occurred_at'=>$now]);
+                'metadata'=>json_encode(['claim_id'=>$c?->id,'previous_status'=>$previousStatus,'distinct_name_groups_verified'=>count($duplicateNames),'duplicate_evidence'=>$duplicateNames?trim($v['duplicate_evidence']):null],JSON_THROW_ON_ERROR),'occurred_at'=>$now]);
         });
         \App\Services\WorkspaceNotice::success('Registration decision saved. Check the email status for delivery progress.');
         return back(303);

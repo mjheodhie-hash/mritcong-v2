@@ -72,8 +72,8 @@ final class XlsxRoster
                 $total += $entry['size'];
                 if ($entry['size'] > 4 * 1024 * 1024 || $total > 12 * 1024 * 1024 || ($entry['size'] > 65536 && $entry['size'] > max(1, $entry['comp_size']) * 200)) self::fail('Workbook exceeds safe decompression limits.');
                 if (str_ends_with($name, '/')) continue;
-                // Refuse active/embedded content; no arbitrary binaries, drawings or external links.
-                if (!preg_match('~\A(?:\[Content_Types\]\.xml|_rels/\.rels|docProps/(?:core|app|custom)\.xml|xl/(?:workbook|styles|sharedStrings|calcChain)\.xml|xl/_rels/workbook\.xml\.rels|xl/theme/theme[0-9]+\.xml|xl/worksheets/sheet[0-9]+\.xml)\z~D', $name)) self::fail('Workbook contains unsupported or potentially unsafe content. Use a plain roster workbook.');
+                // Refuse active/embedded content; only strictly checked worksheet email links below are allowed.
+                if (!preg_match('~\A(?:\[Content_Types\]\.xml|_rels/\.rels|docProps/(?:core|app|custom)\.xml|xl/(?:workbook|styles|sharedStrings|calcChain)\.xml|xl/_rels/workbook\.xml\.rels|xl/theme/theme[0-9]+\.xml|xl/worksheets/sheet[0-9]+\.xml|xl/worksheets/_rels/sheet[0-9]+\.xml\.rels)\z~D', $name)) self::fail('This workbook contains unsupported Excel features. Save the Participants sheet as CSV (UTF-8), or use the plain Excel template without embedded objects.');
                 $data = $zip->getFromIndex($i, $entry['size'] + 1);
                 if ($data === false || strlen($data) !== $entry['size']) self::fail('Malformed XLSX archive entry.');
                 if (!mb_check_encoding($data, 'UTF-8') || str_contains($data, "\0") || preg_match('/<!\s*(?:DOCTYPE|ENTITY)/i', $data)) self::fail('Unsafe XLSX XML.');
@@ -119,11 +119,41 @@ final class XlsxRoster
                 $index++;
             }
             if (!$sheets || $index > 20) self::fail('Workbook must contain 1–20 worksheets, with a visible roster sheet.');
+            // Excel often turns typed email addresses into mailto hyperlinks. Those
+            // metadata relationships are never followed. Only a plain mailto address
+            // is allowed, only on a worksheet, and only on column B (the email column).
+            $emailLinks = [];
+            foreach ($parts as $path => $data) {
+                if (!preg_match('~\Axl/worksheets/_rels/(sheet[0-9]+\.xml)\.rels\z~D', $path, $match)) continue;
+                $sheetPath = 'xl/worksheets/'.$match[1];
+                if (!isset($parts[$sheetPath])) self::fail('Worksheet relationship has no matching sheet.');
+                $rels = self::xpath(self::xml($data,self::PKG,'Relationships'));
+                foreach ($rels->query('/p:Relationships/p:Relationship') as $rel) {
+                    $id=$rel->getAttribute('Id'); $target=$rel->getAttribute('Target');
+                    $address=str_starts_with($target,'mailto:')?substr($target,7):'';
+                    if ($id==='' || isset($emailLinks[$sheetPath][$id]) || $rel->getAttribute('Type')!==self::REL.'/hyperlink'
+                        || $rel->getAttribute('TargetMode')!=='External' || strlen($address)>254
+                        || strpbrk($address,"?&#%\r\n")!==false || !filter_var($address,FILTER_VALIDATE_EMAIL)) {
+                        self::fail('Only ordinary email-address hyperlinks are allowed in the roster. Remove other links or save as CSV.');
+                    }
+                    $emailLinks[$sheetPath][$id]=strtolower($address);
+                }
+            }
             // Validate every sheet for formulas, external links, and unexpected embedded features.
             $documents = [];
             foreach ($parts as $path => $data) if (preg_match('~\Axl/worksheets/sheet[0-9]+\.xml\z~D', $path)) {
                 $xp = self::xpath(self::xml($data, self::NS, 'worksheet'));
-                if ($xp->query('//s:f | //s:hyperlinks | //s:oleObjects | //s:controls | //s:drawing | //s:legacyDrawing | //s:tableParts | //s:conditionalFormatting | //s:dataValidations')->length) self::fail('Formulas, hyperlinks and advanced worksheet objects are not supported. Paste values into a plain workbook.');
+                if ($xp->query('//s:f | //s:oleObjects | //s:controls | //s:drawing | //s:legacyDrawing | //s:tableParts | //s:conditionalFormatting | //s:dataValidations')->length) self::fail('Formulas and advanced worksheet objects are not supported. Paste values into a plain workbook.');
+                $usedLinks=[];
+                foreach ($xp->query('//s:hyperlinks/s:hyperlink') as $link) {
+                    $ref=$link->getAttribute('ref');$id=$link->getAttributeNS(self::REL,'id');
+                    if (!preg_match('/\AB[1-9][0-9]{0,6}\z/D',$ref)
+                        || $link->hasAttribute('location') || !isset($emailLinks[$path][$id]) || isset($usedLinks[$id]) || isset($usedLinks[$ref])) {
+                        self::fail('Only email-address hyperlinks in column B are allowed. Remove other links or save as CSV.');
+                    }
+                    $usedLinks[$id]=true;$usedLinks[$ref]=true;
+                }
+                foreach (array_keys($emailLinks[$path]??[]) as $id) if (!isset($usedLinks[$id])) self::fail('Unused worksheet hyperlink relationship.');
                 $documents[$path] = $xp;
             }
             if ($selected === null) {
@@ -141,6 +171,10 @@ final class XlsxRoster
                 }
             }
             $xp = $documents[$paths[$selected]];
+            $selectedLinks=[];
+            foreach ($xp->query('//s:hyperlinks/s:hyperlink') as $link) {
+                $selectedLinks[$link->getAttribute('ref')]=$emailLinks[$paths[$selected]][$link->getAttributeNS(self::REL,'id')];
+            }
             if ($xp->query('//s:mergeCells')->length) self::fail('Unmerge cells in the selected roster sheet.');
             $rows = []; $width = 0; $previous = 0; $cellCount = 0;
             foreach ($xp->query('/s:worksheet/s:sheetData/s:row') as $row) {
@@ -164,6 +198,10 @@ final class XlsxRoster
                         $value = $shared[(int)$value];
                     } elseif (!in_array($type, ['', 'n'], true) || ($value !== '' && !preg_match('/\A[0-9]+(?:\.[0-9]+)?\z/D', $value))) self::fail('Row '.$line.': unsupported cell type. Format roster values as text.');
                     $value = trim($value);
+                    if (isset($selectedLinks[$cell->getAttribute('r')])) {
+                        if (strtolower($value)!==$selectedLinks[$cell->getAttribute('r')]) self::fail('Row '.$line.': email link differs from the visible email address. Remove the link.');
+                        unset($selectedLinks[$cell->getAttribute('r')]);
+                    }
                     if ($value === '') continue;
                     if ($col > 30) self::fail('Row '.$line.': roster exceeds 30 columns.');
                     $width = max($width, $col); $cells[$col-1] = $value;
@@ -175,6 +213,7 @@ final class XlsxRoster
                 }
                 if ($cells) { $rows[] = ['line'=>(int)$line,'cells'=>$cells]; if (count($rows)>501) self::fail('Roster exceeds 500 participants plus one header.'); }
             }
+            if ($selectedLinks) self::fail('Email hyperlink has no matching roster cell.');
             if (!$rows && !$inspect) self::fail('Selected roster worksheet is empty.');
             foreach ($rows as &$row) { $cells = array_fill(0, $width, ''); foreach ($row['cells'] as $col=>$value) $cells[$col]=$value; $row['cells']=$cells; } unset($row);
             return ['rows'=>$rows,'worksheets'=>$sheets,'worksheet'=>$selected];

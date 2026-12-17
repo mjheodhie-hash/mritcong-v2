@@ -34,7 +34,7 @@ export function workspaceTrail(url: string, provided: BreadcrumbItem[]): Breadcr
     }
     if (path === '/admin/system-customization') {
         const id = defaultsEdition(url);
-        return [root, ...(id ? [settings(id)] : []), { title: 'Appearance & Email defaults', href: path + current.search }];
+        return [root, ...(id ? [settings(id)] : []), { title: 'Appearance & Email', href: path + current.search }];
     }
     if (pages[path]) return [{ title: pages[path], href: path + current.search }];
     if (path.startsWith('/settings/')) {

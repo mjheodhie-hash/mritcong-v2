@@ -89,6 +89,7 @@ Route::middleware(['auth','verified','can:mritcong.workspace'])->group(function(
     Route::post('/manage/attendees/{participant}/correct-email',[\App\Http\Controllers\EvaluationController::class,'correctEmail'])->whereNumber('participant')->middleware('throttle:15,1,evaluation-correct-email:');
     Route::post('/manage/attendees/{participant}/correct-profile',[RegistrationReviewController::class,'correctApprovedProfile'])->whereNumber('participant')->middleware('throttle:20,1,attendee-correction:');
     Route::post('/manage/attendees/{participant}/issue-personal-ticket',[RegistrationReviewController::class,'issueMissingPersonalTicket'])->whereNumber('participant')->middleware('throttle:20,1,personal-ticket-issue:');
+    Route::post('/manage/attendees/{participant}/bulk-verification-email',[RegistrationReviewController::class,'retryBulkVerification'])->whereNumber('participant')->middleware('throttle:10,1,bulk-member-retry:');
     Route::post('/manage/attendees/{participant}/ticket-email',[RegistrationReviewController::class,'retryTicketEmail'])->whereNumber('participant')->middleware('throttle:10,1,ticket-email:');
     Route::get('/manage/attendee-status',[\App\Http\Controllers\EvaluationController::class,'attendeeStatus'])->name('attendee-status.index');
     Route::post('/manage/evaluation/publish',[\App\Http\Controllers\EvaluationController::class,'publish'])->middleware(['can:mritcong.admin','throttle:6,1']);
@@ -117,6 +118,8 @@ Route::middleware(['auth','verified','can:mritcong.workspace'])->prefix('manage/
 });
 
 Route::prefix('register/bulk')->group(function(){
+    Route::get('/member-verification',[\App\Http\Controllers\BulkMemberVerificationController::class,'show'])->middleware('throttle:30,1,bulk-member-page:');
+    Route::post('/member-verification',[\App\Http\Controllers\BulkMemberVerificationController::class,'verify'])->middleware('throttle:12,1,bulk-member-verify:')->block(60,10);
     Route::get('/',[\App\Http\Controllers\BulkRegistrationController::class,'show'])->block(60,10);
     Route::post('/acknowledge',[\App\Http\Controllers\BulkRegistrationController::class,'acknowledge'])->middleware('throttle:10,1,bulk-agree:')->block(60,10);
     Route::post('/preview',[\App\Http\Controllers\BulkRegistrationController::class,'preview'])->middleware('throttle:20,1,bulk-preview:')->block(60,10);
@@ -152,7 +155,6 @@ Route::middleware(['auth','verified','can:mritcong.workspace'])->prefix('manage/
         Route::post('/restart',[\App\Http\Controllers\CompetitionController::class,'restart'])->middleware('throttle:15,1,competition-internal-restart:')->block(60,10);
     });
     Route::post('/publish',[\App\Http\Controllers\CompetitionController::class,'publish'])->middleware(['can:mritcong.admin','throttle:6,1,competition-publish:']);
-    Route::post('/{participant}/access',[\App\Http\Controllers\CompetitionController::class,'issue'])->whereNumber('participant')->middleware('throttle:60,1,competition-access:');
     Route::get('/{entry}/receipt',[\App\Http\Controllers\CompetitionController::class,'receipt'])->whereNumber('entry')->middleware('throttle:60,1,competition-receipt:');
     Route::post('/{entry}/roster-correction',[\App\Http\Controllers\CompetitionController::class,'correctRoster'])->whereNumber('entry')->middleware('throttle:20,1,competition-roster-correction:');
     Route::post('/{entry}/amendments',[\App\Http\Controllers\CompetitionController::class,'requestAmendment'])->whereNumber('entry')->middleware('throttle:20,1,competition-amendment:');

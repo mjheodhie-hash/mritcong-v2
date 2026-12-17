@@ -9,7 +9,7 @@ final class BrevoDeliveryDelay
 
     public function seconds(object $message): int
     {
-        if (!in_array($message->kind, ['registration_approved','registration_rejected','competition_approved','competition_rejected','certificate_issued'], true)) return 0;
+        if (!in_array($message->kind, ['registration_approved','registration_rejected','competition_approved','competition_rejected','certificate_issued','bulk_member_verification'], true)) return 0;
         if ($this->availability === null && (!app()->isProduction() || DeliveryTransport::provider() !== 'brevo')) return 0;
         try {
             $available = $this->availability !== null ? ($this->availability)() : BrevoSendBudget::operational()->available(time());

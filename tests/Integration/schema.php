@@ -39,7 +39,7 @@ try {
             // A full candidate ledger and empty tables are required before rollback.
             // Any mismatch throws before DDL, rather than attempting a reset.
             SchemaState::check($app,$upgrade);
-            $names=[SchemaState::SINGLE_DAY,SchemaState::FREE_REGISTRATION,SchemaState::PREFERRED_NAME,SchemaState::DELIVERY_VERIFICATION,SchemaState::DELIVERY_CORRECTION,SchemaState::REGISTRATION_EMAIL,SchemaState::EVALUATION_EMAIL,SchemaState::PERSONAL_BULK_QR,SchemaState::TRACKING_EMAIL,SchemaState::STRUCTURED_DETAILS,SchemaState::AUTOMATIC_REGISTRATION,SchemaState::ATTENDEE_IDENTITIES,SchemaState::SNACK_CLAIMS,SchemaState::COMPETITION_AMENDMENTS,SchemaState::ATTENDANCE_ONLY];
+            $names=[SchemaState::SINGLE_DAY,SchemaState::FREE_REGISTRATION,SchemaState::PREFERRED_NAME,SchemaState::DELIVERY_VERIFICATION,SchemaState::DELIVERY_CORRECTION,SchemaState::REGISTRATION_EMAIL,SchemaState::EVALUATION_EMAIL,SchemaState::PERSONAL_BULK_QR,SchemaState::TRACKING_EMAIL,SchemaState::STRUCTURED_DETAILS,SchemaState::AUTOMATIC_REGISTRATION,SchemaState::ATTENDEE_IDENTITIES,SchemaState::SNACK_CLAIMS,SchemaState::COMPETITION_AMENDMENTS,SchemaState::ATTENDANCE_ONLY,SchemaState::BULK_MEMBER_VERIFICATION];
             foreach ($upgrade?$names:array_reverse($names) as $name) {
                 $migration = require database_path('migrations/'.$name.'.php');
                 if ($upgrade) {

@@ -3,6 +3,8 @@ import { useState } from 'react';
 import TaskDialog from '@/components/task-dialog';
 
 type Member = {id:number;name:string;role:'contestant'|'coach'};
+// Live roster projection includes the congress identity; saved amendment snapshots do not.
+type RosterMember = Member & {congress_attendee_id:string|null};
 type Amendment = {
  id:number;public_id:string;status:'pending'|'approved'|'rejected';settlement_status:'none'|'required';
  previous_due:number;proposed_due:number;previous_verified:number;reason:string;decision_reason:string|null;
@@ -12,7 +14,7 @@ type Amendment = {
  proposal:{operation:'add'|'replace';old_member:number|null;role:Member['role'];name:string;before:Member[]};
 };
 export type AmendmentEntry = {
- id:number;reference_code:string;roster_revision:string;roster_members:Member[];amount_due_centavos:number;verified_centavos:number;
+ id:number;reference_code:string;roster_revision:string;roster_members:RosterMember[];amount_due_centavos:number;verified_centavos:number;
  amendments:{history:Amendment[];contact_verified:boolean;fee_basis:'per_entry'|'per_contestant';fee_centavos:number;methods:{id:number;label:string}[]};
 };
 const input='block w-full rounded-lg border p-2';
