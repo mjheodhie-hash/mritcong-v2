@@ -11,7 +11,7 @@ final class RegistrationMigrationRollbackTest extends IntegrationTestCase
         // Safety::boot already verified the isolated PostgreSQL identity. Require
         // the exact empty checkpoint before executing any transactional DDL.
         $before = SchemaState::check($this->app);
-        self::assertSame(60, $before['public_tables']);
+        self::assertSame(59, $before['public_tables']);
         $tables = SchemaState::tables($this->app);
         $db = DB::connection('pgsql');
         self::assertSame(0, $db->transactionLevel());
@@ -34,6 +34,7 @@ final class RegistrationMigrationRollbackTest extends IntegrationTestCase
         // exercise the corrected registration down(). Do not alter the ledger,
         // run Artisan rollback, commit DDL, or touch any non-testing database.
         $migrations = [
+            SchemaState::ATTENDANCE_ONLY,
             SchemaState::COMPETITION_AMENDMENTS,
             SchemaState::SNACK_CLAIMS,
             SchemaState::ATTENDEE_IDENTITIES,
@@ -80,6 +81,67 @@ final class RegistrationMigrationRollbackTest extends IntegrationTestCase
         self::assertTrue($constraintExists());
         self::assertSame($before, SchemaState::check($this->app));
     }
+    public function test_attendance_only_migration_preserves_entry_and_refuses_retired_history(): void
+    {
+        $before = SchemaState::check($this->app);
+        $db = DB::connection('pgsql');
+        $migration = require database_path('migrations/'.SchemaState::ATTENDANCE_ONLY.'.php');
+        $db->beginTransaction();
+        try {
+            // Recreate the previous schema inside this disposable transaction.
+            $migration->down();
+            self::assertTrue($db->getSchemaBuilder()->hasTable('snack_claims'));
+            $now = now();
+            $admin = $db->table('users')->insertGetId(['name'=>'Local migration test','email'=>'attendance-migration@example.invalid','password'=>'inert','account_type'=>'super_admin','is_active'=>true,'email_verified_at'=>$now,'created_at'=>$now,'updated_at'=>$now]);
+            $edition = $db->table('congress_editions')->insertGetId(['edition_number'=>88,'year'=>2026,'title'=>'Historical attendance test','slug'=>'attendance-migration-test','status'=>'archived','is_current'=>false,'congress_date'=>'2026-12-15','created_at'=>$now,'updated_at'=>$now]);
+            $setting = $db->table('edition_settings')->insertGetId(['congress_edition_id'=>$edition,'version'=>1,'created_by'=>$admin,'created_at'=>$now,'updated_at'=>$now]);
+            $school = $db->table('institutions')->insertGetId(['name'=>'Historical test institution','is_active'=>true,'created_at'=>$now,'updated_at'=>$now]);
+            $reg = $db->table('registrations')->insertGetId(['public_id'=>(string)\Illuminate\Support\Str::uuid(),'reference_code'=>'ATT-IND-000001','congress_edition_id'=>$edition,'edition_setting_id'=>$setting,'institution_id'=>$school,'institution_name_snapshot'=>'Historical test institution','kind'=>'individual','source'=>'public','status'=>'approved','contact_name'=>'Historical attendee','contact_email'=>'historical@example.invalid','contact_number'=>'00000000000','participant_count'=>1,'paid_slots'=>1,'unit_fee_centavos'=>50000,'gross_centavos'=>50000,'amount_due_centavos'=>50000,'pricing_snapshot'=>'{}','submitted_at'=>$now,'reviewed_by'=>$admin,'reviewed_at'=>$now,'approved_at'=>$now,'created_at'=>$now,'updated_at'=>$now]);
+            $person = $db->table('participants')->insertGetId(['public_id'=>(string)\Illuminate\Support\Str::uuid(),'participant_code'=>'ATT-IND-000001-01','registration_id'=>$reg,'slot_number'=>1,'occupant_version'=>1,'full_name'=>'Historical attendee','normalized_name'=>'historical attendee','email'=>'historical@example.invalid','contact_number'=>'00000000000','role'=>'faculty','fee_class'=>'paid','slot_fee_centavos'=>50000,'status'=>'active','created_at'=>$now,'updated_at'=>$now]);
+            $scan = ['congress_edition_id'=>$edition,'actor_user_id'=>$admin,'operation'=>'manual_check_in','result'=>'success','created_at'=>$now,'completed_at'=>$now,'response_metadata'=>'{"result":"success","checkpoint":"entry"}'];
+            $entry = $db->table('attendance_scan_requests')->insertGetId($scan+['request_id'=>(string)\Illuminate\Support\Str::uuid(),'request_fingerprint'=>str_repeat('a',64),'checkpoint'=>'entry']);
+            $record = ['public_id'=>(string)\Illuminate\Support\Str::uuid(),'congress_edition_id'=>$edition,'registration_id'=>$reg,'participant_id'=>$person,'occupant_version'=>1,'scan_request_id'=>$entry,'source'=>'manual','recorded_by'=>$admin,'checked_in_at'=>$now,'recorded_at'=>$now,'reason'=>'Historical attendance verification'];
+            $attendance = $db->table('attendance_records')->insertGetId($record);
+            $entryBefore = (array)$db->table('attendance_scan_requests')->where('id',$entry)->first();
+            unset($entryBefore['checkpoint']);
+            $attendanceBefore = (array)$db->table('attendance_records')->where('id',$attendance)->first();
+
+            $db->beginTransaction();
+            try {
+                $retired = $db->table('attendance_scan_requests')->insertGetId($scan+['request_id'=>(string)\Illuminate\Support\Str::uuid(),'request_fingerprint'=>str_repeat('b',64),'checkpoint'=>'am_snack']);
+                try {
+                    $migration->up();
+                    self::fail('Non-entry scan request must block removal.');
+                } catch (\RuntimeException $e) {
+                    self::assertStringContainsString('refusing removal',$e->getMessage());
+                }
+                $claim = array_replace($record,['public_id'=>(string)\Illuminate\Support\Str::uuid(),'scan_request_id'=>$retired,'checkpoint'=>'am_snack']);
+                $db->table('snack_claims')->insert($claim);
+                try {
+                    $migration->up();
+                    self::fail('Retired claim must block removal.');
+                } catch (\RuntimeException $e) {
+                    self::assertStringContainsString('refusing removal',$e->getMessage());
+                }
+                self::assertSame(1,$db->table('snack_claims')->count());
+                self::assertTrue($db->getSchemaBuilder()->hasColumn('attendance_scan_requests','checkpoint'));
+            } finally {
+                // Only local synthetic test rows are undone, never historical production rows.
+                $db->rollBack();
+            }
+
+            $migration->up();
+            self::assertFalse($db->getSchemaBuilder()->hasTable('snack_claims'));
+            self::assertFalse($db->getSchemaBuilder()->hasColumn('attendance_scan_requests','checkpoint'));
+            self::assertSame($entryBefore,(array)$db->table('attendance_scan_requests')->where('id',$entry)->first());
+            self::assertSame($attendanceBefore,(array)$db->table('attendance_records')->where('id',$attendance)->first());
+            self::assertSame(1,$db->table('attendee_identities')->where('participant_id',$person)->count());
+        } finally {
+            $db->rollBack();
+        }
+        self::assertSame($before,SchemaState::check($this->app));
+    }
+
     public function test_single_date_migration_preserves_confirmed_and_ambiguous_history(): void
     {
         $before = SchemaState::check($this->app);

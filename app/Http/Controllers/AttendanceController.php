@@ -17,7 +17,7 @@ final class AttendanceController extends Controller
         $e=$service->current();$user=$request->user();$checkpoint=$this->checkpoint($request);
         abort_unless($e?$user->can('mritcong.attendance.view',$e->id):$user->can('mritcong.admin'),403);
         $filters=\App\Services\ManagementList::filters($request,['camera','qr_image','keyboard_scanner','manual','correction']);
-        $rows=$e?\App\Services\ManagementList::apply(DB::table(IndividualAttendance::checkpointTable($checkpoint).' as a')->when($checkpoint!=='entry',fn($q)=>$q->where('a.checkpoint',$checkpoint))->join('participants as p','p.id','=','a.participant_id')->join('registrations as r','r.id','=','a.registration_id')
+        $rows=$e?\App\Services\ManagementList::apply(DB::table('attendance_records as a')->join('participants as p','p.id','=','a.participant_id')->join('registrations as r','r.id','=','a.registration_id')
             ->where('a.congress_edition_id',$e->id)->whereNull('a.voided_at')->orderByDesc('a.checked_in_at')->orderByDesc('a.id'),$filters,['p.full_name','r.reference_code','r.institution_name_snapshot'],'p.full_name','a.id',fn($q,$s)=>$q->where('a.source',$s))->paginate(25,['a.id','a.checked_in_at','a.source','p.full_name','r.reference_code','r.institution_name_snapshot'])->withQueryString():null;
         return Inertia::render('admin/attendance',['checkpoint'=>$checkpoint,'edition'=>$e?->title,'congressDate'=>$e?->congress_date,'open'=>$e?$service->open($e):false,'canScan'=>$e?$user->can('mritcong.attendance.manage',$e->id):false,'rows'=>$rows,'listFilters'=>$filters,'csrf'=>csrf_token()]);
     }

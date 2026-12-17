@@ -21,7 +21,7 @@
 | Share contact, token and lifetime checks | Prevent malformed input conversion and inconsistent validation. |
 | Serialize selected session-changing routes with 60-second lease / 10-second wait | Reduce overlapping form/session updates; timeout returns safe conflict response. Not a global concurrency guarantee. |
 | Recheck public challenge eligibility under current-edition lock | Reject stale/closed forms and changed evaluation/lookup authorization. |
-| Preserve retired snack routes and historical data | Existing entry-only rule; do not change business policy during verification. |
+| Phase 13 decision: disable retired snack operations | Superseded by Phase 24 R2: remove empty retired schema with a guarded forward migration; preserve attendance and refuse nonempty historical claims. |
 | Keep schema and locked dependencies | Targeted fixes; unrelated redesign and load work deferred. |
 
 ## Phase 14
@@ -70,3 +70,5 @@
 ## Phase 23 candidate decision
 
 Treat a pending approved-entry proposal as an attendee reservation within the same competition for all member-claiming paths under the existing edition lock. Share the preexisting amendment predicate rather than add state, schema or a new personnel step. Stale proposal reservations are released by an authorized final decline, not by silently editing/deleting a proposal. Maintain original approved entry and settlement hold boundaries. Extend existing tests and one synthetic scenario; no production maintenance now. Phase 24 consolidated manual acceptance remains last.
+
+- Phase 24 owner expressly accepts project-only migration without verified backup/recovery; the prior backup path remains available and preferred for real operations. Never falsely claim backup confirmation. Owner selected the currently empty 9th edition (ID 3) as a disposable demonstration only. Preserve all other editions and use explicit empty-target and configuration guards; add a demonstration label, never use that edition for genuine operations.

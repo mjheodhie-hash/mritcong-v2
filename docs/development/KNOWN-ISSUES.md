@@ -7,7 +7,7 @@
 - Certificate name preview is approximate and cannot guarantee PDF typography or placement. Check generated PDF, QR and name size on synthetic records. No change to server renderer or upload constraints.
 - Session locks cover listed routes sharing a session with a finite lease. Separate-session approval/capacity races still rely on database guards. Phase 15 must test operational volume and saturation.
 - Report selection limit 50 IDs, XLSX cap 10,000 and printable cap 2,000 require analytics/performance review. No increase without tests. No new export behavior in Phase 14.
-- Historical snack checkpoint operations remain disabled. No changes to that policy.
+- Entry attendance only. Phase 24 R2 removes the unused snack table/checkpoint column if universally empty; any retained snack/non-entry history must be reviewed before release.
 - Legacy QA/Resend cleanup requires Phase 16 audit. No production recipient allowlist required. Preserve existing operational mail safeguards.
 - Source reconstruction from sanitized Phase 11 archive + Phase 12/13 patches omits some actual committed binary fixtures and .npmrc. User's complete exact Git commit remains authoritative. Full PHP 8.5/Pest/Blade/PostgreSQL, TypeScript type check, frontend build and real browser rendering are pending in the user's environment; offline tests and syntax checks are not equivalents.
 
@@ -55,3 +55,5 @@ Owner reports successful guarded recovery, concurrent probe cleanup, complete tr
 ## Phase 23 follow-up
 
 Phase 22 actual runtime gates passed locally. Source review identified that ordinary entry submission and pending roster correction did not enforce the same pending approved-proposal attendee reservation as the amendment paths. Phase 23 shares the predicate under the existing edition lock, with targeted conflict and retry regression. Expected actual runtime checks pending. The bulk stale preview and amendment rollback assertions are separate transactional requests, not new simultaneous HTTP/worker evidence for those paths. True simultaneous bulk/competition HTTP, device/accessibility, verified actual PDF/inbox/provider/storage behavior, backup/restore and final owner sign-off remain explicit Phase 24 acceptance gates. No automated settlement release for declined paid amendments, fee reductions, refunds or legacy unverified contacts. Prior Phase 20 production migration remains outstanding.
+
+- Owner chose to waive verified production backup/restore for this project. Recovery cannot be assured if the migration fails; no evidence of data recovery exists. Normal operational use should not adopt this exception. Current-edition demonstration provisioning and actual SQL verification/manual acceptance remain pending; no synthetic certificates or real contact details are included.

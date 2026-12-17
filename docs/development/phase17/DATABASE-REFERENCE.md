@@ -1,3 +1,5 @@
+> Historical Phase 17 schema snapshot. Phase 24 R2 supersedes the snack table and checkpoint column, if empty, and adds competition amendments. See [current release](../phase24/REVISED-RELEASE.md). The accompanying Phase 17 diagram also represents this historical checkpoint.
+
 # Database reference and editable ERD
 
 Baseline: 26 repository migrations at Phase 16. The following is a source-derived inventory of **58 explicitly created tables** (plus Laravel-managed migrations ledger). It is not a live schema introspection or a claim about the exact count of all Supabase schemas. The diagrams group entities by domain, show selected intra-domain declared foreign-key relationships and use child → parent arrows. Some foreign keys are optional or composite, and multiple columns/constraints may connect the same pair; arrows do not assert precise cardinality. Cross-domain and self relationships are listed below. PostgreSQL schema, checks, indexes, triggers and complete migration code are authoritative. Diagram nodes show primary keys and role, not all columns.

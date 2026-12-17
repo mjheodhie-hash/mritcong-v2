@@ -54,22 +54,26 @@ unset MRITCONG_PREVIEW_PASSWORD MRITCONG_DB_CA_PEM
 mkdir -p storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs bootstrap/cache
 chown -R www-data:www-data storage bootstrap/cache
 chmod 750 storage/app/private
-# Ordinary startup never migrates. Explicit, restricted release operation only.
-case "${MRITCONG_RELEASE_MIGRATION:-}" in
-    '') ;;
-    apply-27-after-backup)
-        [[ "${MRITCONG_PUBLIC_ACCESS:-false}" == false && -z "$mail_queue" ]] || fail 'Restrict public access and disable Brevo before migration.'
-        runuser -u www-data -- php deploy/release-migrations.php --apply --backup-confirmed
-        ;;
-    *) fail 'Unknown release migration instruction.' ;;
-esac
-# No seed, key generation or automatic outbox recovery on startup.
 # Use the same privilege drop and HOME for preflight and the actual worker.
 # A missing environment must not silently turn an explicitly enabled deployment off.
 app_php() {
     setpriv --reuid=www-data --regid=www-data --init-groups -- \
         env HOME=/var/www USER=www-data LOGNAME=www-data php "$@"
 }
+# Ordinary startup never migrates. Explicit, restricted release operation only.
+case "${MRITCONG_RELEASE_MIGRATION:-}" in
+    '') ;;
+    apply-28-after-backup|apply-28-without-backup)
+        [[ "${MRITCONG_PUBLIC_ACCESS:-false}" == false && -z "$mail_queue" ]] || fail 'Restrict public access and disable Brevo before migration.'
+        release_confirmation=--backup-confirmed
+        if [[ "${MRITCONG_RELEASE_MIGRATION}" == apply-28-without-backup ]]; then
+            release_confirmation=--no-backup-risk-accepted
+        fi
+        app_php deploy/release-migrations.php --apply "$release_confirmation"
+        ;;
+    *) fail 'Unknown release migration instruction.' ;;
+esac
+# No seed, key generation or automatic outbox recovery on startup.
 app_php deploy/preflight.php "--expect-mail=$expected_mail"
 
 # Ensure Apache uses only the PHP-compatible MPM.

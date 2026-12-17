@@ -27,7 +27,7 @@ try {
         $result = $db->transaction(function () use ($app,$db,$upgrade,$recover) {
             $db->statement("SET LOCAL lock_timeout = '5s'");
             $tables = SchemaState::tables($app);
-            if ($recover ? !in_array(count($tables), [55,60], true) : count($tables) !== ($upgrade?55:60)) throw new RuntimeException('Unexpected table inventory.');
+            if ($recover ? !in_array(count($tables), [55,59], true) : count($tables) !== ($upgrade?55:59)) throw new RuntimeException('Unexpected table inventory.');
             foreach ($tables as $table) {
                 if (!preg_match('/\A[a-z][a-z0-9_]*\z/D',$table)) throw new RuntimeException('Unexpected table name.');
             }
@@ -39,7 +39,7 @@ try {
             // A full candidate ledger and empty tables are required before rollback.
             // Any mismatch throws before DDL, rather than attempting a reset.
             SchemaState::check($app,$upgrade);
-            $names=[SchemaState::SINGLE_DAY,SchemaState::FREE_REGISTRATION,SchemaState::PREFERRED_NAME,SchemaState::DELIVERY_VERIFICATION,SchemaState::DELIVERY_CORRECTION,SchemaState::REGISTRATION_EMAIL,SchemaState::EVALUATION_EMAIL,SchemaState::PERSONAL_BULK_QR,SchemaState::TRACKING_EMAIL,SchemaState::STRUCTURED_DETAILS,SchemaState::AUTOMATIC_REGISTRATION,SchemaState::ATTENDEE_IDENTITIES,SchemaState::SNACK_CLAIMS,SchemaState::COMPETITION_AMENDMENTS];
+            $names=[SchemaState::SINGLE_DAY,SchemaState::FREE_REGISTRATION,SchemaState::PREFERRED_NAME,SchemaState::DELIVERY_VERIFICATION,SchemaState::DELIVERY_CORRECTION,SchemaState::REGISTRATION_EMAIL,SchemaState::EVALUATION_EMAIL,SchemaState::PERSONAL_BULK_QR,SchemaState::TRACKING_EMAIL,SchemaState::STRUCTURED_DETAILS,SchemaState::AUTOMATIC_REGISTRATION,SchemaState::ATTENDEE_IDENTITIES,SchemaState::SNACK_CLAIMS,SchemaState::COMPETITION_AMENDMENTS,SchemaState::ATTENDANCE_ONLY];
             foreach ($upgrade?$names:array_reverse($names) as $name) {
                 $migration = require database_path('migrations/'.$name.'.php');
                 if ($upgrade) {

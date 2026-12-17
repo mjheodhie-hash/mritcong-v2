@@ -8,7 +8,7 @@ Phase 16 is committed, synchronized and deployed. Its consolidated hosted manual
 - Phase 13 manual smoke tests passed, but they are not Phase 14 acceptance. Actual camera, PDF fidelity, accessibility, browser/email clients and large parallel workloads remain to be exercised.
 - Production: Railway Apache Docker, Supabase PostgreSQL, private volume, Laravel 13/PHP 8.5, React/Inertia, Tailwind, Brevo API. Phase 12 sender authorization and controlled password reset inbox receipt were confirmed; delivery webhook receipt was not established.
 - Keep `MRITCONG_PUBLIC_ACCESS=true`, credentials, TLS, volume and cutoff `2026-12-05T22:57:28Z`. Dedicated delivery uses the actual eligible recipient derived from the workflow. No `MRITCONG_QA_RECIPIENTS` at any phase or normal future edition operation. Generic mailer remains array; reserved example/test domains are blocked in production.
-- Entry attendance only; historical snack data remains, snack operations disabled.
+- Entry attendance only; Phase 24 R2 removes the retired snack table and checkpoint column only when all historical snack/non-entry scan counts are zero. Immutable audit history is retained.
 
 ## Phase 15 completed
 
@@ -49,3 +49,7 @@ Phase 21 R2 is locally committed at `9729e8fdb4adb50829f2ab164add5bb9476aaff2` (
 ## Latest checkpoint — Phase 22 actual and Phase 23 candidate
 
 Phase 22 locally committed at `e5f1fd9647a88bec9047bbc295428cb9d0297d37`, branch clean and ahead four, 291/10,470 actual owner-reported with full restore/build/concurrency/presentation gates. Phase 23 candidate fixes pending competition amendment reservation consistency across member-claiming routes and adds conflict, stale capacity and atomic decision-failure assertions. No migration or dependency changes, actual runtime result pending. Planned last development phase; unresolved runtime failures must still be fixed. Phase 24 is coordinated release and single consolidated manual acceptance. Last verified production remains Phase 18; Phase 20 migration and authorized consistent backup/recovery evidence required before releasing this branch. Read [final technical assurance](phase23/FINAL-TECHNICAL-ASSURANCE.md) and [final acceptance](phase23/FINAL-ACCEPTANCE.md).
+
+## Phase 23 actual and revised Phase 24 candidate
+
+Owner confirmed 292 Pest tests / 10,688 assertions and clean local Phase 23 commit `36aabaf5f375518cf6f360afc61541a51a2285e6`. Source readiness passed; hosted restricted Phase 18 private-volume archive was prepared but database backup/restore did not complete. Owner declined further backup/recovery for the project and accepts the risk. Revised attendance-only [Phase 24 release](phase24/REVISED-RELEASE.md) adds explicit no-backup acceptance (not backup-confirmed), stricter migration safeguards, guarded fictional current-edition SQL and isolated tests. Owner confirmed edition ID 3 is empty and authorized its disposable demonstration use only; never mix demonstration and genuine records. No hosted migration, production seed, synchronization or manual sign-off yet.

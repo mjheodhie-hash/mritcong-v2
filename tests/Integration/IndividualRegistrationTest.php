@@ -820,7 +820,7 @@ final class IndividualRegistrationTest extends IntegrationTestCase
         $snack=['token'=>$token,'source'=>'keyboard_scanner','request_id'=>(string)\Illuminate\Support\Str::uuid(),'checkpoint'=>'am_snack'];
         $this->postJson($url,$snack)->assertUnprocessable();
         $this->postJson($url,array_replace($snack,['checkpoint'=>'pm_snack']))->assertUnprocessable();
-        $this->assertDatabaseCount('snack_claims',0);
+        $this->assertFalse(DB::getSchemaBuilder()->hasTable('snack_claims'));$this->assertFalse(DB::getSchemaBuilder()->hasColumn('attendance_scan_requests','checkpoint'));
         $this->assertDatabaseCount('attendance_records',1);
         $p=DB::table('participants')->where('registration_id',$r->id)->sole();
         $search='/manage/attendance/manual-search';$manual='/manage/attendance/manual';

@@ -1,16 +1,17 @@
 <?php
-// Explicit, additive 26 -> 27 release migration. Never wipe, seed or reset data.
+// Explicit 26 -> 28 release: additive amendments and guarded removal of empty retired tracking.
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Facades\DB;
 
+require __DIR__.'/release-intent.php';
 require __DIR__.'/../vendor/autoload.php';
 $app = require __DIR__.'/../bootstrap/app.php';
 try {
     $kernel = $app->make(Kernel::class);
     $kernel->bootstrap();
     $args = array_slice($argv, 1);
-    if ($args !== [] && $args !== ['--apply','--backup-confirmed']) throw new RuntimeException('Use no arguments for plan, or --apply --backup-confirmed after verified backup.');
-    $apply = $args !== [];
+    $intent = mritcongReleaseIntent($args, app()->environment(), getenv('MRITCONG_RELEASE_MIGRATION'));
+    $apply = $intent !== 'plan';
     $db = config('database.connections.pgsql');
     if (config('database.default') !== 'pgsql' || !empty($db['url']) || config('queue.default') !== 'database') throw new RuntimeException('Explicit PostgreSQL variables and database queue required.');
     if (app()->isProduction()) {
@@ -19,25 +20,40 @@ try {
     } elseif (app()->environment('local')) {
         if (!in_array($db['host'],['127.0.0.1','localhost'],true) || !preg_match('/\Amritcong(?:_dev|_local)?\z/D',(string)$db['database']) || config('mail.default') !== 'array') throw new RuntimeException('Expected ordinary local MRITCONG database, not demo, test or hosted database.');
     } else throw new RuntimeException('Unexpected application environment.');
+    if ($intent === 'no-backup') {
+        echo "Owner accepted a project migration without a verified backup; recovery has NOT been verified.\n";
+    }
     $conn=DB::connection('pgsql');
     $identity=$conn->selectOne('select current_database() as name, current_user as owner, host(inet_server_addr()) as host');
     if ($identity->name !== $db['database']) throw new RuntimeException('Database identity mismatch.');
     if (app()->environment('local') && !in_array($identity->host,['127.0.0.1','::1'],true)) throw new RuntimeException('Local database is not on loopback.');
     $expected=array_map(fn($f)=>basename($f,'.php'),glob(database_path('migrations/*.php')));sort($expected);
-    $pendingNames=['2026_12_16_200000_create_competition_amendments'];
-    if(count($expected)!==27 || array_slice($expected,26)!==$pendingNames) throw new RuntimeException('Unexpected source migration inventory.');
+    $pendingNames=['2026_12_16_200000_create_competition_amendments','2026_12_17_100000_remove_retired_snack_tracking'];
+    if(count($expected)!==28 || array_slice($expected,26)!==$pendingNames) throw new RuntimeException('Unexpected source migration inventory.');
     $run=function()use($conn,$expected,$pendingNames,$apply,$kernel){
-        if($apply)$conn->statement('SELECT pg_advisory_xact_lock(260613, 27)');
-        else $conn->statement('SET TRANSACTION READ ONLY');
+        if($apply){
+            $conn->statement("SET LOCAL lock_timeout = '5s'");
+            $conn->statement('SELECT pg_advisory_xact_lock(260613, 27)');
+        } else $conn->statement('SET TRANSACTION READ ONLY');
         $actual=$conn->table('migrations')->orderBy('migration')->pluck('migration')->all();
-        if($actual===$expected){echo "All 27 migrations already applied.\n";return;}
+        if($actual===$expected){if(!$conn->getSchemaBuilder()->hasTable('competition_amendments') || $conn->getSchemaBuilder()->hasTable('snack_claims') || $conn->getSchemaBuilder()->hasColumn('attendance_scan_requests','checkpoint'))throw new RuntimeException('Migration ledger and amendment table disagree.');echo "All 28 migrations already applied.\n";return;}
         if($actual!==array_slice($expected,0,26))throw new RuntimeException('Expected exact 26 migration history; partial or unknown state requires review.');
-        echo "Matched exact 26 migrations. One additive migration pending:\n".implode("\n",$pendingNames)."\n";
+        echo "Matched exact 26 migrations. Two migrations pending: additive amendments and removal of empty retired tracking:\n".implode("\n",$pendingNames)."\n";
+        if (!$conn->getSchemaBuilder()->hasTable('snack_claims') || !$conn->getSchemaBuilder()->hasColumn('attendance_scan_requests','checkpoint')
+            || $conn->table('snack_claims')->exists() || $conn->table('attendance_scan_requests')->where('checkpoint','<>','entry')->exists()) {
+            throw new RuntimeException('Retired tracking history or unexpected schema; no removal permitted.');
+        }
         if(!$apply){echo "Read-only plan complete. No schema or records changed.\n";return;}
+        if(app()->isProduction() && ($conn->table('jobs')->exists() ||
+            $conn->table('email_messages')->whereIn('status',['pending','sending','retry_wait','uncertain'])->exists() ||
+            $conn->table('users')->where('account_type','super_admin')->where('is_active',true)->whereNotNull('email_verified_at')->count() !== 1 ||
+            $conn->getSchemaBuilder()->hasTable('competition_amendments'))) {
+            throw new RuntimeException('Production queue, administrator or schema guard failed.');
+        }
         if($kernel->call('migrate',['--database'=>'pgsql','--force'=>true])!==0)throw new RuntimeException('Migration command failed.');
         if($conn->table('migrations')->orderBy('migration')->pluck('migration')->all()!==$expected)throw new RuntimeException('Migration inventory differs after upgrade.');
-        if(!$conn->getSchemaBuilder()->hasTable('competition_amendments'))throw new RuntimeException('Amendment table missing after upgrade.');
-        echo "All 27 migrations applied and inventory checked.\n";
+        if(!$conn->getSchemaBuilder()->hasTable('competition_amendments') || $conn->getSchemaBuilder()->hasTable('snack_claims') || $conn->getSchemaBuilder()->hasColumn('attendance_scan_requests','checkpoint'))throw new RuntimeException('Post-upgrade attendance-only or amendment schema mismatch.');
+        echo "All 28 migrations applied and inventory checked.\n";
     };
     $conn->transaction($run);
 } catch(Throwable $e) {

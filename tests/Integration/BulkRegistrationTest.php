@@ -132,7 +132,7 @@ final class BulkRegistrationTest extends IntegrationTestCase
         $snapshot=[];
         foreach (['registrations','participants','participant_revisions','attendee_identities',
             'qr_credentials','participant_access_credentials','registration_files','registration_policy_acknowledgments',
-            'payment_claims','payment_allocations','attendance_records','snack_claims','evaluation_submissions',
+            'payment_claims','payment_allocations','attendance_records','evaluation_submissions',
             'evaluation_answers','certificates'] as $table) {
             $snapshot[$table]=DB::table($table)->orderBy('id')->get()->all();
         }
@@ -470,7 +470,7 @@ final class BulkRegistrationTest extends IntegrationTestCase
         // Former snack endpoints must refuse non-entry operations.
         $this->postJson('/manage/attendance/group-roster',['token'=>$token,'checkpoint'=>'am_snack'])->assertUnprocessable();
         $this->postJson('/manage/attendance/scan',array_replace($scan,['checkpoint'=>'pm_snack']))->assertUnprocessable();
-        $this->assertDatabaseCount('snack_claims',0);$this->assertDatabaseCount('attendance_records',2);
+        $this->assertFalse(DB::getSchemaBuilder()->hasTable('snack_claims'));$this->assertFalse(DB::getSchemaBuilder()->hasColumn('attendance_scan_requests','checkpoint'));$this->assertDatabaseCount('attendance_records',2);
         $this->get('/manage/attendee-status?kind=bulk')->assertOk()->assertInertia(fn($page)=>$page->where('summary.present',2)->missing('summary.am_snack')->missing('summary.pm_snack'));
         $blocked=$payload;$blocked['replacements']=[array_replace($changes[0],['version'=>$after[0]->occupant_version,'revision'=>(int)DB::table('participant_revisions')->where('participant_id',$after[0]->id)->max('revision_number'),'full_name'=>'TEST ONLY blocked replacement','email'=>null])];$this->postJson($subUrl,$blocked)->assertUnprocessable();
         $this->get('/manage/attendee-status?kind=bulk&list_search='.urlencode($r->reference_code))->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',4)->where('summary.present',2));
