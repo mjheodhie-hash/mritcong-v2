@@ -20,7 +20,6 @@ class CompetitionVersion extends MritcongModel
             'max_members' => 'integer',
             'coach_required' => 'boolean',
             'fee_centavos' => 'integer',
-            'entry_capacity' => 'integer',
             'registration_opens_at' => 'immutable_datetime',
             'registration_closes_at' => 'immutable_datetime',
             'starts_at' => 'immutable_datetime',

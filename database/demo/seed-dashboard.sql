@@ -77,6 +77,10 @@ BEGIN
        OR to_regclass('public.competition_attendee_identities') IS NOT NULL
        OR to_regclass('public.email_attachments') IS NOT NULL
        OR to_regclass('public.job_batches') IS NOT NULL
+       OR to_regclass('public.evaluation_access_extensions') IS NOT NULL
+       OR EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public'
+           AND ((table_name='competition_versions' AND column_name='entry_capacity')
+             OR (table_name='evaluation_submissions' AND column_name='evaluation_access_extension_id')))
        OR NOT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='competition_members' AND column_name='attendee_identity_id')
        OR EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='attendance_scan_requests' AND column_name='checkpoint')
        OR (SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='participants'
@@ -121,8 +125,7 @@ BEGIN
         JOIN public.competitions co ON co.id=cv.competition_id AND co.congress_edition_id=cv.congress_edition_id
         WHERE co.id=1 AND co.congress_edition_id=edition_id AND co.is_active AND cv.status='published'
         AND cv.title='Regional IT Quiz Bowl' AND cv.format='team' AND cv.min_members=3 AND cv.max_members=3
-        AND cv.coach_mode='separate' AND cv.coach_required AND cv.fee_centavos=fee AND cv.fee_basis='per_entry'
-        AND cv.entry_capacity IS NULL;
+        AND cv.coach_mode='separate' AND cv.coach_required AND cv.fee_centavos=fee AND cv.fee_basis='per_entry';
     IF contest_id IS NULL OR (SELECT count(*) FROM public.competitions co JOIN public.competition_versions cv
         ON cv.competition_id=co.id WHERE co.congress_edition_id=edition_id AND co.is_active AND cv.status='published')<>1 THEN
         RAISE EXCEPTION 'Published competition configuration changed.';

@@ -50,11 +50,6 @@ class EvaluationVersion extends MritcongModel
         return $this->hasMany(EvaluationQuestion::class, 'evaluation_version_id', 'id');
     }
 
-    public function evaluationAccessExtensions(): HasMany
-    {
-        return $this->hasMany(EvaluationAccessExtension::class, 'evaluation_version_id', 'id');
-    }
-
     public function evaluationSubmissions(): HasMany
     {
         return $this->hasMany(EvaluationSubmission::class, 'evaluation_version_id', 'id');

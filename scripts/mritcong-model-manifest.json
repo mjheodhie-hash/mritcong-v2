@@ -82,11 +82,6 @@
         "table": "evaluation_versions",
         "foreign": "congress_edition_id"
       },
-      "evaluationAccessExtensions": {
-        "type": "HasMany",
-        "table": "evaluation_access_extensions",
-        "foreign": "congress_edition_id"
-      },
       "evaluationSubmissions": {
         "type": "HasMany",
         "table": "evaluation_submissions",
@@ -772,11 +767,6 @@
         "table": "registration_policy_acknowledgments",
         "foreign": "registration_id"
       },
-      "evaluationAccessExtensions": {
-        "type": "HasMany",
-        "table": "evaluation_access_extensions",
-        "foreign": "registration_id"
-      },
       "evaluationSubmissions": {
         "type": "HasMany",
         "table": "evaluation_submissions",
@@ -860,11 +850,6 @@
       "participantRevisions": {
         "type": "HasMany",
         "table": "participant_revisions",
-        "foreign": "participant_id"
-      },
-      "evaluationAccessExtensions": {
-        "type": "HasMany",
-        "table": "evaluation_access_extensions",
         "foreign": "participant_id"
       },
       "evaluationSubmissions": {
@@ -1251,11 +1236,6 @@
         "table": "evaluation_questions",
         "foreign": "evaluation_version_id"
       },
-      "evaluationAccessExtensions": {
-        "type": "HasMany",
-        "table": "evaluation_access_extensions",
-        "foreign": "evaluation_version_id"
-      },
       "evaluationSubmissions": {
         "type": "HasMany",
         "table": "evaluation_submissions",
@@ -1330,63 +1310,6 @@
       }
     }
   },
-  "EvaluationAccessExtension": {
-    "table": "evaluation_access_extensions",
-    "columns": [
-      "id",
-      "congress_edition_id",
-      "registration_id",
-      "participant_id",
-      "occupant_version",
-      "evaluation_version_id",
-      "granted_by",
-      "granted_at",
-      "expires_at",
-      "reason",
-      "revoked_at",
-      "revoked_by",
-      "revocation_reason"
-    ],
-    "timestamps": false,
-    "key": "id",
-    "relations": {
-      "grantedBy": {
-        "type": "BelongsTo",
-        "table": "users",
-        "foreign": "granted_by"
-      },
-      "revokedBy": {
-        "type": "BelongsTo",
-        "table": "users",
-        "foreign": "revoked_by"
-      },
-      "registration": {
-        "type": "BelongsTo",
-        "table": "registrations",
-        "foreign": "registration_id"
-      },
-      "participant": {
-        "type": "BelongsTo",
-        "table": "participants",
-        "foreign": "participant_id"
-      },
-      "evaluationVersion": {
-        "type": "BelongsTo",
-        "table": "evaluation_versions",
-        "foreign": "evaluation_version_id"
-      },
-      "congressEdition": {
-        "type": "BelongsTo",
-        "table": "congress_editions",
-        "foreign": "congress_edition_id"
-      },
-      "evaluationSubmissions": {
-        "type": "HasMany",
-        "table": "evaluation_submissions",
-        "foreign": "evaluation_access_extension_id"
-      }
-    }
-  },
   "EvaluationSubmission": {
     "table": "evaluation_submissions",
     "columns": [
@@ -1400,7 +1323,6 @@
       "attendance_record_id",
       "evaluation_version_id",
       "participant_access_credential_id",
-      "evaluation_access_extension_id",
       "submitted_at",
       "voided_at",
       "voided_by",
@@ -1438,11 +1360,6 @@
         "type": "BelongsTo",
         "table": "participant_access_credentials",
         "foreign": "participant_access_credential_id"
-      },
-      "evaluationAccessExtension": {
-        "type": "BelongsTo",
-        "table": "evaluation_access_extensions",
-        "foreign": "evaluation_access_extension_id"
       },
       "congressEdition": {
         "type": "BelongsTo",
@@ -1861,7 +1778,6 @@
       "coach_required",
       "fee_centavos",
       "fee_basis",
-      "entry_capacity",
       "registration_opens_at",
       "registration_closes_at",
       "starts_at",

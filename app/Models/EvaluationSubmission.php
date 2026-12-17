@@ -22,7 +22,6 @@ class EvaluationSubmission extends MritcongModel
             'attendance_record_id' => 'integer',
             'evaluation_version_id' => 'integer',
             'participant_access_credential_id' => 'integer',
-            'evaluation_access_extension_id' => 'integer',
             'submitted_at' => 'immutable_datetime',
             'voided_at' => 'immutable_datetime',
             'voided_by' => 'integer',
@@ -57,11 +56,6 @@ class EvaluationSubmission extends MritcongModel
     public function participantAccessCredential(): BelongsTo
     {
         return $this->belongsTo(ParticipantAccessCredential::class, 'participant_access_credential_id', 'id');
-    }
-
-    public function evaluationAccessExtension(): BelongsTo
-    {
-        return $this->belongsTo(EvaluationAccessExtension::class, 'evaluation_access_extension_id', 'id');
     }
 
     public function congressEdition(): BelongsTo

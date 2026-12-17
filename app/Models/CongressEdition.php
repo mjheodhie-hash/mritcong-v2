@@ -80,11 +80,6 @@ class CongressEdition extends MritcongModel
         return $this->hasMany(EvaluationVersion::class, 'congress_edition_id', 'id');
     }
 
-    public function evaluationAccessExtensions(): HasMany
-    {
-        return $this->hasMany(EvaluationAccessExtension::class, 'congress_edition_id', 'id');
-    }
-
     public function evaluationSubmissions(): HasMany
     {
         return $this->hasMany(EvaluationSubmission::class, 'congress_edition_id', 'id');

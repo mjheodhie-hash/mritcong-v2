@@ -66,4 +66,4 @@ Phase 25: attendee IDs are not secret. Verified contacts can attempt unauthorize
 
 ## Phase 26 — database consolidation
 
-56 tables is intentionally not an arbitrary minimum. Live production may contain unexpected historical retired-table rows; consolidation must refuse, not discard. Full catalog ERD and live workflow validation remain pending.
+55 tables is intentionally not an arbitrary minimum. Live production may contain unexpected historical retired-table rows; consolidation must refuse, not discard. Full catalog ERD and live workflow validation remain pending.

@@ -54,7 +54,7 @@ final class SchemaState
             'competition_amendments', 'competition_members', 'competition_payment_allocations', 'competition_payment_claims', 'competition_policy_acknowledgments',
             'competition_registrations', 'competition_submissions', 'competition_versions', 'competitions', 'congress_editions',
             'edition_institutions', 'edition_memberships', 'edition_payment_methods', 'edition_schedule_items', 'edition_settings',
-            'email_delivery_attempts', 'email_messages', 'email_template_versions', 'evaluation_access_extensions', 'evaluation_answers',
+            'email_delivery_attempts', 'email_messages', 'email_template_versions', 'evaluation_answers',
             'evaluation_question_groups', 'evaluation_questions', 'evaluation_submissions', 'evaluation_versions', 'failed_jobs',
             'institutions', 'jobs', 'migrations', 'participant_access_credentials', 'participant_revisions',
             'participants', 'password_reset_tokens', 'payment_allocations', 'payment_claims', 'payment_transactions',
@@ -65,11 +65,12 @@ final class SchemaState
         $sortedTables = $tables; sort($sortedTables, SORT_STRING);
         if (!$legacy && $sortedTables !== $finalTables) throw new RuntimeException('Exact Phase 26 public table names differ.');
         $schema = $db->getSchemaBuilder();
-        if (count($tables) !== ($legacy?55:56) || array_diff($required, $tables) || !$schema->hasColumn('users', 'session_generation')) {
+        if (count($tables) !== 55 || array_diff($required, $tables) || !$schema->hasColumn('users', 'session_generation')) {
             throw new RuntimeException('Required integration tables or session-generation column missing.');
         }
         foreach (['attendee_identities','competition_amendments'] as $table) if ($schema->hasTable($table) === $legacy) throw new RuntimeException('Unexpected attendee identity schema.');
-        foreach (['job_batches','email_attachments'] as $table) if ($schema->hasTable($table) !== $legacy) throw new RuntimeException('Unexpected retired table: '.$table);
+        foreach (['job_batches','email_attachments','evaluation_access_extensions'] as $table) if ($schema->hasTable($table) !== $legacy) throw new RuntimeException('Unexpected retired table: '.$table);
+        if ($schema->hasColumn('evaluation_submissions','evaluation_access_extension_id') !== $legacy || $schema->hasColumn('competition_versions','entry_capacity') !== $legacy) throw new RuntimeException('Unexpected retired columns.');
         if ($schema->hasTable('competition_attendee_identities')) throw new RuntimeException('Redundant competition identity table still exists.');
         foreach (['attendee_identity_id','identity_linked_at','legacy_competition_identity_id','legacy_competition_code'] as $column) {
             if ($schema->hasColumn('competition_members',$column) === $legacy) throw new RuntimeException('Unexpected consolidated identity schema.');

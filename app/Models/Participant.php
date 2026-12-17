@@ -43,11 +43,6 @@ class Participant extends MritcongModel
         return $this->hasMany(ParticipantRevision::class, 'participant_id', 'id');
     }
 
-    public function evaluationAccessExtensions(): HasMany
-    {
-        return $this->hasMany(EvaluationAccessExtension::class, 'participant_id', 'id');
-    }
-
     public function evaluationSubmissions(): HasMany
     {
         return $this->hasMany(EvaluationSubmission::class, 'participant_id', 'id');

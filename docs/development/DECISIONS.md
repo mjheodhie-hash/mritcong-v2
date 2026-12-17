@@ -82,3 +82,7 @@ Phase 25 R4: preserve legacy participants and use one-use, no-fixed-expiry inbox
 ## Phase 26 — database consolidation
 
 Consolidate competition membership identity into competition_members, preserve previous code/id/time/FK, use original congress attendee IDs for new membership. Drop job_batches and email_attachments only when empty. Preserve independent payment, privacy and historical evidence.
+
+Phase 26 R2: retire unused manual evaluation exceptions only with empty history, preserve prior competition entry limits in append-only system audit evidence, remove active per-competition entry capacity, and retain distinct active payment and consent constraints.
+
+R3 delivers the same additional retirement design as R2, but as a delta from the locally committed and not deployed original Phase 26. The existing unpublished migration is revised rather than adding a redundant production migration.

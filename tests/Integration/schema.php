@@ -27,12 +27,12 @@ try {
         $result = $db->transaction(function () use ($app,$db,$upgrade,$recover) {
             $db->statement("SET LOCAL lock_timeout = '5s'");
             $tables = SchemaState::tables($app);
-            if ($recover ? !in_array(count($tables), [55,56], true) : count($tables) !== ($upgrade?55:56)) throw new RuntimeException('Unexpected table inventory.');
+            if (count($tables) !== 55) throw new RuntimeException('Unexpected table inventory.');
             foreach ($tables as $table) {
                 if (!preg_match('/\A[a-z][a-z0-9_]*\z/D',$table)) throw new RuntimeException('Unexpected table name.');
             }
             $db->statement('LOCK TABLE '.implode(', ',array_map(fn ($name) => '"public"."'.$name.'"',$tables)).' IN ACCESS EXCLUSIVE MODE');
-            if ($recover && count($tables) === 55) {
+            if ($recover && $db->table('migrations')->orderBy('migration')->pluck('migration')->all() === SchemaState::expectedMigrations(true)) {
                 // Already restored: require the exact original empty checkpoint.
                 return SchemaState::check($app,true);
             }

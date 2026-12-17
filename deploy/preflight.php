@@ -70,13 +70,14 @@ try {
         if (!$schema->hasTable('competition_amendments') || $schema->hasTable('snack_claims') || $schema->hasColumn('attendance_scan_requests','checkpoint') || !$schema->hasColumn('participants','bulk_verification_required') || !$schema->hasColumn('participants','bulk_email_verified_at') || !$schema->hasColumn('participants','bulk_email_token_hash')) {
             stopDeployment('attendance-only, competition amendment or bulk verification schema does not match this release');
         }
-        foreach (['competition_attendee_identities','email_attachments','job_batches'] as $table) {
+        foreach (['competition_attendee_identities','email_attachments','job_batches','evaluation_access_extensions'] as $table) {
             if ($schema->hasTable($table)) stopDeployment('retired table remains after consolidation');
         }
         foreach (['attendee_identity_id','identity_linked_at','legacy_competition_identity_id','legacy_competition_code'] as $column) {
             if (!$schema->hasColumn('competition_members',$column)) stopDeployment('consolidated identity schema missing');
         }
-        if (DB::table('pg_catalog.pg_tables')->where('schemaname','public')->count() !== 56) stopDeployment('unexpected public table inventory');
+        if (DB::table('pg_catalog.pg_tables')->where('schemaname','public')->count() !== 55) stopDeployment('unexpected public table inventory');
+        if ($schema->hasColumn('evaluation_submissions','evaluation_access_extension_id') || $schema->hasColumn('competition_versions','entry_capacity')) stopDeployment('retired columns remain');
         $admins = DB::table('users')->where('account_type', 'super_admin')->where('is_active', true)->whereNotNull('email_verified_at')->count();
         if ($admins !== 1 || !app(\App\Services\PersonnelPrivacy::class)->current()) stopDeployment('verified active administrator or valid published personnel privacy notice missing');
         if ($mail) {

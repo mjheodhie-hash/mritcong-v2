@@ -63,4 +63,10 @@ Phase 25: revised competition integration provider tests cover attendee IDs, ver
 
 ## Phase 26 — database consolidation
 
-Phase 26 requires full existing unit/integration/concurrency/Blade/build/types/browser fixture gates. Added populated Phase 25 upgrade with match of legacy identities and business facts, occupied retired-table refusal, tamper and rollback refusal, exact 56 table inventory and fresh 30-ledger seed. Actual workstation results pending.
+Phase 26 requires full existing unit/integration/concurrency/Blade/build/types/browser fixture gates. Added populated Phase 25 upgrade with match of legacy identities and business facts, occupied retired-table refusal, tamper and rollback refusal, exact 55 table inventory and fresh 30-ledger seed. Actual workstation results pending.
+
+R2 additionally verifies refusal of occupied evaluation extension history, archive of an old entry limit with version fields unchanged, absence of retired foreign key columns, and same-count schema recovery based on exact migration ledger.
+
+Original Phase 26 user-reported runtime: 295 tests, 11,356 assertions, concurrency, populated legacy upgrade, exact 13/55 restoration, compiled frontend and eight responsive fixture viewports passed. R3 is a source delta from that verified local checkpoint; its additional 55-table runtime checks still need execution.
+
+R3 runtime reported: 150 unit + 145 integration cases, 11,356 assertions, 39 compiled Blade files, 3 concurrency batches / 8 workers and populated legacy upgrade passed; current demo seed raised SQLSTATE 42703 from obsolete cv.entry_capacity. R4 removes only that active predicate, adds guards against both retired columns and the retired evaluation extension table, and checks active demo SQL for retired identifiers. Legacy fixture remains unchanged. Run the corrected seed gate before repeating the full isolated integration suite.

@@ -11,7 +11,7 @@ final class RegistrationMigrationRollbackTest extends IntegrationTestCase
         // Safety::boot already verified the isolated PostgreSQL identity. Require
         // the exact empty checkpoint before executing any transactional DDL.
         $before = SchemaState::check($this->app);
-        self::assertSame(56, $before['public_tables']);
+        self::assertSame(55, $before['public_tables']);
         $tables = SchemaState::tables($this->app);
         $db = DB::connection('pgsql');
         self::assertSame(0, $db->transactionLevel());

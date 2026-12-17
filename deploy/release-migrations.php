@@ -36,13 +36,14 @@ try {
         foreach (['bulk_email_token_hash','bulk_email_verified_at','bulk_verification_required'] as $column) {
             if ($schema->hasColumn('participants',$column) !== ($phase>=29)) throw new RuntimeException('Unexpected bulk verification schema.');
         }
-        foreach (['competition_attendee_identities','email_attachments','job_batches'] as $table) {
+        foreach (['competition_attendee_identities','email_attachments','job_batches','evaluation_access_extensions'] as $table) {
             if ($schema->hasTable($table) !== ($phase<30)) throw new RuntimeException('Unexpected retired table inventory.');
         }
         foreach (['attendee_identity_id','identity_linked_at','legacy_competition_identity_id','legacy_competition_code'] as $column) {
             if ($schema->hasColumn('competition_members',$column) !== ($phase>=30)) throw new RuntimeException('Unexpected competition identity schema.');
         }
-        if ($conn->table('pg_catalog.pg_tables')->where('schemaname','public')->count() !== ($phase===30?56:59)) throw new RuntimeException('Unexpected public table inventory.');
+        if ($schema->hasColumn('evaluation_submissions','evaluation_access_extension_id') !== ($phase<30) || $schema->hasColumn('competition_versions','entry_capacity') !== ($phase<30)) throw new RuntimeException('Unexpected retired column inventory.');
+        if ($conn->table('pg_catalog.pg_tables')->where('schemaname','public')->count() !== ($phase===30?55:59)) throw new RuntimeException('Unexpected public table inventory.');
     };
     $run=function()use($conn,$expected,$apply,$kernel,$validateSchema){
         if($apply){
@@ -56,6 +57,7 @@ try {
         if($phase===30){echo "All 30 migrations already applied.\n";return;}
         echo "Matched exact {$phase} migrations. Pending:\n".implode("\n",array_slice($expected,$phase))."\n";
         if ($conn->table('job_batches')->exists() || $conn->table('email_attachments')->exists()) throw new RuntimeException('Retired tables contain records; review before consolidation.');
+        if ($conn->table('evaluation_access_extensions')->exists() || $conn->table('evaluation_submissions')->whereNotNull('evaluation_access_extension_id')->exists()) throw new RuntimeException('Retired evaluation extensions contain records; review before consolidation.');
         if(!$apply){echo "Read-only plan complete. No schema or records changed.\n";return;}
         if(app()->isProduction() && ($conn->table('jobs')->exists() ||
             $conn->table('email_messages')->whereIn('status',['pending','sending','retry_wait','uncertain'])->exists() ||
@@ -65,7 +67,7 @@ try {
         if($kernel->call('migrate',['--database'=>'pgsql','--force'=>true])!==0)throw new RuntimeException('Migration command failed.');
         if($conn->table('migrations')->orderBy('migration')->pluck('migration')->all()!==$expected)throw new RuntimeException('Migration inventory differs after upgrade.');
         $validateSchema(30);
-        echo "All 30 migrations applied; 56 public tables verified.\n";
+        echo "All 30 migrations applied; 55 public tables verified.\n";
     };
     $conn->transaction($run);
 } catch(Throwable $e) {

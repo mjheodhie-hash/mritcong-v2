@@ -10,9 +10,12 @@ return new class extends Migration {
     {
         // Migration is transactional in PostgreSQL. Reject unexpected dependencies
         // and occupied retired tables; never CASCADE or discard historical evidence.
-        DB::statement('LOCK TABLE public.job_batches, public.email_attachments, public.competition_registrations, public.competition_members, public.competition_attendee_identities, public.attendee_identities IN ACCESS EXCLUSIVE MODE');
+        DB::statement('LOCK TABLE public.job_batches, public.email_attachments, public.competition_registrations, public.competition_members, public.competition_attendee_identities, public.attendee_identities, public.evaluation_access_extensions, public.evaluation_submissions, public.competition_versions, public.audit_logs IN ACCESS EXCLUSIVE MODE');
         if (DB::table('job_batches')->exists() || DB::table('email_attachments')->exists()) {
             throw new RuntimeException('Retired infrastructure has records; review and preserve them before consolidation.');
+        }
+        if (DB::table('evaluation_access_extensions')->exists() || DB::table('evaluation_submissions')->whereNotNull('evaluation_access_extension_id')->exists()) {
+            throw new RuntimeException('Retired evaluation extensions have records; preserve them before consolidation.');
         }
         DB::unprepared(<<<'SQL'
             ALTER TABLE public.competition_members
@@ -131,6 +134,21 @@ return new class extends Migration {
             DROP TABLE public.competition_attendee_identities;
             DROP TABLE public.email_attachments;
             DROP TABLE public.job_batches;
+            ALTER TABLE public.evaluation_submissions DROP CONSTRAINT eval_submission_extension_occupant_fk;
+            ALTER TABLE public.evaluation_submissions DROP COLUMN evaluation_access_extension_id;
+            DROP TABLE public.evaluation_access_extensions;
+
+            -- Archive only the old optional limit, not private participant data.
+            INSERT INTO public.audit_logs(public_id,congress_edition_id,actor_type,module,action,
+                subject_type,subject_id,result,before_values,reason,occurred_at)
+            SELECT gen_random_uuid(),congress_edition_id,'system','competition','competition.entry_limit_retired',
+                'competition_version',id::text,'success',jsonb_build_object('entry_capacity',entry_capacity),
+                'Retired competition entry limit; historical value retained.',CURRENT_TIMESTAMP
+            FROM public.competition_versions WHERE entry_capacity IS NOT NULL;
+            ALTER TABLE public.competition_versions DROP CONSTRAINT comp_version_fee_capacity;
+            ALTER TABLE public.competition_versions DROP COLUMN entry_capacity;
+            ALTER TABLE public.competition_versions ADD CONSTRAINT comp_version_fee_capacity
+                CHECK (fee_centavos IS NULL OR fee_centavos >= 0);
             SQL);
     }
 
@@ -141,7 +159,50 @@ return new class extends Migration {
         if (DB::table('competition_members')->whereNotNull('attendee_identity_id')->exists()) {
             throw new RuntimeException('Competition identity history exists; empty rollback only.');
         }
+        if (DB::table('audit_logs')->where('action','competition.entry_limit_retired')->exists()) {
+            throw new RuntimeException('Retired competition limit history exists; empty rollback only.');
+        }
+
+        Schema::create('evaluation_access_extensions', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('congress_edition_id');
+            $table->unsignedBigInteger('registration_id');
+            $table->foreign(['registration_id', 'congress_edition_id'], 'eval_extension_registration_edition_fk')
+                ->references(['id', 'congress_edition_id'])->on('registrations')->restrictOnDelete();
+            $table->unsignedBigInteger('participant_id');
+            $table->foreign(['participant_id', 'registration_id'], 'eval_extension_participant_registration_fk')
+                ->references(['id', 'registration_id'])->on('participants')->restrictOnDelete();
+            $table->unsignedInteger('occupant_version');
+            $table->unsignedBigInteger('evaluation_version_id');
+            $table->foreign(['evaluation_version_id', 'congress_edition_id'], 'eval_extension_version_edition_fk')
+                ->references(['id', 'congress_edition_id'])->on('evaluation_versions')->restrictOnDelete();
+            $table->foreignId('granted_by')->constrained('users')->restrictOnDelete();
+            $table->timestampTz('granted_at');
+            $table->timestampTz('expires_at');
+            $table->text('reason');
+            $table->timestampTz('revoked_at')->nullable();
+            $table->foreignId('revoked_by')->nullable()->constrained('users')->restrictOnDelete();
+            $table->text('revocation_reason')->nullable();
+            $table->unique(['id', 'participant_id', 'registration_id', 'occupant_version', 'evaluation_version_id'], 'eval_extension_id_occupant_version_unique');
+            $table->index(['participant_id', 'occupant_version', 'expires_at'], 'eval_extension_lookup_idx');
+        });
+
+        Schema::table('evaluation_submissions', function (Blueprint $table) {
+            $table->unsignedBigInteger('evaluation_access_extension_id')->nullable();
+            $table->foreign(['evaluation_access_extension_id', 'participant_id', 'registration_id', 'occupant_version', 'evaluation_version_id'], 'eval_submission_extension_occupant_fk')
+                ->references(['id', 'participant_id', 'registration_id', 'occupant_version', 'evaluation_version_id'])->on('evaluation_access_extensions')->restrictOnDelete();
+        });
         DB::unprepared(<<<'SQL'
+            ALTER TABLE public.evaluation_access_extensions ADD CONSTRAINT eval_extension_valid
+                CHECK (occupant_version > 0 AND expires_at > granted_at AND nullif(btrim(reason), '') IS NOT NULL);
+            ALTER TABLE public.evaluation_access_extensions ADD CONSTRAINT eval_extension_revocation_valid
+                CHECK ((revoked_at IS NULL AND revoked_by IS NULL AND revocation_reason IS NULL) OR
+                    (revoked_at >= granted_at AND revoked_at IS NOT NULL AND revoked_by IS NOT NULL AND nullif(btrim(revocation_reason), '') IS NOT NULL));
+            ALTER TABLE public.evaluation_access_extensions ENABLE ROW LEVEL SECURITY;
+            ALTER TABLE public.competition_versions DROP CONSTRAINT comp_version_fee_capacity;
+            ALTER TABLE public.competition_versions ADD COLUMN entry_capacity integer;
+            ALTER TABLE public.competition_versions ADD CONSTRAINT comp_version_fee_capacity
+                CHECK ((fee_centavos IS NULL OR fee_centavos >= 0) AND (entry_capacity IS NULL OR entry_capacity > 0));
             DROP TRIGGER protect_competition_identity ON public.competition_members;
             DROP FUNCTION public.mritcong_protect_competition_identity();
             ALTER TABLE public.competition_members DROP COLUMN legacy_competition_code,

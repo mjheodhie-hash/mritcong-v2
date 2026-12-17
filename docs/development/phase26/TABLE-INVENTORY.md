@@ -1,6 +1,6 @@
 # Phase 26 physical table inventory
 
-Candidate schema: 56 public base tables after migrations, including 7 Laravel infrastructure tables. Catalog verification occurs during isolated and hosted startup. No unused rows are silently discarded.
+Candidate schema: 55 public base tables after migrations, including 7 Laravel infrastructure tables. Catalog verification occurs during isolated and hosted startup. No unused rows are silently discarded.
 
 ## Event, people and configuration (9)
 
@@ -56,7 +56,7 @@ Candidate schema: 56 public base tables after migrations, including 7 Laravel in
 | `attendance_scan_requests` | Idempotent scan or manual request evidence. |
 | `attendance_records` | Attendee presence and corrections. |
 
-## Evaluation and certificates (8)
+## Evaluation and certificates (7)
 
 | Table | Purpose |
 |---|---|
@@ -65,7 +65,6 @@ Candidate schema: 56 public base tables after migrations, including 7 Laravel in
 | `evaluation_questions` | Question definitions and types. |
 | `evaluation_submissions` | Verified attendee response and certificate delivery proof. |
 | `evaluation_answers` | Answers against published questions. |
-| `evaluation_access_extensions` | Authorized evaluation access exception. |
 | `certificate_templates` | Published layout/template and source files. |
 | `certificates` | Issued/revoked certificate and proof. |
 

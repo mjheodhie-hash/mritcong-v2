@@ -94,11 +94,6 @@ class Registration extends MritcongModel
         return $this->hasMany(RegistrationPolicyAcknowledgment::class, 'registration_id', 'id');
     }
 
-    public function evaluationAccessExtensions(): HasMany
-    {
-        return $this->hasMany(EvaluationAccessExtension::class, 'registration_id', 'id');
-    }
-
     public function evaluationSubmissions(): HasMany
     {
         return $this->hasMany(EvaluationSubmission::class, 'registration_id', 'id');

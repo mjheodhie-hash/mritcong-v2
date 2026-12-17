@@ -54,6 +54,21 @@ try {
         $reject('old Phase 25 migration ledger');
         $pdo->exec("ROLLBACK TO SAVEPOINT old_seed_schema");
         $pdo->exec("RELEASE SAVEPOINT old_seed_schema");
+        // The ledger alone cannot distinguish the earlier unpublished
+        // consolidation from the revised schema. Refuse any retired column.
+        foreach ([
+            'ALTER TABLE public.competition_versions ADD COLUMN entry_capacity integer',
+            'ALTER TABLE public.evaluation_submissions ADD COLUMN evaluation_access_extension_id bigint',
+        ] as $staleColumn) {
+            $pdo->exec("SAVEPOINT stale_column");
+            try {
+                $pdo->exec($staleColumn);
+                $reject('retired column remains despite correct ledger');
+            } finally {
+                $pdo->exec("ROLLBACK TO SAVEPOINT stale_column");
+                $pdo->exec("RELEASE SAVEPOINT stale_column");
+            }
+        }
         $pdo->exec("UPDATE public.congress_editions SET capacity=999 WHERE id=3");
         $reject('changed target configuration');
         $pdo->exec("UPDATE public.congress_editions SET capacity=1000 WHERE id=3");
@@ -101,15 +116,44 @@ try {
                 $pdo->exec("ROLLBACK TO SAVEPOINT occupied_attachment");
                 $pdo->exec("RELEASE SAVEPOINT occupied_attachment");
             }
+            // An inert historical evaluation exception must stop the upgrade,
+            // even though the current shared-email workflow never creates it.
+            $pdo->exec("SAVEPOINT occupied_extension");
+            try {
+                $pdo->exec("INSERT INTO public.evaluation_versions(congress_edition_id,version,title,created_by,created_at,updated_at)
+                    SELECT 3,1,'Local historical extension fixture',id,now(),now() FROM public.users");
+                $pdo->exec("INSERT INTO public.evaluation_access_extensions(congress_edition_id,registration_id,participant_id,occupant_version,evaluation_version_id,granted_by,granted_at,expires_at,reason)
+                    SELECT 3,p.registration_id,p.id,p.occupant_version,v.id,u.id,now(),now()+interval '1 day','Inert extension evidence'
+                    FROM public.participants p JOIN public.registrations r ON r.id=p.registration_id
+                    CROSS JOIN public.evaluation_versions v CROSS JOIN public.users u WHERE r.congress_edition_id=3 LIMIT 1");
+                $blocked=false;
+                try{$migration->up();}catch(RuntimeException $e){$blocked=str_contains($e->getMessage(),'Retired evaluation extensions have records');}
+                if(!$blocked || (int)$pdo->query("SELECT count(*) FROM public.evaluation_access_extensions")->fetchColumn()!==1)throw new RuntimeException('Populated evaluation extension was not protected.');
+            } finally {
+                $pdo->exec("ROLLBACK TO SAVEPOINT occupied_extension");
+                $pdo->exec("RELEASE SAVEPOINT occupied_extension");
+            }
+            // Preserve a previous non-null configuration limit in append-only audit
+            // evidence while deleting its active schema column.
+            $pdo->exec("UPDATE public.competition_versions SET entry_capacity=7 WHERE congress_edition_id=3");
+            $oldVersion=$pdo->query("SELECT (to_jsonb(v)-'entry_capacity')::text FROM public.competition_versions v WHERE congress_edition_id=3")->fetchColumn();
             $migration->up();
+            $newVersion=$pdo->query("SELECT to_jsonb(v)::text FROM public.competition_versions v WHERE congress_edition_id=3")->fetchColumn();
+            if($oldVersion!==$newVersion)throw new RuntimeException('Unrelated competition configuration changed.');
+            $limitAudit=$pdo->query("SELECT count(*) FROM public.audit_logs WHERE action='competition.entry_limit_retired' AND actor_type='system' AND before_values->>'entry_capacity'='7' AND congress_edition_id=3")->fetchColumn();
+            if((int)$limitAudit!==1)throw new RuntimeException('Previous entry limit was not preserved in audit evidence.');
             $newLinks=$pdo->query("SELECT id AS competition_member_id,legacy_competition_identity_id AS id,attendee_identity_id,legacy_competition_code AS attendee_code,identity_linked_at::text AS issued_at FROM public.competition_members WHERE legacy_competition_identity_id IS NOT NULL ORDER BY id")->fetchAll(PDO::FETCH_ASSOC);
             if($oldLinks!==$newLinks) throw new RuntimeException('Legacy identity ID/code/FK/issue timestamp changed.');
             $newMembers=$pdo->query("SELECT (to_jsonb(m)-ARRAY['attendee_identity_id','identity_linked_at','legacy_competition_identity_id','legacy_competition_code'])::text FROM public.competition_members m ORDER BY m.id")->fetchAll(PDO::FETCH_COLUMN);
             if($oldMembers!==$newMembers)throw new RuntimeException('Existing member fields changed.');
             $newFacts=$pdo->query("SELECT (SELECT count(*) FROM public.registrations),(SELECT count(*) FROM public.participants),(SELECT count(*) FROM public.attendance_records),(SELECT count(*) FROM public.payment_transactions),(SELECT count(*) FROM public.audit_logs)")->fetch(PDO::FETCH_NUM);
+            $oldFacts[4]=(string)((int)$oldFacts[4]+1);
+            $newFacts[4]=(string)$newFacts[4];
             if($oldFacts!==$newFacts)throw new RuntimeException('Unrelated historical facts changed.');
-            $retired=$pdo->query("SELECT CASE WHEN to_regclass('public.competition_attendee_identities') IS NULL AND to_regclass('public.email_attachments') IS NULL AND to_regclass('public.job_batches') IS NULL THEN 1 ELSE 0 END")->fetchColumn();
-            if((int)$retired!==1 || (int)$pdo->query("SELECT count(*) FROM pg_catalog.pg_tables WHERE schemaname='public'")->fetchColumn()!==56)throw new RuntimeException('Expected exactly three fewer public tables.');
+            $retired=$pdo->query("SELECT CASE WHEN to_regclass('public.competition_attendee_identities') IS NULL AND to_regclass('public.email_attachments') IS NULL AND to_regclass('public.job_batches') IS NULL AND to_regclass('public.evaluation_access_extensions') IS NULL THEN 1 ELSE 0 END")->fetchColumn();
+            if((int)$retired!==1 || (int)$pdo->query("SELECT count(*) FROM pg_catalog.pg_tables WHERE schemaname='public'")->fetchColumn()!==55)throw new RuntimeException('Expected exactly four fewer public tables.');
+            $remainingColumns=$pdo->query("SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND ((table_name='competition_versions' AND column_name='entry_capacity') OR (table_name='evaluation_submissions' AND column_name='evaluation_access_extension_id'))")->fetchColumn();
+            if((int)$remainingColumns!==0)throw new RuntimeException('A retired column remains.');
             // Direct changes to an issued identity must fail even through SQL.
             foreach (["UPDATE public.competition_members SET legacy_competition_code=NULL WHERE legacy_competition_identity_id IS NOT NULL",
                       "UPDATE public.competition_members SET attendee_identity_id=NULL WHERE attendee_identity_id IS NOT NULL",
