@@ -48,10 +48,10 @@ try {
         $reject('missing opt-in');
         $pdo->exec("SET LOCAL mritcong.demo_seed_confirmation = 'current-9th-disposable-only'");
         // The exact migration ledger is part of the seed guard. Prove the
-        // old Phase 24 inventory fails closed, even with the disposable opt-in.
+        // old Phase 25 inventory fails closed, even with the disposable opt-in.
         $pdo->exec("SAVEPOINT old_seed_schema");
-        $pdo->exec("DELETE FROM public.migrations WHERE migration='2026_12_17_200000_add_bulk_member_verification'");
-        $reject('old Phase 24 migration ledger');
+        $pdo->exec("DELETE FROM public.migrations WHERE migration='2026_12_18_000000_consolidate_retired_tables'");
+        $reject('old Phase 25 migration ledger');
         $pdo->exec("ROLLBACK TO SAVEPOINT old_seed_schema");
         $pdo->exec("RELEASE SAVEPOINT old_seed_schema");
         $pdo->exec("UPDATE public.congress_editions SET capacity=999 WHERE id=3");
@@ -64,6 +64,74 @@ try {
         $reject('existing target registration');
         $pdo->exec("ROLLBACK TO SAVEPOINT occupied_target");
         $pdo->exec("RELEASE SAVEPOINT occupied_target");
+        // Upgrade the complete populated Phase 25 fixture in a savepoint, then
+        // discard it and run current seed independently. No real data or mail.
+        $pdo->exec("SAVEPOINT populated_legacy");
+        try {
+            $migration=require dirname(__DIR__,2).'/database/migrations/'.SchemaState::TABLE_CONSOLIDATION.'.php';
+            $migration->down();
+            $pdo->exec("DELETE FROM public.migrations WHERE migration='2026_12_18_000000_consolidate_retired_tables'");
+            $legacy=file_get_contents(__DIR__.'/fixtures/phase26/legacy-dashboard.sql');
+            if (!is_string($legacy) || $legacy==='') throw new RuntimeException('Missing exact Phase 25 synthetic seed.');
+            $pdo->exec($legacy);
+            $oldLinks=$pdo->query("SELECT competition_member_id,id,attendee_identity_id,attendee_code,issued_at::text FROM public.competition_attendee_identities ORDER BY competition_member_id")->fetchAll(PDO::FETCH_ASSOC);
+            if(count($oldLinks)!==20) throw new RuntimeException('Legacy competition identity fixture count differs.');
+            $oldMembers=$pdo->query("SELECT to_jsonb(m)::text FROM public.competition_members m ORDER BY m.id")->fetchAll(PDO::FETCH_COLUMN);
+            $oldFacts=$pdo->query("SELECT (SELECT count(*) FROM public.registrations),(SELECT count(*) FROM public.participants),(SELECT count(*) FROM public.attendance_records),(SELECT count(*) FROM public.payment_transactions),(SELECT count(*) FROM public.audit_logs)")->fetch(PDO::FETCH_NUM);
+            $pdo->exec("SAVEPOINT occupied_batch");
+            try {
+                $pdo->exec("INSERT INTO public.job_batches(id,name,total_jobs,pending_jobs,failed_jobs,failed_job_ids,created_at) VALUES('phase26-inert','Synthetic retained batch',1,0,0,'[]',0)");
+                $blocked=false;
+                try{$migration->up();}catch(RuntimeException $e){$blocked=str_contains($e->getMessage(),'Retired infrastructure has records');}
+                if(!$blocked || (int)$pdo->query("SELECT count(*) FROM public.job_batches")->fetchColumn()!==1)throw new RuntimeException('Populated retired table was not protected.');
+            } finally {
+                $pdo->exec("ROLLBACK TO SAVEPOINT occupied_batch");
+                $pdo->exec("RELEASE SAVEPOINT occupied_batch");
+            }
+            $pdo->exec("SAVEPOINT occupied_attachment");
+            try {
+                $pdo->exec("INSERT INTO public.email_messages(public_id,idempotency_key,kind,recipient_user_id,recipient_type,recipient_email,sender_email,sender_name,status,payload_purged_at,cancelled_at,created_at,updated_at)
+                    SELECT gen_random_uuid(),repeat('a',64),'password_reset',id,'personnel','dashboard-verification@example.invalid','sender@example.invalid','Local verification','cancelled',now(),now(),now(),now() FROM public.users");
+                $pdo->exec("INSERT INTO public.email_attachments(email_message_id,kind,disk,storage_path,filename,mime_type,file_sha256,file_size_bytes)
+                    SELECT id,'instructions','local','inert-not-a-real-file','inert.txt','text/plain',repeat('b',64),1 FROM public.email_messages");
+                $blocked=false;
+                try{$migration->up();}catch(RuntimeException $e){$blocked=str_contains($e->getMessage(),'Retired infrastructure has records');}
+                if(!$blocked || (int)$pdo->query("SELECT count(*) FROM public.email_attachments")->fetchColumn()!==1)throw new RuntimeException('Populated attachment metadata was not protected.');
+            } finally {
+                $pdo->exec("ROLLBACK TO SAVEPOINT occupied_attachment");
+                $pdo->exec("RELEASE SAVEPOINT occupied_attachment");
+            }
+            $migration->up();
+            $newLinks=$pdo->query("SELECT id AS competition_member_id,legacy_competition_identity_id AS id,attendee_identity_id,legacy_competition_code AS attendee_code,identity_linked_at::text AS issued_at FROM public.competition_members WHERE legacy_competition_identity_id IS NOT NULL ORDER BY id")->fetchAll(PDO::FETCH_ASSOC);
+            if($oldLinks!==$newLinks) throw new RuntimeException('Legacy identity ID/code/FK/issue timestamp changed.');
+            $newMembers=$pdo->query("SELECT (to_jsonb(m)-ARRAY['attendee_identity_id','identity_linked_at','legacy_competition_identity_id','legacy_competition_code'])::text FROM public.competition_members m ORDER BY m.id")->fetchAll(PDO::FETCH_COLUMN);
+            if($oldMembers!==$newMembers)throw new RuntimeException('Existing member fields changed.');
+            $newFacts=$pdo->query("SELECT (SELECT count(*) FROM public.registrations),(SELECT count(*) FROM public.participants),(SELECT count(*) FROM public.attendance_records),(SELECT count(*) FROM public.payment_transactions),(SELECT count(*) FROM public.audit_logs)")->fetch(PDO::FETCH_NUM);
+            if($oldFacts!==$newFacts)throw new RuntimeException('Unrelated historical facts changed.');
+            $retired=$pdo->query("SELECT CASE WHEN to_regclass('public.competition_attendee_identities') IS NULL AND to_regclass('public.email_attachments') IS NULL AND to_regclass('public.job_batches') IS NULL THEN 1 ELSE 0 END")->fetchColumn();
+            if((int)$retired!==1 || (int)$pdo->query("SELECT count(*) FROM pg_catalog.pg_tables WHERE schemaname='public'")->fetchColumn()!==56)throw new RuntimeException('Expected exactly three fewer public tables.');
+            // Direct changes to an issued identity must fail even through SQL.
+            foreach (["UPDATE public.competition_members SET legacy_competition_code=NULL WHERE legacy_competition_identity_id IS NOT NULL",
+                      "UPDATE public.competition_members SET attendee_identity_id=NULL WHERE attendee_identity_id IS NOT NULL",
+                      "DELETE FROM public.competition_members WHERE attendee_identity_id IS NOT NULL"] as $sql) {
+                $pdo->exec("SAVEPOINT identity_tamper");
+                try {
+                    $blocked=false;
+                    try{$pdo->exec($sql);}catch(PDOException $e){$blocked=$e->getCode()==='P0001';}
+                    if(!$blocked)throw new RuntimeException('Issued competition identity could be changed.');
+                } finally {
+                    $pdo->exec("ROLLBACK TO SAVEPOINT identity_tamper");
+                    $pdo->exec("RELEASE SAVEPOINT identity_tamper");
+                }
+            }
+            $blocked=false;
+            try{$migration->down();}catch(RuntimeException $e){$blocked=str_contains($e->getMessage(),'history exists');}
+            if(!$blocked)throw new RuntimeException('Populated consolidation rollback was not refused.');
+            echo "Phase 26: populated Phase 25 identity migration, unchanged historical records, retired-row refusal, immutable link and rollback safeguards passed.\n";
+        } finally {
+            $pdo->exec("ROLLBACK TO SAVEPOINT populated_legacy");
+            $pdo->exec("RELEASE SAVEPOINT populated_legacy");
+        }
         $pdo->exec($seed);
         $expected = [
             "SELECT count(*) FROM public.congress_editions WHERE id=3 AND is_current AND title='9th MIMAROPA Regional IT Congress (Demonstration)'" => 1,
@@ -89,7 +157,8 @@ try {
             "SELECT count(*) FROM public.competitions" => 1,
             "SELECT count(*) FROM public.competition_registrations" => 8,
             "SELECT count(*) FROM public.competition_members" => 32,
-            "SELECT count(*) FROM public.competition_attendee_identities" => 20,
+            "SELECT count(*) FROM public.competition_members WHERE attendee_identity_id IS NOT NULL" => 20,
+            "SELECT count(*) FROM public.competition_members WHERE legacy_competition_code IS NOT NULL" => 0,
             "SELECT count(*) FROM public.registration_email_verifications" => 0,
             "SELECT count(*) FROM public.email_messages" => 0,
             "SELECT count(*) FROM public.jobs" => 0,

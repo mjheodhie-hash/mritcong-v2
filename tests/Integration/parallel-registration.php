@@ -187,9 +187,9 @@ function inspectFixture($db, array $tables, ?array $expected, bool $recovery): a
         'privacy_policies','registrations','participants','privacy_acknowledgments',
         'registration_policy_acknowledgments','audit_logs','registration_counters',
     ];
-    demand(count($tables) === 59 && !array_diff(array_merge(['migrations'],$allowed),$tables)
+    demand(count($tables) === 56 && !array_diff(array_merge(['migrations'],$allowed),$tables)
         && $db->table('migrations')->orderBy('migration')->pluck('migration')->all() === SchemaState::expectedMigrations(),
-        'Recovery requires the exact 29-migration isolated schema.');
+        'Recovery requires the exact 30-migration isolated schema.');
     foreach ($tables as $table) {
         if ($table !== 'migrations' && !in_array($table,$allowed,true)) {
             demand(!$db->table($table)->exists(),'Unexpected retained table; recovery refused: '.$table);
@@ -310,7 +310,7 @@ function cleanup($app, $db, ?array $f, bool $recovery = false): void
     $db->transaction(function () use ($app,$db,$f,$recovery) {
         $db->statement("SET LOCAL lock_timeout = '5s'");
         $tables = SchemaState::tables($app);
-        demand(count($tables) === 59, 'Unexpected cleanup table inventory.');
+        demand(count($tables) === 56, 'Unexpected cleanup table inventory.');
         foreach ($tables as $name) {
             demand(preg_match('/\A[a-z][a-z0-9_]*\z/D',$name) === 1, 'Unsafe cleanup table name.');
         }
@@ -376,9 +376,9 @@ function recover($app): void
             echo "Original empty isolated baseline already present; no fixture cleanup needed.\n";
             return;
         }
-        demand(count($tables) === 59, 'Unexpected recovery table inventory.');
+        demand(count($tables) === 56, 'Unexpected recovery table inventory.');
         // If recovery was previously completed but schema rollback was interrupted,
-        // verify the empty 29-migration schema and let the original runner restore it.
+        // verify the empty 30-migration schema and let the original runner restore it.
         $occupied = false;
         foreach ($tables as $table) {
             if ($table !== 'migrations' && $db->table($table)->exists()) {

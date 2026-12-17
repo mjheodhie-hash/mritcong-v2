@@ -63,3 +63,7 @@ Phase 25: attendee IDs are not secret. Verified contacts can attempt unauthorize
 - Phase 25 R2: see [workflow and design refinement](phase25/WORKFLOW-AND-DESIGN-REFINEMENT.md) for the consolidated UI, attendee ID, consent, demonstration phone repair and acceptance requirements.
 
 - Phase 25 R4: consolidated UI, roster import and attendee ID corrections plus implemented independent bulk member verification candidate. See [workflow](phase25/WORKFLOW-AND-DESIGN-REFINEMENT.md), [verification](phase25/BULK-MEMBER-VERIFICATION.md) and [ERD](phase25/BULK-MEMBER-VERIFICATION-ERD.md). Exact Phase 24 base; 29 candidate migrations; full isolated runtime and final hosted acceptance pending.
+
+## Phase 26 — database consolidation
+
+56 tables is intentionally not an arbitrary minimum. Live production may contain unexpected historical retired-table rows; consolidation must refuse, not discard. Full catalog ERD and live workflow validation remain pending.

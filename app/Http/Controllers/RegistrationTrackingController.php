@@ -198,12 +198,12 @@ final class RegistrationTrackingController extends Controller
         $r = DB::table('registrations')->where('congress_edition_id',$edition)->where('reference_code',$reference)->whereRaw('lower(btrim(contact_email)) = ?',[$email])->where('kind','bulk')->first(['reference_code','status']);
         if ($r) return ['type'=>'Bulk registration','reference'=>$r->reference_code,'status'=>$r->status];
         // A competition ID is a membership, not an additional congress attendee.
-        $member=DB::table('competition_attendee_identities as ci')->join('competition_members as m','m.id','=','ci.competition_member_id')
-            ->join('competition_registrations as cr','cr.id','=','m.competition_registration_id')->join('attendee_identities as ai','ai.id','=','ci.attendee_identity_id')
+        $member=DB::table('competition_members as m')
+            ->join('competition_registrations as cr','cr.id','=','m.competition_registration_id')->join('attendee_identities as ai','ai.id','=','m.attendee_identity_id')
             ->join('participants as p',function($j){$j->on('p.id','=','ai.participant_id')->on('p.occupant_version','=','ai.occupant_version');})
-            ->join('registrations as r','r.id','=','p.registration_id')->where('ci.attendee_code',$reference)->where('cr.congress_edition_id',$edition)
+            ->join('registrations as r','r.id','=','p.registration_id')->where('m.legacy_competition_code',$reference)->where('cr.congress_edition_id',$edition)
             ->where('cr.status','approved')->where('r.status','approved')->whereColumn('r.congress_edition_id','cr.congress_edition_id')->whereColumn('m.participant_id','p.id')->whereColumn('m.occupant_version','p.occupant_version')->where('p.status','active')->whereNull('m.removed_at')->whereRaw('lower(btrim(p.email)) = ?',[$email])
-            ->first(['cr.reference_code','cr.status','ci.attendee_code']);
+            ->first(['cr.reference_code','cr.status','ai.attendee_code']);
         if($member)return ['type'=>'Competition membership','reference'=>$member->reference_code,'status'=>$member->status,'attendee_code'=>$member->attendee_code];
         $entry = DB::table('competition_registrations')->where('congress_edition_id',$edition)->where('reference_code',$reference)->whereRaw('lower(btrim(contact_email)) = ?',[$email])->first(['reference_code','status']);
         return $entry ? ['type'=>'Competition registration','reference'=>$entry->reference_code,'status'=>$entry->status] : null;

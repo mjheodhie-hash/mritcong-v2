@@ -59,3 +59,7 @@ Phase 25 candidate replaces competition private member codes with existing perso
 - Phase 25 R2: see [workflow and design refinement](phase25/WORKFLOW-AND-DESIGN-REFINEMENT.md) for the consolidated UI, attendee ID, consent, demonstration phone repair and acceptance requirements.
 
 - Phase 25 R4: consolidated UI, roster import and attendee ID corrections plus implemented independent bulk member verification candidate. See [workflow](phase25/WORKFLOW-AND-DESIGN-REFINEMENT.md), [verification](phase25/BULK-MEMBER-VERIFICATION.md) and [ERD](phase25/BULK-MEMBER-VERIFICATION-ERD.md). Exact Phase 24 base; 29 candidate migrations; full isolated runtime and final hosted acceptance pending.
+
+## Phase 26 — database consolidation
+
+Phase 26 local-only candidate, Phase 25 committed at 831dfbf2e2283af1f09ea87dd93151d6b8b1feca. Production remains Phase 24 until consolidated deployment. Target 30 migrations / 56 public tables; local runtime results pending.

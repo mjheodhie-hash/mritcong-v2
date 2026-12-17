@@ -33,3 +33,7 @@ Phase 22 completed locally at `e5f1fd9647a88bec9047bbc295428cb9d0297d37` with ac
 - Phase 24 revised: explicit risk-accepted amendment migration plus guarded empty retired attendance checkpoint removal after guarded local verification, guarded empty current-edition demonstration SQL provisioning, public/Brevo restoration, then consolidated manual acceptance. No further development phase is required unless a real defect is found.
 
 Phase 25 R4 supersedes all uninstalled Phase 25 packages. Next gate: complete isolated tests and review; then separate controlled deployment and consolidated final manual verification.
+
+## Phase 26 — database consolidation
+
+Phase 26 table consolidation; Phase 27 final UI/functional corrections; Phase 28 one consolidated release and manual acceptance. Local installs/commits until final deployment.

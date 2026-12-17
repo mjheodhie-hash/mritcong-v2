@@ -78,3 +78,7 @@ Phase 25: attendee ID is a roster identifier, not proof of authorization. Keep v
 - Phase 25 R2: see [workflow and design refinement](phase25/WORKFLOW-AND-DESIGN-REFINEMENT.md) for the consolidated UI, attendee ID, consent, demonstration phone repair and acceptance requirements.
 
 Phase 25 R4: preserve legacy participants and use one-use, no-fixed-expiry inbox links for new bulk occupants. Confirmed-person eligibility requires both roster approval and verified current email. Group reservation and personal attendee identity stay separate.
+
+## Phase 26 — database consolidation
+
+Consolidate competition membership identity into competition_members, preserve previous code/id/time/FK, use original congress attendee IDs for new membership. Drop job_batches and email_attachments only when empty. Preserve independent payment, privacy and historical evidence.

@@ -60,3 +60,7 @@ Phase 25: revised competition integration provider tests cover attendee IDs, ver
 - Phase 25 R2: see [workflow and design refinement](phase25/WORKFLOW-AND-DESIGN-REFINEMENT.md) for the consolidated UI, attendee ID, consent, demonstration phone repair and acceptance requirements.
 
 - Phase 25 R4: consolidated UI, roster import and attendee ID corrections plus implemented independent bulk member verification candidate. See [workflow](phase25/WORKFLOW-AND-DESIGN-REFINEMENT.md), [verification](phase25/BULK-MEMBER-VERIFICATION.md) and [ERD](phase25/BULK-MEMBER-VERIFICATION-ERD.md). Exact Phase 24 base; 29 candidate migrations; full isolated runtime and final hosted acceptance pending.
+
+## Phase 26 — database consolidation
+
+Phase 26 requires full existing unit/integration/concurrency/Blade/build/types/browser fixture gates. Added populated Phase 25 upgrade with match of legacy identities and business facts, occupied retired-table refusal, tamper and rollback refusal, exact 56 table inventory and fresh 30-ledger seed. Actual workstation results pending.

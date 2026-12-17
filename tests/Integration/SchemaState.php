@@ -7,6 +7,7 @@ use RuntimeException;
 
 final class SchemaState
 {
+    public const TABLE_CONSOLIDATION = '2026_12_18_000000_consolidate_retired_tables';
     public const BULK_MEMBER_VERIFICATION = '2026_12_17_200000_add_bulk_member_verification';
     public const COMPETITION_AMENDMENTS = '2026_12_16_200000_create_competition_amendments';
     public const ATTENDANCE_ONLY = '2026_12_17_100000_remove_retired_snack_tracking';
@@ -36,10 +37,10 @@ final class SchemaState
         $files = glob(dirname(__DIR__, 2).'/database/migrations/*.php');
         $names = array_map(fn ($file) => basename($file, '.php'), $files ?: []);
         sort($names);
-        if (count($names) !== 29 || end($names) !== self::BULK_MEMBER_VERIFICATION || !in_array(self::ATTENDANCE_ONLY,$names,true) || !in_array(self::COMPETITION_AMENDMENTS,$names,true) || !in_array(self::SNACK_CLAIMS,$names,true) || !in_array(self::ATTENDEE_IDENTITIES,$names,true) || !in_array(self::AUTOMATIC_REGISTRATION,$names,true) || !in_array(self::STRUCTURED_DETAILS,$names,true) || !in_array(self::TRACKING_EMAIL,$names,true) || !in_array(self::PERSONAL_BULK_QR,$names,true) || !in_array(self::REGISTRATION_EMAIL,$names,true) || !in_array(self::DELIVERY_CORRECTION,$names,true) || !in_array(self::DELIVERY_VERIFICATION,$names,true) || !in_array(self::PREFERRED_NAME,$names,true) || !in_array(self::FREE_REGISTRATION,$names,true) || !in_array(self::SINGLE_DAY,$names,true)) {
+        if (count($names) !== 30 || end($names) !== self::TABLE_CONSOLIDATION || !in_array(self::BULK_MEMBER_VERIFICATION,$names,true) || !in_array(self::ATTENDANCE_ONLY,$names,true) || !in_array(self::COMPETITION_AMENDMENTS,$names,true) || !in_array(self::SNACK_CLAIMS,$names,true) || !in_array(self::ATTENDEE_IDENTITIES,$names,true) || !in_array(self::AUTOMATIC_REGISTRATION,$names,true) || !in_array(self::STRUCTURED_DETAILS,$names,true) || !in_array(self::TRACKING_EMAIL,$names,true) || !in_array(self::PERSONAL_BULK_QR,$names,true) || !in_array(self::REGISTRATION_EMAIL,$names,true) || !in_array(self::DELIVERY_CORRECTION,$names,true) || !in_array(self::DELIVERY_VERIFICATION,$names,true) || !in_array(self::PREFERRED_NAME,$names,true) || !in_array(self::FREE_REGISTRATION,$names,true) || !in_array(self::SINGLE_DAY,$names,true)) {
             throw new RuntimeException('Unexpected migration inventory for single-date A7.3.');
         }
-        return $legacy ? array_values(array_diff($names,[self::SINGLE_DAY,self::FREE_REGISTRATION,self::PREFERRED_NAME,self::DELIVERY_VERIFICATION,self::DELIVERY_CORRECTION,self::REGISTRATION_EMAIL,self::EVALUATION_EMAIL,self::PERSONAL_BULK_QR,self::TRACKING_EMAIL,self::STRUCTURED_DETAILS,self::AUTOMATIC_REGISTRATION,self::ATTENDEE_IDENTITIES,self::SNACK_CLAIMS,self::COMPETITION_AMENDMENTS,self::ATTENDANCE_ONLY,self::BULK_MEMBER_VERIFICATION])) : $names;
+        return $legacy ? array_values(array_diff($names,[self::SINGLE_DAY,self::FREE_REGISTRATION,self::PREFERRED_NAME,self::DELIVERY_VERIFICATION,self::DELIVERY_CORRECTION,self::REGISTRATION_EMAIL,self::EVALUATION_EMAIL,self::PERSONAL_BULK_QR,self::TRACKING_EMAIL,self::STRUCTURED_DETAILS,self::AUTOMATIC_REGISTRATION,self::ATTENDEE_IDENTITIES,self::SNACK_CLAIMS,self::COMPETITION_AMENDMENTS,self::ATTENDANCE_ONLY,self::BULK_MEMBER_VERIFICATION,self::TABLE_CONSOLIDATION])) : $names;
     }
 
     public static function check(Application $app, bool $legacy = false): array
@@ -47,11 +48,32 @@ final class SchemaState
         $db = $app->make('db')->connection('pgsql');
         $tables = self::tables($app);
         $required = ['migrations', 'users', 'sessions', 'congress_editions', 'edition_settings', 'institutions', 'edition_institutions', 'edition_schedule_items', 'edition_payment_methods', 'edition_memberships', 'committee_invitations', 'privacy_policies', 'privacy_acknowledgments', 'audit_logs', 'email_messages', 'email_delivery_attempts', 'jobs'];
+        $finalTables = [
+            'attendance_records', 'attendance_scan_requests', 'attendee_identities', 'audit_logs', 'branding_versions',
+            'cache', 'cache_locks', 'certificate_templates', 'certificates', 'committee_invitations',
+            'competition_amendments', 'competition_members', 'competition_payment_allocations', 'competition_payment_claims', 'competition_policy_acknowledgments',
+            'competition_registrations', 'competition_submissions', 'competition_versions', 'competitions', 'congress_editions',
+            'edition_institutions', 'edition_memberships', 'edition_payment_methods', 'edition_schedule_items', 'edition_settings',
+            'email_delivery_attempts', 'email_messages', 'email_template_versions', 'evaluation_access_extensions', 'evaluation_answers',
+            'evaluation_question_groups', 'evaluation_questions', 'evaluation_submissions', 'evaluation_versions', 'failed_jobs',
+            'institutions', 'jobs', 'migrations', 'participant_access_credentials', 'participant_revisions',
+            'participants', 'password_reset_tokens', 'payment_allocations', 'payment_claims', 'payment_transactions',
+            'privacy_acknowledgments', 'privacy_policies', 'qr_credentials', 'registration_counters', 'registration_email_verifications',
+            'registration_files', 'registration_policy_acknowledgments', 'registrations', 'representative_access_credentials', 'sessions',
+            'users',
+        ];
+        $sortedTables = $tables; sort($sortedTables, SORT_STRING);
+        if (!$legacy && $sortedTables !== $finalTables) throw new RuntimeException('Exact Phase 26 public table names differ.');
         $schema = $db->getSchemaBuilder();
-        if (count($tables) !== ($legacy?55:59) || array_diff($required, $tables) || !$schema->hasColumn('users', 'session_generation')) {
+        if (count($tables) !== ($legacy?55:56) || array_diff($required, $tables) || !$schema->hasColumn('users', 'session_generation')) {
             throw new RuntimeException('Required integration tables or session-generation column missing.');
         }
-        foreach (['attendee_identities','competition_attendee_identities','competition_amendments'] as $table) if ($schema->hasTable($table) === $legacy) throw new RuntimeException('Unexpected attendee identity schema.');
+        foreach (['attendee_identities','competition_amendments'] as $table) if ($schema->hasTable($table) === $legacy) throw new RuntimeException('Unexpected attendee identity schema.');
+        foreach (['job_batches','email_attachments'] as $table) if ($schema->hasTable($table) !== $legacy) throw new RuntimeException('Unexpected retired table: '.$table);
+        if ($schema->hasTable('competition_attendee_identities')) throw new RuntimeException('Redundant competition identity table still exists.');
+        foreach (['attendee_identity_id','identity_linked_at','legacy_competition_identity_id','legacy_competition_code'] as $column) {
+            if ($schema->hasColumn('competition_members',$column) === $legacy) throw new RuntimeException('Unexpected consolidated identity schema.');
+        }
         if ($schema->hasTable('snack_claims') || $schema->hasColumn('attendance_scan_requests','checkpoint')) throw new RuntimeException('Unexpected attendance checkpoint schema.');
         if ($schema->hasColumn('edition_settings','automatic_registration') === $legacy) throw new RuntimeException('Unexpected automatic registration schema.');
         foreach (['education_level','program','year_level'] as $column) if ($schema->hasColumn('participants',$column) === $legacy) throw new RuntimeException('Unexpected structured participant schema.');

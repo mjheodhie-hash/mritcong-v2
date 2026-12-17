@@ -63,10 +63,10 @@ app_php() {
 # Ordinary startup never migrates. Explicit, restricted release operation only.
 case "${MRITCONG_RELEASE_MIGRATION:-}" in
     '') ;;
-    apply-29-after-backup|apply-29-without-backup)
+    apply-30-after-backup|apply-30-without-backup)
         [[ "${MRITCONG_PUBLIC_ACCESS:-false}" == false && -z "$mail_queue" ]] || fail 'Restrict public access and disable Brevo before migration.'
         release_confirmation=--backup-confirmed
-        if [[ "${MRITCONG_RELEASE_MIGRATION}" == apply-29-without-backup ]]; then
+        if [[ "${MRITCONG_RELEASE_MIGRATION}" == apply-30-without-backup ]]; then
             release_confirmation=--no-backup-risk-accepted
         fi
         app_php deploy/release-migrations.php --apply "$release_confirmation"

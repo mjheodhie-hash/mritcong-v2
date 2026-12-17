@@ -102,6 +102,8 @@ return [
     |
     */
 
+    // MRITCONG dispatches individual jobs only. The empty batch repository
+    // table was retired in Phase 26; do not schedule Laravel Bus batches.
     'batching' => [
         'database' => env('DB_CONNECTION', 'sqlite'),
         'table' => 'job_batches',

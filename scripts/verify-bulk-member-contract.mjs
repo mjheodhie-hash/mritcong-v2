@@ -19,7 +19,7 @@ const checks=[
  ['resources/views/public/bulk-member-verification.blade.php','history.replaceState'],
  ['resources/views/public/bulk-member-verification.blade.php','@csrf'],
  ['resources/js/pages/admin/registration-review.tsx','Waiting for email verification'],
- ['deploy/release-intent.php','apply-29-after-backup'],
+ ['deploy/release-intent.php','apply-30-after-backup'],
  ['tests/Integration/BulkRegistrationTest.php','verifyBulkMember($members[1],true)'],
 ];
 for(const [file,needle] of checks) assert.ok(read(file).includes(needle),file+': '+needle);

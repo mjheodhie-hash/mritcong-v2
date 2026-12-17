@@ -1,7 +1,7 @@
 # Phase 25 — Competition registration with congress attendee IDs
 
 Base: deployed Phase 24 R2, f7802ea01141f9a1e68fcebbeb1329768a5e46cd.
-No database migration, dependency or production configuration changes.
+The initial competition UI change itself required no migration; consolidated Phase 25 R8 adds the bulk-member migration. Phase 26 supersedes the separate competition-member identity table (see ../phase26/DATABASE-CONSOLIDATION.md).
 
 - Individual, team, coach and documented staff-assisted entries use each confirmed current congress attendee's personalized ATT-IND- or ATT-BLK- ID from attendee_identities. Case is normalized. An application reference, competition member ID (ATT-COM), numeric database ID or encrypted legacy private code is not a substitute.
 - Public entrants agree to the Terms and Privacy Notice, attest authority and notice delivery, verify their own contact email, enter the roster IDs, confirm the entry, and upload separate payment evidence where applicable. The self-entry path prefills only the eligible attendee matching the verified email.

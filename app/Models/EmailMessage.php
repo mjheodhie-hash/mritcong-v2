@@ -123,11 +123,6 @@ class EmailMessage extends MritcongModel
         return $this->hasMany(EmailMessage::class, 'resend_of_id', 'id');
     }
 
-    public function emailAttachments(): HasMany
-    {
-        return $this->hasMany(EmailAttachment::class, 'email_message_id', 'id');
-    }
-
     public function emailDeliveryAttempts(): HasMany
     {
         return $this->hasMany(EmailDeliveryAttempt::class, 'email_message_id', 'id');

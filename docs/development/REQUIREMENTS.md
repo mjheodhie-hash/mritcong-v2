@@ -56,3 +56,7 @@ Phase 25: use each confirmed contestant and coach’s current ATT-IND/ATT-BLK co
 - Phase 25 R2: see [workflow and design refinement](phase25/WORKFLOW-AND-DESIGN-REFINEMENT.md) for the consolidated UI, attendee ID, consent, demonstration phone repair and acceptance requirements.
 
 - Phase 25 R4: consolidated UI, roster import and attendee ID corrections plus implemented independent bulk member verification candidate. See [workflow](phase25/WORKFLOW-AND-DESIGN-REFINEMENT.md), [verification](phase25/BULK-MEMBER-VERIFICATION.md) and [ERD](phase25/BULK-MEMBER-VERIFICATION-ERD.md). Exact Phase 24 base; 29 candidate migrations; full isolated runtime and final hosted acceptance pending.
+
+## Phase 26 — database consolidation
+
+Retain existing rules, historical records, attendance-only QR, independent bulk proof, privacy, audit and operational Brevo. No new separate competition personal code, only existing congress attendee ID; preserve historical membership codes and separate submission references.

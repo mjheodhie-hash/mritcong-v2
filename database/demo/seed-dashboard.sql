@@ -1,5 +1,5 @@
 -- Fictional dashboard data for the authorized disposable current 9th edition ONLY.
--- After the 29th migration (Phase 25), in the restricted maintenance window, with email disabled
+-- After the 30th migration (Phase 26), in the restricted maintenance window, with email disabled
 -- and all writers stopped: execute the entire file as one transaction, preceded by
 -- BEGIN; SET LOCAL mritcong.demo_seed_confirmation = 'current-9th-disposable-only';
 -- and followed by COMMIT; (or ROLLBACK for a trial).
@@ -37,7 +37,7 @@ BEGIN
         public.payment_allocations, public.competition_payment_allocations,
         public.registration_counters, public.registration_email_verifications,
         public.email_messages, public.jobs, public.attendee_identities,
-        public.competition_attendee_identities, public.competition_versions, public.institutions,
+        public.competition_versions, public.institutions,
         public.edition_institutions, public.privacy_acknowledgments, public.attendance_scan_requests,
         public.competition_amendments, public.audit_logs IN ACCESS EXCLUSIVE MODE;
     IF (SELECT array_agg(migration::text ORDER BY migration COLLATE "C") FROM public.migrations) IS DISTINCT FROM ARRAY[
@@ -69,14 +69,19 @@ BEGIN
            '2026_12_13_120000_create_snack_claims',
            '2026_12_16_200000_create_competition_amendments',
            '2026_12_17_100000_remove_retired_snack_tracking',
-           '2026_12_17_200000_add_bulk_member_verification'
+           '2026_12_17_200000_add_bulk_member_verification',
+           '2026_12_18_000000_consolidate_retired_tables'
        ]::text[]
        OR to_regclass('public.competition_amendments') IS NULL
        OR to_regclass('public.snack_claims') IS NOT NULL
+       OR to_regclass('public.competition_attendee_identities') IS NOT NULL
+       OR to_regclass('public.email_attachments') IS NOT NULL
+       OR to_regclass('public.job_batches') IS NOT NULL
+       OR NOT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='competition_members' AND column_name='attendee_identity_id')
        OR EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='attendance_scan_requests' AND column_name='checkpoint')
        OR (SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='participants'
            AND column_name IN ('bulk_verification_required','bulk_email_verified_at','bulk_email_token_hash'))<>3 THEN
-        RAISE EXCEPTION 'Expected complete Phase 25 schema. No records inserted.';
+        RAISE EXCEPTION 'Expected complete Phase 26 schema. No records inserted.';
     END IF;
     SELECT id INTO edition_id FROM public.congress_editions WHERE id=3 AND edition_number=9
         AND title='9th MIMAROPA Regional IT Congress' AND is_current AND status='published'
@@ -286,7 +291,7 @@ BEGIN
         OR (SELECT coalesce(sum(amount_centavos),0) FROM public.competition_payment_allocations WHERE congress_edition_id=edition_id)<>250000
         OR (SELECT count(*) FROM public.attendee_identities i JOIN public.participants p ON p.id=i.participant_id
             JOIN public.registrations x ON x.id=p.registration_id WHERE x.congress_edition_id=edition_id)<>actual_approved
-        OR (SELECT count(*) FROM public.competition_attendee_identities i JOIN public.competition_members m ON m.id=i.competition_member_id WHERE m.congress_edition_id=edition_id)<>20
+        OR (SELECT count(*) FROM public.competition_members m WHERE m.congress_edition_id=edition_id AND m.attendee_identity_id IS NOT NULL)<>20
         OR EXISTS(SELECT 1 FROM public.jobs)
         OR EXISTS(SELECT 1 FROM public.email_messages WHERE congress_edition_id=edition_id AND recipient_type NOT IN ('personnel','invitee'))
         OR EXISTS(SELECT 1 FROM public.registration_email_verifications WHERE congress_edition_id=edition_id) THEN

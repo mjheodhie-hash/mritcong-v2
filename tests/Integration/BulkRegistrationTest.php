@@ -239,10 +239,10 @@ final class BulkRegistrationTest extends IntegrationTestCase
     private function competitionDecisionSnapshot(): array
     {
         $snapshot=[];
-        foreach (['competition_registrations','competition_members','competition_attendee_identities',
+        foreach (['competition_registrations','competition_members',
             'competition_amendments','competition_submissions','competition_payment_claims',
             'competition_payment_allocations','payment_transactions','competition_policy_acknowledgments',
-            'privacy_acknowledgments','audit_logs','email_messages','email_attachments','jobs'] as $table) {
+            'privacy_acknowledgments','audit_logs','email_messages','jobs'] as $table) {
             $snapshot[$table]=DB::table($table)->orderBy('id')->get()->all();
         }
         $snapshot['counters']=DB::table('registration_counters')->orderBy('kind')->get()->all();
@@ -280,12 +280,12 @@ final class BulkRegistrationTest extends IntegrationTestCase
         foreach($entry['roster_members'] as $member){
             self::assertSame($expectedCongressIds[$member['id']],$member['congress_attendee_id']);
         }
-        $members=DB::table('competition_members as m')->join('competition_attendee_identities as ci','ci.competition_member_id','=','m.id')
-            ->where('m.competition_registration_id',$entry['id'])->whereNull('m.removed_at')->get(['m.participant_id','ci.attendee_code']);
+        $members=DB::table('competition_members as m')->join('attendee_identities as ai','ai.id','=','m.attendee_identity_id')
+            ->where('m.competition_registration_id',$entry['id'])->whereNull('m.removed_at')->get(['m.participant_id','ai.attendee_code']);
         self::assertEqualsCanonicalizing(array_map('intval',$effective),$members->pluck('participant_id')->map(fn($id)=>(int)$id)->all());
         self::assertCount(count($effective),$entry['members']);
         foreach ($members as $member) {
-            self::assertStringStartsWith('ATT-COM-',$member->attendee_code);
+            self::assertMatchesRegularExpression('/^ATT-(IND|BLK)-[0-9]{4,}$/D',$member->attendee_code);
             self::assertStringContainsString($member->attendee_code,implode('; ',$entry['members']));
         }
         $csv=$this->get('/manage/competitions/export')->assertOk()->streamedContent();
@@ -1067,7 +1067,7 @@ final class BulkRegistrationTest extends IntegrationTestCase
                 $a=DB::table('competition_amendments')->sole();
                 $this->assertDatabaseHas('competition_amendments',['id'=>$a->id,'status'=>'pending','previous_due'=>$paid?12550:0,'proposed_due'=>$paid?25100:0]);
                 self::assertEquals($original,DB::table('competition_registrations')->where('id',$x->id)->sole());
-                $this->assertDatabaseCount('competition_members',1);$this->assertDatabaseCount('competition_attendee_identities',1);
+                $this->assertDatabaseCount('competition_members',1);self::assertSame(1,DB::table('competition_members')->whereNotNull('attendee_identity_id')->count());
                 $this->assertDatabaseCount('competition_payment_allocations',$paid?1:0);
                 self::assertEquals($congressBefore,$this->congressRegistrationSnapshot());
                 $this->assertCongressFacts(0);
@@ -1107,7 +1107,7 @@ final class BulkRegistrationTest extends IntegrationTestCase
                     $this->assertDatabaseHas('competition_registrations',['id'=>$other->id,'status'=>'on_hold','amount_due_centavos'=>0]);
                     $this->assertDatabaseHas('competition_members',['competition_registration_id'=>$other->id,'participant_id'=>$newParticipants[0],'removed_at'=>null]);
                     $this->assertDatabaseCount('competition_members',3);
-                    $this->assertDatabaseCount('competition_attendee_identities',1);
+                    self::assertSame(1,DB::table('competition_members')->whereNotNull('attendee_identity_id')->count());
                     $this->assertDatabaseCount('competition_payment_allocations',0);
                     self::assertEquals($congressBefore,$this->congressRegistrationSnapshot());
                     $this->assertCongressFacts(0);
@@ -1151,7 +1151,7 @@ final class BulkRegistrationTest extends IntegrationTestCase
                     self::assertEquals($original,DB::table('competition_registrations')->where('id',$x->id)->sole());
                     $this->assertDatabaseCount('competition_payment_allocations',1);
                     $this->assertDatabaseCount('competition_members',1);
-                    $this->assertDatabaseCount('competition_attendee_identities',1);
+                    self::assertSame(1,DB::table('competition_members')->whereNotNull('attendee_identity_id')->count());
                     $mail=DB::table('email_messages')->sole();
                     $content=app(\App\Services\CongressDelivery::class)->content($mail);
                     self::assertStringContainsString('previous approved roster remains effective',$content['body']);
@@ -1170,7 +1170,7 @@ final class BulkRegistrationTest extends IntegrationTestCase
                 $this->assertDatabaseHas('competition_amendments',['id'=>$a->id,'status'=>'approved']);
                 $this->assertDatabaseHas('competition_registrations',['id'=>$x->id,'status'=>'approved','amount_due_centavos'=>$paid?25100:0,'approved_at'=>$original->approved_at]);
                 self::assertSame($original->pricing_snapshot,DB::table('competition_registrations')->where('id',$x->id)->value('pricing_snapshot'));
-                $this->assertDatabaseCount('competition_attendee_identities',2);
+                self::assertSame(2,DB::table('competition_members')->whereNotNull('attendee_identity_id')->count());
                 $this->assertDatabaseCount('competition_payment_allocations',$paid?2:0);
                 $this->assertDatabaseCount('participants',3);$this->assertDatabaseCount('attendee_identities',3);
                 self::assertSame($paid?2:1,DB::table('competition_members')->whereNull('removed_at')->count());
@@ -1185,7 +1185,7 @@ final class BulkRegistrationTest extends IntegrationTestCase
                 $nextId=DB::table('competition_amendments')->max('id');
                 $this->postJson($amendUrl.'/'.$nextId.'/decision',['decision'=>'rejected','reason'=>'TEST ONLY declined proposal','confirmed'=>true])->assertRedirect('/manage/competitions');
                 self::assertEquals($new,DB::table('competition_registrations')->where('id',$x->id)->sole());
-                $this->assertDatabaseCount('competition_attendee_identities',2);
+                self::assertSame(2,DB::table('competition_members')->whereNotNull('attendee_identity_id')->count());
                 $this->assertDatabaseCount('email_messages',2);
                 $notices=DB::table('email_messages')->orderBy('id')->get();
                 self::assertNotSame($notices[0]->idempotency_key,$notices[1]->idempotency_key);
@@ -1210,7 +1210,7 @@ final class BulkRegistrationTest extends IntegrationTestCase
                 $this->assertDatabaseCount('competition_payment_allocations',0);
                 $this->assertDatabaseCount('competition_submissions',2);
                 $this->assertDatabaseCount('competition_members',2);
-                $this->assertDatabaseCount('competition_attendee_identities',0);
+                self::assertSame(0,DB::table('competition_members')->whereNotNull('attendee_identity_id')->count());
                 $this->assertDatabaseCount('email_messages',0);Mail::assertNothingSent();
                 return;
             }
@@ -1235,7 +1235,7 @@ final class BulkRegistrationTest extends IntegrationTestCase
             $after=$current();self::assertCount(2,$after['roster_members']);self::assertCount(2,$after['roster_history']);
             self::assertSame(2,DB::table('audit_logs')->where('action','competition.roster_corrected')->where('actor_user_id',$committee)->count());
             $this->assertDatabaseCount('competition_members',3);$this->assertDatabaseCount('competition_policy_acknowledgments',2);
-            $this->assertDatabaseCount('competition_payment_allocations',0);$this->assertDatabaseCount('competition_attendee_identities',0);
+            $this->assertDatabaseCount('competition_payment_allocations',0);self::assertSame(0,DB::table('competition_members')->whereNotNull('attendee_identity_id')->count());
             $approval=['decision'=>'approved','confirmed'=>true,'documents_confirmed'=>true,'roster_revision'=>$afterAdd['roster_revision']];
             $this->postJson($reviewUrl,$approval)->assertUnprocessable()->assertJsonValidationErrors('decision');
             $approval['roster_revision']=$after['roster_revision'];
@@ -1248,7 +1248,7 @@ final class BulkRegistrationTest extends IntegrationTestCase
             $this->postJson($reviewUrl,$approval)->assertRedirect('/manage/competitions');
             $this->assertDatabaseHas('competition_registrations',['id'=>$x->id,'status'=>'approved']);
             self::assertEqualsCanonicalizing($newParticipants,DB::table('competition_members')->where('competition_registration_id',$x->id)->whereNull('removed_at')->pluck('participant_id')->all());
-            $this->assertDatabaseCount('competition_attendee_identities',2);
+            self::assertSame(2,DB::table('competition_members')->whereNotNull('attendee_identity_id')->count());
             $this->assertDatabaseCount('participants',3);$this->assertDatabaseCount('attendee_identities',3);
             $submitCorrection($replacement)->assertStatus(409);$this->assertDatabaseCount('competition_members',3);
             self::assertSame(2,DB::table('competition_submissions')->where('review_status','verified')->count());
@@ -1309,9 +1309,9 @@ final class BulkRegistrationTest extends IntegrationTestCase
         $excludedCsv=$this->get('/manage/competitions/export?competition='.($x->competition_id+1))->assertOk()->streamedContent();
         self::assertStringNotContainsString($x->reference_code,$excludedCsv);
 
-        $identities=DB::table('competition_attendee_identities as ci')->join('competition_members as m','m.id','=','ci.competition_member_id')->join('attendee_identities as ai','ai.id','=','ci.attendee_identity_id')->where('m.competition_registration_id',$x->id)->get(['ci.attendee_code','ai.participant_id','ai.occupant_version','m.participant_id as member_participant','m.occupant_version as member_version']);
+        $identities=DB::table('competition_members as m')->join('attendee_identities as ai','ai.id','=','m.attendee_identity_id')->where('m.competition_registration_id',$x->id)->get(['ai.attendee_code','ai.participant_id','ai.occupant_version','m.participant_id as member_participant','m.occupant_version as member_version']);
         self::assertCount($decision['decision']==='approved'?($hasCoach?2:1):0,$identities);
-        foreach($identities as $identity){self::assertMatchesRegularExpression('/^ATT-COM-[0-9]{4,}$/D',$identity->attendee_code);self::assertSame((int)$identity->participant_id,(int)$identity->member_participant);self::assertSame((int)$identity->occupant_version,(int)$identity->member_version);self::assertStringContainsString($identity->attendee_code,$csv);}
+        foreach($identities as $identity){self::assertMatchesRegularExpression('/^ATT-(IND|BLK)-[0-9]{4,}$/D',$identity->attendee_code);self::assertSame((int)$identity->participant_id,(int)$identity->member_participant);self::assertSame((int)$identity->occupant_version,(int)$identity->member_version);self::assertStringContainsString($identity->attendee_code,$csv);}
         self::assertSame($hasCoach?2:1,DB::table('attendee_identities')->count());
         if($paid){$this->assertDatabaseHas('competition_payment_claims',['id'=>$claim->id,'status'=>'verified']);$this->assertDatabaseHas('competition_submissions',['id'=>$file->id,'review_status'=>'verified']);$this->assertDatabaseHas('competition_payment_allocations',['competition_registration_id'=>$x->id,'amount_centavos'=>12550]);$this->assertDatabaseCount('payment_transactions',$hasCoach?3:2);$this->assertDatabaseCount('payment_allocations',$hasCoach?2:1);}else{$this->assertDatabaseCount('competition_payment_claims',0);$this->assertDatabaseCount('competition_payment_allocations',0);}$this->assertDatabaseHas('competition_registrations',['id'=>$x->id,'status'=>$decision['decision']]);$this->postJson('/manage/competitions/'.$x->id.'/review',$decision)->assertStatus(409);$this->assertDatabaseCount('participants',$hasCoach?2:1);
     }

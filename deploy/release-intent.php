@@ -6,7 +6,7 @@ function mritcongReleaseIntent(array $args, string $environment, string|false $f
         return 'plan';
     }
     if ($args === ['--apply', '--backup-confirmed']) {
-        if ($environment === 'production' && $flag !== 'apply-29-after-backup') {
+        if ($environment === 'production' && $flag !== 'apply-30-after-backup') {
             throw new RuntimeException('Production backup mode requires its matching release instruction.');
         }
         if (!in_array($environment, ['production', 'local'], true)) {
@@ -16,7 +16,7 @@ function mritcongReleaseIntent(array $args, string $environment, string|false $f
     }
     if ($args === ['--apply', '--no-backup-risk-accepted']
         && $environment === 'production'
-        && $flag === 'apply-29-without-backup') {
+        && $flag === 'apply-30-without-backup') {
         return 'no-backup';
     }
     throw new RuntimeException('Unrecognized or inconsistent release intent.');

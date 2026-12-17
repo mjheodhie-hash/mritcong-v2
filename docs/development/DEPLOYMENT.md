@@ -63,3 +63,7 @@ Phase 20 introduces one additive migration. Its guarded candidate is not a routi
 The exact Phase 23 checkpoint is superseded only after successful guarded Phase 24 installation. Follow [revised release](phase24/REVISED-RELEASE.md) for the explicit apply-28-without-backup instruction, required maintenance/drained-queue checks, zero snack/non-entry request counts, and coordinated deployment of both pending migrations. The only allowed seed is the explicitly authorized empty, disposable current 9th edition after the migration and before public/mail restoration, using the exact guarded SQL. Do not seed any other edition. Earlier backup-required instructions remain the recommended path for genuine operational records; the exception is an owner-accepted project risk, not backup evidence.
 
 Phase 25 R4 is a migration-bearing candidate. See phase25/BULK-MEMBER-VERIFICATION.md; explicit 28→29 plan and guarded migration intent only. Keep production Phase 24 operational until actual local results are reviewed.
+
+## Phase 26 — database consolidation
+
+Phase 26 changes explicit migration instruction to apply-30-after-backup or apply-30-without-backup. Exact Phase 24 (28) or Phase 25 (29) schema can advance to 30 only in final maintenance; currently no push, variable changes or production seed.

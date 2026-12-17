@@ -1779,38 +1779,9 @@
         "table": "email_messages",
         "foreign": "resend_of_id"
       },
-      "emailAttachments": {
-        "type": "HasMany",
-        "table": "email_attachments",
-        "foreign": "email_message_id"
-      },
       "emailDeliveryAttempts": {
         "type": "HasMany",
         "table": "email_delivery_attempts",
-        "foreign": "email_message_id"
-      }
-    }
-  },
-  "EmailAttachment": {
-    "table": "email_attachments",
-    "columns": [
-      "id",
-      "email_message_id",
-      "kind",
-      "disk",
-      "storage_path",
-      "filename",
-      "mime_type",
-      "file_sha256",
-      "file_size_bytes",
-      "created_at"
-    ],
-    "timestamps": false,
-    "key": "id",
-    "relations": {
-      "emailMessage": {
-        "type": "BelongsTo",
-        "table": "email_messages",
         "foreign": "email_message_id"
       }
     }
@@ -2066,7 +2037,11 @@
       "removed_at",
       "removal_reason",
       "created_at",
-      "updated_at"
+      "updated_at",
+      "attendee_identity_id",
+      "identity_linked_at",
+      "legacy_competition_identity_id",
+      "legacy_competition_code"
     ],
     "timestamps": true,
     "key": "id",
