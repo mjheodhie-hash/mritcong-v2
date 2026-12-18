@@ -160,11 +160,8 @@ class CongressEditionController extends Controller
                 if ($date < now('Asia/Manila')->toDateString()) {
                     throw ValidationException::withMessages(['congress_date' => 'Choose today or a future congress date.']);
                 }
-                foreach (['attendance_records', 'evaluation_submissions', 'certificates'] as $table) {
-                    if (DB::table($table)->where('congress_edition_id', $edition)->exists()) {
-                        throw ValidationException::withMessages(['congress_date' => 'The date cannot change after attendance, evaluation or certificates have been recorded.']);
-                    }
-                }
+                // A schedule change is not a repeat congress or a record rewrite.
+                // Existing attendance timestamps, evaluation answers, certificates and credentials remain intact.
                 $dayEnd = \Carbon\CarbonImmutable::parse($date, 'Asia/Manila')->endOfDay();
                 foreach (DB::table('edition_settings')->where('congress_edition_id', $edition)->whereIn('status', ['draft', 'published'])->get() as $setting) {
                     foreach (['individual_closes_at','bulk_closes_at','competition_closes_at','substitution_closes_at'] as $field) {

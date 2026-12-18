@@ -95,4 +95,4 @@ Use compact native selects for filtering/sorting while keeping radio groups for 
 
 ## Phase 29
 
-Keep archived data, audit evidence and consent snapshots; hide unnecessary interface wording rather than deleting records. Date editing is prohibited once attendance, evaluation or certificate evidence exists. Homepage preview shares the real component with isolated unsaved colors and non-operational links.
+Keep archived data, audit evidence and consent snapshots; hide unnecessary interface wording rather than deleting records. The owner subsequently authorized date editing with existing attendance, evaluation and certificate evidence; preserve every existing record, timestamp and issued file. Homepage preview shares the real component with isolated unsaved colors and non-operational links.

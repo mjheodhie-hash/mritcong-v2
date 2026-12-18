@@ -77,3 +77,5 @@ Phase 26 R4 owner-reported full isolated regression and local commit b1ce814cd3e
 ## Phase 29
 
 Phase 29 candidate adds shared homepage preview, attendee service discovery, consistent guest/personnel controls and guarded current-edition details/date editing. No database/dependency changes; runtime and manual acceptance pending.
+
+Phase 29 R3 owner-reported 299 tests / 11434 assertions and eight browser fixture widths passed; source synchronized at 2060331f4acc09701d2df9bcd3904b22d0165e72. Date-edit follow-up implements the revised owner requirement. Existing evidence is preserved; updated regression and hosted verification remain pending.

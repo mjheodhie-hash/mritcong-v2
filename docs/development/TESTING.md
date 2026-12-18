@@ -79,4 +79,4 @@ Run Phase 27 source/React rendered ChoiceField tests and extended eight-viewport
 
 ## Phase 29
 
-Phase 29 adds source contracts, admin lifecycle validation (confirmation, invalid/past dates, stale revision, unchanged identity), recorded-attendance rejection, guest routes, preview projection and responsive full-row focus fixture. Guarded local suite plus hosted/manual acceptance remains mandatory.
+Phase 29 adds source contracts, admin lifecycle validation (confirmation, invalid/past dates, stale revision, unchanged identity), recorded-attendance preservation and successful rescheduling, guest routes, preview projection and responsive full-row focus fixture. Guarded local suite plus hosted/manual acceptance remains mandatory.

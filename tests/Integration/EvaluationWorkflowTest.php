@@ -605,6 +605,32 @@ final class EvaluationWorkflowTest extends IntegrationTestCase
         self::assertSame(1,DB::table('audit_logs')->where('action','certificate.personal_pdf_requested')->where('subject_id',(string)$cert->id)->count());
         $this->adminBrowser();
         $this->get('/manage/attendee-status?list_status=pdf_requested')->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',1)->where('summary.pdf_requested',1));
+        // Date editing must not rewrite issued files, attendance, evaluations or email evidence.
+        if (!$qa && !$alternate) {
+            $this->travel(61)->seconds(); // retain the real shared administrative route throttle
+            $tables=['attendance_records','evaluation_submissions','certificates','email_messages','qr_credentials'];
+            $snapshot=fn()=>collect($tables)->mapWithKeys(fn($table)=>[$table=>DB::table($table)->where('congress_edition_id',$this->edition)->orderBy('id')->get()->toJson()])->all();
+            $before=$snapshot();
+            $oldDate=DB::table('congress_editions')->where('id',$this->edition)->value('congress_date');
+            $newDate=\Carbon\CarbonImmutable::now('Asia/Manila')->addDay()->toDateString();
+            $editDate=function(string $date) {
+                $props=$this->get('/admin/congress-editions',['X-Inertia'=>'true','X-Inertia-Version'=>(string)app(\App\Http\Middleware\HandleInertiaRequests::class)->version(request())])->assertOk()->json('props.editions');
+                $this->patchJson('/admin/congress-editions/'.$this->edition.'/details',[
+                    'revision'=>collect($props)->firstWhere('id',$this->edition)['revision'],
+                    'confirmed'=>true,'theme'=>'TEST ONLY theme','venue'=>'TEST ONLY venue','congress_date'=>$date,
+                ])->assertRedirect('/admin/congress-editions');
+                $this->assertDatabaseHas('congress_editions',['id'=>$this->edition,'congress_date'=>$date]);
+            };
+            $editDate($newDate);
+            self::assertSame($before,$snapshot());
+            $this->assertParticipantReportFacts($p->id,1,1,1);
+            $this->post('/certificate/verify',['code'=>$verification])->assertOk()->assertSee('Valid certificate');
+            self::assertSame($pdf,$this->get('/manage/certificates/'.$cert->id.'/download')->assertOk()->getContent());
+            // Restore the original fixture day before exercising its later attendance corrections.
+            $editDate($oldDate);
+            self::assertSame($before,$snapshot());
+            $this->travel(61)->seconds();
+        }
         $this->postJson('/manage/certificates/'.$cert->id.'/revoke',['password'=>'Integration-only!42','confirmed'=>true,'reason'=>'TEST ONLY revocation'])->assertRedirect();
         $this->post('/certificate/verify',['code'=>$verification])->assertOk()->assertSee('Not verified');
         $this->get('/manage/certificates/'.$cert->id.'/download')->assertNotFound();

@@ -76,4 +76,4 @@ Full live mobile/tablet/desktop workflow acceptance remains pending until the co
 
 ## Phase 29
 
-The current ninth edition has seeded attendance, so date change is deliberately blocked. Prior email delivery and printed material are not updated automatically by editing congress details. Live browser and full runtime evidence still required for Phase 29.
+The Phase 29 date-edit follow-up allows administrator rescheduling with existing attendance, evaluation and certificates while retaining every existing record. Prior email delivery and printed material are not updated automatically by editing congress details. Live browser and full runtime evidence still required for Phase 29.
