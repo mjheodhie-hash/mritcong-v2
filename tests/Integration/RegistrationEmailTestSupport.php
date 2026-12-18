@@ -12,11 +12,25 @@ trait RegistrationEmailTestSupport
             $base='/register/'.$kind.'/email';
             $this->get('/register/'.$kind)->assertRedirect($base);
             $this->get($base)->assertOk()->assertSee('Verify your email address');
-            $this->postJson($base.'/request',['email'=>$email,'email_confirmation'=>'wrong@example.invalid'])->assertUnprocessable();
+            if ($kind==='competition') {
+                // Browser has no Referer and the logo route was the previous GET.
+                $this->withSession(['_previous.url'=>url('/brand/current/logo')])
+                    ->post($base.'/request',['email'=>$email,'email_confirmation'=>'wrong@example.invalid'])
+                    ->assertRedirect($base)->assertSessionHasErrors('email');
+            } else {
+                $this->postJson($base.'/request',['email'=>$email,'email_confirmation'=>'wrong@example.invalid'])->assertUnprocessable();
+            }
             $this->postJson($base.'/request',['email'=>$email,'email_confirmation'=>$email])->assertRedirect($base);
             $job=\Illuminate\Support\Facades\Queue::pushed(\App\Jobs\SendRegistrationVerification::class)->last();
             self::assertNotNull($job);
-            $this->postJson($base.'/verify',['code'=>$job->code==='000000'?'111111':'000000'])->assertUnprocessable()->assertJsonValidationErrors('code');
+            $wrongCode=$job->code==='000000'?'111111':'000000';
+            if ($kind==='competition') {
+                $this->withSession(['_previous.url'=>url('/brand/current/logo')])
+                    ->post($base.'/verify',['code'=>$wrongCode])
+                    ->assertRedirect($base)->assertSessionHasErrors('code');
+            } else {
+                $this->postJson($base.'/verify',['code'=>$wrongCode])->assertUnprocessable()->assertJsonValidationErrors('code');
+            }
             $this->postJson($base.'/verify',['code'=>$job->code])->assertRedirect('/register/'.$kind);
             $this->assertDatabaseHas('registration_email_verifications',['ticket_key'=>$job->ticketKey,'email'=>$email,'kind'=>$kind,'code_hash'=>null]);
             $this->postJson($base.'/verify',['code'=>$job->code])->assertUnprocessable();
