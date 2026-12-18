@@ -80,3 +80,5 @@ Run Phase 27 source/React rendered ChoiceField tests and extended eight-viewport
 ## Phase 29
 
 Phase 29 adds source contracts, admin lifecycle validation (confirmation, invalid/past dates, stale revision, unchanged identity), recorded-attendance preservation and successful rescheduling, guest routes, preview projection and responsive full-row focus fixture. Guarded local suite plus hosted/manual acceptance remains mandatory.
+
+- Homepage hotfix: run `node scripts/verify-phase27-usability.mjs`, `node scripts/verify-phase29-polish.mjs`, `npm run types:check`, `npm run build` and `node deploy/verify-frontend-manifest.mjs`. The manifest gate checks each lazy Inertia page, app entry and CSS asset for existence and nonzero size; build failures cannot deploy. Hosted homepage HTTP 200 and live appearance preview remain required. Prior backend regression does not exercise Vite because those tests call withoutVite().

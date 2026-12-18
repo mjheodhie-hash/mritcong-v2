@@ -1,4 +1,4 @@
-import { Homepage, type HomepageProps } from '@/pages/welcome';
+import { Homepage, type HomepageProps } from '@/components/homepage';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Monitor, Smartphone } from 'lucide-react';

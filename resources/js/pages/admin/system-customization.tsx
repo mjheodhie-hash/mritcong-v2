@@ -1,5 +1,5 @@
 import HomepagePreview from '@/components/homepage-preview';
-import type { HomepageProps } from '@/pages/welcome';
+import type { HomepageProps } from '@/components/homepage';
 import { harmonies, harmonyHues, hslHex, semanticPalette, type Harmony } from '@/lib/color-harmony';
 import WorkspaceBack from '@/components/workspace-back';
 import { Head, useForm, usePage } from '@inertiajs/react';

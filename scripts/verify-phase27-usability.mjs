@@ -16,7 +16,7 @@ const expected = {
 for (const [path, count] of Object.entries(expected)) {
   assert.equal((file('resources/js/'+path).match(/<ChoiceField compact /g)||[]).length,count,path);
 }
-const welcome = file('resources/js/pages/welcome.tsx');
+const welcome = file('resources/js/components/homepage.tsx');
 assert.match(welcome,/id="participant-registration"/);
 assert.match(welcome,/href="\/register\/individual"/);
 assert.match(welcome,/href="\/register\/bulk"/);

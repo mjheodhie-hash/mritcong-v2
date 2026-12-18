@@ -3,13 +3,14 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 const read = p => readFileSync(new URL('../'+p,import.meta.url),'utf8');
-const home = read('resources/js/pages/welcome.tsx');
+const page = read('resources/js/pages/welcome.tsx');
+const home = read('resources/js/components/homepage.tsx');
 const preview = read('resources/js/components/homepage-preview.tsx');
 const editor = read('resources/js/pages/admin/system-customization.tsx');
 const controller = read('app/Http/Controllers/Admin/CongressEditionController.php');
 const css = read('resources/css/app.css');
 const checks = [
- ['same homepage component', home.includes('export function Homepage') && home.includes('<Homepage {...props}') && preview.includes('<Homepage {...homepage}')],
+ ['same homepage component', home.includes('export function Homepage') && page.includes('<Homepage {...props}') && page.includes('@/components/homepage') && preview.includes('@/components/homepage') && !preview.includes('@/pages/welcome') && !editor.includes('@/pages/welcome') && preview.includes('<Homepage {...homepage}')],
  ['scrollable sandbox preview', preview.includes('sandbox="allow-same-origin"') && preview.includes('createPortal(') && preview.includes("width:device==='desktop'?1280:390") && css.includes('.mrit-preview-scroll')],
  ['preview shares public projection', read('app/Http/Controllers/Admin/SystemCustomizationController.php').includes('$homepage->pageData(') && read('app/Http/Controllers/PublicHomeController.php').includes('$this->pageData($this->publicEdition())')],
  ['live appearance uses palette and media', editor.includes('<HomepagePreview') && editor.includes('colors={c}') && editor.includes('bannerUrl:brandBanner') && !editor.includes('Colors are readable.')],

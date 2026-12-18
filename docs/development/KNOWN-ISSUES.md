@@ -77,3 +77,5 @@ Full live mobile/tablet/desktop workflow acceptance remains pending until the co
 ## Phase 29
 
 The Phase 29 date-edit follow-up allows administrator rescheduling with existing attendance, evaluation and certificates while retaining every existing record. Prior email delivery and printed material are not updated automatically by editing congress details. Live browser and full runtime evidence still required for Phase 29.
+
+- Homepage HTTP 500 after Phase 29: deployed Vite manifest lacked the welcome page entry while the health check, login, tracking, evaluation and certificate verification returned HTTP 200. Hotfix extracts the shared homepage and adds a Docker build gate; confirm the automatic redeployment and verify public access and appearance preview before closing.

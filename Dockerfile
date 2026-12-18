@@ -31,7 +31,7 @@ RUN mkdir -p storage/app/private storage/app/public storage/framework/cache/data
     && COMPOSER_ALLOW_SUPERUSER=1 composer install --no-dev --prefer-dist --no-interaction --optimize-autoloader \
     && npm ci --include=dev --include=optional \
     && APP_ENV=local APP_DEBUG=false DB_CONNECTION=sqlite DB_DATABASE=:memory: CACHE_STORE=array SESSION_DRIVER=array MAIL_MAILER=array QUEUE_CONNECTION=sync npm run build \
-    && test -s public/build/manifest.json \
+    && node deploy/verify-frontend-manifest.mjs \
     && rm -rf node_modules \
     && chown -R www-data:www-data storage bootstrap/cache
 COPY deploy/apache.conf /etc/apache2/sites-available/000-default.conf
