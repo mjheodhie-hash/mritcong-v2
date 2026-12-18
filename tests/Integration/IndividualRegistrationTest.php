@@ -816,6 +816,15 @@ final class IndividualRegistrationTest extends IntegrationTestCase
         $data['request_id']=(string)\Illuminate\Support\Str::uuid();$data['token']=str_repeat('a',64);
         $this->postJson($url,$data)->assertOk()->assertJsonPath('result','invalid');
         $this->assertDatabaseCount('attendance_records',1);
+        // The new date editor cannot move an existing attendance record to another congress day.
+        $this->adminBrowser();
+        $props=$this->get('/admin/congress-editions',['X-Inertia'=>'true','X-Inertia-Version'=>(string)app(\App\Http\Middleware\HandleInertiaRequests::class)->version(request())])->assertOk()->json('props.editions');
+        $revision=collect($props)->firstWhere('id',$this->edition)['revision'];
+        $this->patchJson('/admin/congress-editions/'.$this->edition.'/details',[
+            'revision'=>$revision,'confirmed'=>true,'theme'=>'TEST ONLY theme','venue'=>'TEST ONLY venue','congress_date'=>'2035-01-12',
+        ])->assertUnprocessable()->assertJsonValidationErrors('congress_date');
+        $this->assertDatabaseHas('congress_editions',['id'=>$this->edition,'congress_date'=>'2035-01-11']);
+        $this->adminBrowser($committee);
         // Only entry attendance remains in the personnel workflow.
         $snack=['token'=>$token,'source'=>'keyboard_scanner','request_id'=>(string)\Illuminate\Support\Str::uuid(),'checkpoint'=>'am_snack'];
         $this->postJson($url,$snack)->assertUnprocessable();

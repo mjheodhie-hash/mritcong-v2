@@ -187,3 +187,31 @@
 .mrit-public .mrit-brand { min-width:0; }
 .mrit-public .mrit-brand__text { min-width:0; overflow-wrap:anywhere; }
 .mrit-public .mrit-nav-toggle { flex-shrink:0; }
+
+/* Phase 29: compact editorial homepage and clear service destinations. */
+.mrit-public .mrit-hero {padding-block:clamp(2.5rem,6vw,5rem);}
+.mrit-public .mrit-hero h1 {font-size:clamp(2rem,4.4vw,3.8rem);line-height:1.12;letter-spacing:-.035em;}
+.mrit-public .mrit-hero h1.mrit-edition-title {font-size:clamp(2rem,4vw,3.4rem);}
+.mrit-public .mrit-lead {font-size:clamp(1rem,1.5vw,1.125rem);line-height:1.65;}
+.mrit-public .mrit-hero-art {min-height:0;aspect-ratio:1;max-width:390px;width:100%;margin-inline:auto;}
+.mrit-public .mrit-section {padding-block:clamp(2.5rem,5vw,4rem);}
+.mrit-public .mrit-section-heading {margin-bottom:1.5rem;}
+.mrit-public .mrit-section-heading h2,
+.mrit-about-copy h2 {font-size:clamp(1.5rem,2.8vw,2rem);line-height:1.25;letter-spacing:-.02em;font-weight:750;color:var(--brand-deep);}
+.mrit-public .mrit-section--forest .mrit-section-heading h2 {color:#fff;}
+.mrit-public .mrit-public-card :is(h2,h3) {font-size:1.125rem;line-height:1.4;}
+.mrit-public .mrit-public-card p,.mrit-public .mrit-section-heading p {font-size:.975rem;line-height:1.65;}
+.mrit-public .mrit-hero-pill {font-size:.8rem;}
+.mrit-public .mrit-nav-link {font-size:.875rem;}
+.mrit-public .mrit-about-section {padding-block:clamp(1.75rem,4vw,3rem);}
+.mrit-about-grid {display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,.75fr);gap:clamp(1rem,4vw,3rem);align-items:start;background:var(--card);border:1px solid var(--border);border-radius:1.25rem;padding:clamp(1.25rem,4vw,2.5rem);}
+.mrit-about-grid p,.mrit-about-grid li {font-size:.975rem;line-height:1.65;overflow-wrap:anywhere;}
+.mrit-about-copy p {white-space:pre-line;margin-top:.75rem;color:var(--muted-foreground);}
+.mrit-about-details {display:grid;gap:1rem;align-self:center;}
+.mrit-about-details>div {display:flex;gap:.75rem;align-items:flex-start}
+.mrit-about-details svg {color:var(--primary);flex:none;width:1.25rem;height:1.25rem;margin-top:.2rem}
+.mrit-about-details h3 {font-weight:700;color:var(--brand-deep);margin-bottom:.25rem;}
+.mrit-public .mrit-service-grid .mrit-button {margin-top:auto;align-self:stretch;}
+@media(max-width:768px){.mrit-about-grid{grid-template-columns:1fr}.mrit-public .mrit-service-grid{grid-template-columns:1fr}.mrit-public .mrit-hero-art{max-width:260px}}
+
+.mrit-about-grid--single{grid-template-columns:1fr}

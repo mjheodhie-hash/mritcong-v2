@@ -1,4 +1,4 @@
-import { ChevronDown, Menu, Trophy, UserRound, UsersRound, X } from 'lucide-react';
+import { ChevronDown, Menu, UserRound, UsersRound, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { PropsWithChildren } from 'react';
 import MritcongBrand from '@/components/mritcong-brand';
@@ -7,10 +7,10 @@ const sections = [
     { label: 'Home', id: 'home' },
     { label: 'About', id: 'about' },
     { label: 'Competitions', id: 'competitions' },
-    { label: 'How it Works', id: 'how' },
+    { label: 'Attendee services', id: 'services' },
 ];
 
-export default function PublicLayout({ children }: PropsWithChildren) {
+export default function PublicLayout({ children, preview=false, logoUrl }: PropsWithChildren<{preview?:boolean;logoUrl?:string}>) {
     const [mobileOpen, setMobileOpen] = useState(false);
     const [registerOpen, setRegisterOpen] = useState(false);
     const header = useRef<HTMLElement>(null);
@@ -25,9 +25,9 @@ export default function PublicLayout({ children }: PropsWithChildren) {
 
     useEffect(() => {
         function onPointerDown(event: PointerEvent) {
-            if (!(event.target instanceof Node)) return;
-            if (!registerGroup.current?.contains(event.target)) setRegisterOpen(false);
-            if (!header.current?.contains(event.target)) setMobileOpen(false);
+            if (!event.target || !('nodeType' in event.target)) return;
+            if (!registerGroup.current?.contains(event.target as Node)) setRegisterOpen(false);
+            if (!header.current?.contains(event.target as Node)) setMobileOpen(false);
         }
         function onKeyDown(event: KeyboardEvent) {
             if (event.key !== 'Escape') return;
@@ -39,28 +39,39 @@ export default function PublicLayout({ children }: PropsWithChildren) {
                 mobileButton.current?.focus();
             }
         }
-        const desktop = window.matchMedia('(min-width: 1201px)');
+        const doc=header.current?.ownerDocument??document;
+        const view=doc.defaultView??window;
+        const desktop = view.matchMedia('(min-width: 1201px)');
         function onResize() {
             setMobileOpen(false);
             setRegisterOpen(false);
         }
-        document.addEventListener('pointerdown', onPointerDown);
-        document.addEventListener('keydown', onKeyDown);
+        doc.addEventListener('pointerdown', onPointerDown);
+        doc.addEventListener('keydown', onKeyDown);
         desktop.addEventListener('change', onResize);
         return () => {
-            document.removeEventListener('pointerdown', onPointerDown);
-            document.removeEventListener('keydown', onKeyDown);
+            doc.removeEventListener('pointerdown', onPointerDown);
+            doc.removeEventListener('keydown', onKeyDown);
             desktop.removeEventListener('change', onResize);
         };
     }, [mobileOpen, registerOpen]);
 
     return (
-        <div className="mrit-public">
+        <div className="mrit-public" onClick={preview?event=>{
+            const anchor=(event.target as Element).closest('a');
+            if(!anchor)return;
+            event.preventDefault();
+            const href=anchor.getAttribute('href')??'';
+            if(href.startsWith('/#')||href.startsWith('#')) {
+                const id=href.slice(href.indexOf('#')+1);
+                anchor.ownerDocument.getElementById(id)?.scrollIntoView({block:'start'});
+            }
+        }:undefined}>
             <a className="mrit-skip" href="#main-content">Skip to content</a>
             <header ref={header} className="mrit-site-header">
                 <div className="mrit-container mrit-nav-inner">
                     <a href="/#home" onClick={closeNavigation} aria-label="MRITCONG home">
-                        <MritcongBrand />
+                        <MritcongBrand logoUrl={logoUrl}/>
                     </a>
                     <button
                         type="button"
@@ -76,11 +87,11 @@ export default function PublicLayout({ children }: PropsWithChildren) {
                     >
                         {mobileOpen ? <X size={22} aria-hidden="true" /> : <Menu size={22} aria-hidden="true" />}
                     </button>
-                    <nav id="mrit-public-navigation" className={`mrit-nav${mobileOpen ? ' is-open' : ''}`} aria-label="Main navigation" onBlur={event=>{if(event.relatedTarget instanceof Node && !header.current?.contains(event.relatedTarget))closeNavigation();}}>
+                    <nav id="mrit-public-navigation" className={`mrit-nav${mobileOpen ? ' is-open' : ''}`} aria-label="Main navigation" onBlur={event=>{if(event.relatedTarget && !header.current?.contains(event.relatedTarget as Node))closeNavigation();}}>
                         {sections.map(({ label, id }) => (
                             <a key={id} className="mrit-nav-link" href={`/#${id}`} onClick={closeNavigation}>{label}</a>
                         ))}
-                        <a className="mrit-nav-link" href="/track-registration" onClick={closeNavigation}>Track Registration</a>
+
                         <div className="mrit-register-group" ref={registerGroup}>
                             <button
                                 type="button"
@@ -110,18 +121,18 @@ export default function PublicLayout({ children }: PropsWithChildren) {
             <footer className="mrit-site-footer">
                 <div className="mrit-container">
                     <div className="mrit-footer-row">
-                        <a href="/#home" aria-label="MRITCONG home"><MritcongBrand inverse /></a>
+                        <a href="/#home" aria-label="MRITCONG home"><MritcongBrand inverse logoUrl={logoUrl}/></a>
                         <nav aria-label="Footer navigation">
                             <a href="/#about">About</a>
                             <a href="/#competitions">Competitions</a>
-                            <a href="/#how">How it Works</a>
+                            <a href="/#services">Attendee services</a>
                             <a href="/#register">Register</a>
                         </nav>
                     </div>
                     <div className="mrit-footer-bottom">
                         <span>MIMAROPA Regional IT Congress Management System</span>
                         <nav aria-label="Public information">
-                            <a href="/#contact">Contact</a>
+                            <a href="/evaluation">Evaluation</a><a href="/certificate/verify">Verify certificate</a><a href="/#contact">Contact</a>
                         </nav>
                     </div>
                 </div>

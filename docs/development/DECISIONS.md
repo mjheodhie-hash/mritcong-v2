@@ -91,3 +91,8 @@ R3 delivers the same additional retirement design as R2, but as a delta from the
 ## Phase 27 — final usability
 
 Use compact native selects for filtering/sorting while keeping radio groups for small operational choices. Preserve a selectable empty “All” value; no duplicate disabled placeholder. Remove redundant homepage feature descriptions rather than adding new sections.
+
+
+## Phase 29
+
+Keep archived data, audit evidence and consent snapshots; hide unnecessary interface wording rather than deleting records. Date editing is prohibited once attendance, evaluation or certificate evidence exists. Homepage preview shares the real component with isolated unsaved colors and non-operational links.

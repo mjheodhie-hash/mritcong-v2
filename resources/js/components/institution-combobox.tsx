@@ -25,7 +25,7 @@ export default function InstitutionCombobox({institutions,value,onChange,error}:
         <div className="mrit-combobox-input">
             <input ref={input} id={id} type="text" role="combobox" aria-autocomplete="list" aria-required="true" autoComplete="off" required
                 aria-expanded={open} aria-controls={open?id+'-options':undefined} aria-activedescendant={open&&options[active]?id+'-option-'+active:undefined}
-                aria-invalid={!!error} aria-describedby={error?id+'-error':undefined} placeholder="Choose an institution" value={query}
+                aria-invalid={!!error} aria-describedby={error?id+'-error':undefined} value={query}
                 onFocus={()=>{setOpen(true);setActive(0);}}
                 onChange={e=>{setQuery(e.target.value);onChange('');setOpen(true);setActive(0);}}
                 onBlur={e=>{if(e.relatedTarget&&!root.current?.contains(e.relatedTarget))setOpen(false);}}

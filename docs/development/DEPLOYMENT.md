@@ -72,3 +72,8 @@ Phase 26 changes explicit migration instruction to apply-30-after-backup or appl
 ## Phase 27 — final usability
 
 No Phase 27 migration. No Railway variable changes for installation or local commit. Phase 28 handles one consolidated production upgrade and restoration of public/Brevo operation using existing migration intent.
+
+
+## Phase 29
+
+Phase 29 is source-only (30 migrations, 55 public tables). Keep the working public-access and Brevo settings unchanged. No maintenance variables or migration authorization needed. Use guarded installation and commit, then normal source synchronization and health verification.

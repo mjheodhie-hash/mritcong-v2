@@ -121,6 +121,46 @@ final class CongressLifecycleTest extends IntegrationTestCase
         self::assertSame(1, $this->auditCount($id, 'edition.published'));
     }
 
+    public function test_current_details_can_be_saved_and_rescheduling_preserves_identity(): void
+    {
+        $this->actingAs($this->admin);
+        $id = $this->createDraft();
+        $this->postJson(self::URL.'/'.$id.'/publish', $this->confirmation($id))->assertRedirect(self::URL);
+        DB::table('congress_editions')->where('id', $id)->update(['title'=>'TEST ONLY edition 101 (Demonstration)']);
+        $data = $this->confirmation($id, [
+            'theme'=>'New theme', 'venue'=>'Proposed venue', 'venue_address'=>'Calapan City',
+            'description'=>'Technology congress', 'congress_date'=>'2036-01-04',
+            'capacity'=>999, 'edition_number'=>32767,
+        ]);
+        $url = self::URL.'/'.$id.'/details';
+        $this->patchJson($url, [...$data, 'confirmed'=>false])->assertUnprocessable()->assertJsonValidationErrors('confirmed');
+        $this->patchJson($url, [...$data, 'congress_date'=>'2035-01-09'])->assertUnprocessable()->assertJsonValidationErrors('congress_date');
+        $this->patchJson($url, $data)->assertRedirect(self::URL);
+        $this->assertDatabaseHas('congress_editions', ['id'=>$id,'edition_number'=>101,'capacity'=>100,
+            'title'=>'TEST ONLY edition 101','theme'=>'New theme','venue'=>'Proposed venue','congress_date'=>'2036-01-04','year'=>2036]);
+        self::assertSame(1, $this->auditCount($id, 'edition.rescheduled'));
+        $this->patchJson($url, $data)->assertUnprocessable()->assertJsonValidationErrors('revision');
+        $this->patchJson($url, [...$data, 'revision'=>$this->revision($id), 'theme'=>'Updated theme'])->assertRedirect(self::URL);
+        self::assertSame(1, $this->auditCount($id, 'edition.details_updated'));
+    }
+
+    public function test_draft_cannot_use_published_congress_details_endpoint(): void
+    {
+        // Independent request budget: publication and details mutations share the real throttle.
+        $this->actingAs($this->admin);
+        $id = $this->createDraft(102);
+        $this->patchJson(self::URL.'/'.$id.'/details', $this->confirmation($id, [
+            'theme'=>'New theme', 'venue'=>'Proposed venue',
+            'description'=>'Technology congress', 'congress_date'=>'2036-01-04',
+        ]))->assertForbidden();
+        $this->assertDatabaseHas('congress_editions', [
+            'id'=>$id, 'status'=>'draft', 'is_current'=>false,
+            'theme'=>'TEST ONLY theme', 'congress_date'=>'2035-01-20',
+        ]);
+        self::assertSame(0, $this->auditCount($id, 'edition.details_updated'));
+        self::assertSame(0, $this->auditCount($id, 'edition.rescheduled'));
+    }
+
     public function test_validation_and_duplicate_editions_do_not_create_records(): void
     {
         $this->actingAs($this->admin);

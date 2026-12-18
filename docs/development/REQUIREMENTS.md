@@ -65,3 +65,8 @@ Retain existing rules, historical records, attendance-only QR, independent bulk 
 ## Phase 27 — final usability
 
 Keep search/filter controls compact and keyboard accessible, the “All” option selectable, and public registration distinct from per-event competitions. Preserve existing authorization and workflows.
+
+
+## Phase 29
+
+Public website must offer evaluation, certificate verification and registration tracking via consistent navigation. Admin can edit current edition metadata and reschedule safely; appearance preview uses actual homepage layout; table highlights include sticky columns and shared controls use accessible feedback.

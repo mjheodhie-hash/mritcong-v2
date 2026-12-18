@@ -19,6 +19,7 @@ final class SystemCustomizationController extends Controller
         if($target!==null) abort_unless(DB::table('congress_editions')->where('id',$target)->whereIn('status',['draft','published'])->exists(),404);
         $edition=$target??$custom->currentEdition();
         $scopes=[];
+        $homepage=app(\App\Http\Controllers\PublicHomeController::class);
         foreach (array_filter(['global'=>null,'edition'=>$edition],fn($id,$key)=>$key==='global'||$id!==null,ARRAY_FILTER_USE_BOTH) as $key=>$id) {
             $branding=$custom->scope('branding_versions',$id)->orderByDesc('version')->get(['version','status',...array_keys(SystemCustomization::COLORS)]);
             $effective=$custom->branding($id);
@@ -31,7 +32,7 @@ final class SystemCustomizationController extends Controller
                 });
             }
             $previewEdition=$id===null?null:DB::table('congress_editions')->where('id',$id)->first();
-            $scopes[$key]=['edition_id'=>$id,'preview_values'=>$previewEdition?SystemCustomization::mailValues($previewEdition,'Sample Attendee'):[],'colors'=>array_replace(SystemCustomization::COLORS,array_intersect_key((array)$effective,SystemCustomization::COLORS)),
+            $scopes[$key]=['edition_id'=>$id,'homepage'=>$homepage->pageData($previewEdition??$homepage->publicEdition()),'preview_values'=>$previewEdition?SystemCustomization::mailValues($previewEdition,'Sample Attendee'):[],'colors'=>array_replace(SystemCustomization::COLORS,array_intersect_key((array)$effective,SystemCustomization::COLORS)),
                 'branding'=>$branding->map(fn($r)=>['version'=>$r->version,'status'=>$r->status,'colors'=>array_intersect_key((array)$r,SystemCustomization::COLORS)]),'templates'=>$templates,
                 'media'=>['logo_url'=>SystemCustomization::mediaUrl($effective,'logo'),'banner_url'=>SystemCustomization::mediaUrl($effective,'banner'),'organizers'=>SystemCustomization::organizers($effective),'organizer_contact'=>SystemCustomization::organizerContact($effective)]];
         }

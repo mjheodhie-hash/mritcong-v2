@@ -646,6 +646,18 @@ final class ConfigurationVersioningTest extends IntegrationTestCase
         $this->assertNull(app(\App\Services\SystemCustomization::class)->currentEdition());
     }
 
+    public function test_appearance_preview_uses_the_public_homepage_projection(): void
+    {
+        $this->actingAs($this->admin);
+        $id=$this->createDraft(101);
+        $this->get('/admin/congress-editions/'.$id.'/appearance',[
+            'X-Inertia'=>'true',
+            'X-Inertia-Version'=>(string)app(\App\Http\Middleware\HandleInertiaRequests::class)->version(request()),
+        ])->assertOk()->assertJsonPath('props.scopes.edition.homepage.edition.number',101)
+          ->assertJsonPath('props.scopes.edition.homepage.registration.individual.state','closed')
+          ->assertJsonMissingPath('props.scopes.edition.homepage.edition.created_by');
+    }
+
     public function test_global_defaults_return_to_selected_congress_context_without_changing_edition_scope(): void
     {
         $this->actingAs($this->admin);

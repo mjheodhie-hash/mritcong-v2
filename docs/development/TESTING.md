@@ -75,3 +75,8 @@ R3 runtime reported: 150 unit + 145 integration cases, 11,356 assertions, 39 com
 ## Phase 27 — final usability
 
 Run Phase 27 source/React rendered ChoiceField tests and extended eight-viewport compact-filter fixture alongside the full Phase 26 R4 gates. Prior R4 owner-reported regression passed; candidate runtime verification is required.
+
+
+## Phase 29
+
+Phase 29 adds source contracts, admin lifecycle validation (confirmation, invalid/past dates, stale revision, unchanged identity), recorded-attendance rejection, guest routes, preview projection and responsive full-row focus fixture. Guarded local suite plus hosted/manual acceptance remains mandatory.

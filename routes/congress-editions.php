@@ -34,6 +34,7 @@ Route::middleware(['auth', 'verified', 'can:mritcong.admin'])->prefix('admin/con
     Route::post('/{edition}/settings/publish', [EditionSettingsController::class, 'publish'])->whereNumber('edition')->middleware('throttle:6,1')->name('settings.publish');
     Route::get('/', [CongressEditionController::class, 'index'])->name('index');
     Route::post('/', [CongressEditionController::class, 'store'])->name('store');
+    Route::patch('/{edition}/details', [CongressEditionController::class, 'updateDetails'])->whereNumber('edition')->middleware('throttle:6,1')->name('details.update');
     Route::patch('/{edition}', [CongressEditionController::class, 'update'])->whereNumber('edition')->name('update');
     Route::post('/{edition}/publish', [CongressEditionController::class, 'publish'])->whereNumber('edition')->middleware('throttle:6,1')->name('publish');
     Route::post('/{edition}/archive', [CongressEditionController::class, 'archive'])->whereNumber('edition')->middleware('throttle:6,1')->name('archive');

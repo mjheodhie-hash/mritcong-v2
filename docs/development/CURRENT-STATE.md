@@ -72,3 +72,8 @@ R3 owner-reported isolated 30/55 schema, all 295 Pest cases / 11,356 assertions,
 ## Phase 27 — final usability
 
 Phase 26 R4 owner-reported full isolated regression and local commit b1ce814cd3e6f838dd83ced4a0ee0390c56a9984; Phase 27 presentation-only candidate. Production remains Phase 24; 30 migration ledger entries and 55 public application tables expected after final consolidated upgrade.
+
+
+## Phase 29
+
+Phase 29 candidate adds shared homepage preview, attendee service discovery, consistent guest/personnel controls and guarded current-edition details/date editing. No database/dependency changes; runtime and manual acceptance pending.

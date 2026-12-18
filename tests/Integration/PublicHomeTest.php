@@ -159,6 +159,15 @@ final class PublicHomeTest extends IntegrationTestCase
         self::assertArrayNotHasKey('created_by',$p['edition']);
     }
 
+    public function test_public_attendee_services_are_accessible_without_personnel_login(): void
+    {
+        config(['mritcong-access.public_host'=>'','mritcong-access.personnel_host'=>'']);
+        $this->get('/track-registration')->assertOk();
+        $this->get('/evaluation')->assertOk();
+        $this->get('/certificate/verify')->assertOk();
+        $this->get('/dashboard')->assertRedirect('/login');
+    }
+
     public function test_configuration_windows_are_reported_without_enabling_forms(): void
     {
         $id=$this->edition(101,'published',true);

@@ -81,7 +81,7 @@ export default function CongressReport({edition,filters,editions,institutions,ro
                 <div className="flex flex-wrap items-center gap-3"><span role="status" className="text-xs text-muted-foreground">{pending?'Updating results…':'Results up to date'}</span></div>
             </form>}
             {submissions&&<p className="rounded-md bg-muted p-3 text-sm">One row per registration reference. Each bulk roster counts once, even if it has many participants.</p>}
-            {schools&&<p className="rounded-md bg-muted p-3 text-sm">Summary counts approved, active attendee slots in the applied filters. Turnout = present ÷ matching approved active slots. Not checked in is not a final absence classification. Faculty counts show identified roles only; count-only declarations are not allocated to individual members. Historical institution name snapshots may form separate rows.</p>}
+            {schools&&<p className="rounded-md bg-muted p-3 text-sm">Summary counts approved, active attendee slots in the applied filters. Turnout = present ÷ matching approved active slots. Not checked in is not a final absence classification. Faculty counts show identified roles only; count-only declarations are not allocated to individual members. Institutions may appear separately if recorded under different names.</p>}
             <section className="space-y-3 rounded-lg border p-3" aria-label="Export selection">
                 <div className="flex flex-wrap items-center justify-between gap-2"><strong>Export records</strong><span role="status" className="text-sm font-medium">{pending?'Updating…':scope==='all'?'All matching records selected':`${exportCount} selected`}</span></div>
                 <div className="flex flex-wrap gap-2">

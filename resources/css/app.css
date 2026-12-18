@@ -420,3 +420,51 @@
     .mrit-record-filters :is(input[type=search],select,button,summary) { min-height: 2.75rem; }
     .mrit-filter-fields { grid-template-columns: minmax(0,1fr); }
 }
+
+/* Phase 29: shared interactive vocabulary, including sticky table cells and dialogs. */
+:is(.mrit-workspace,.mrit-task-dialog,.mrit-public,.mrit-auth) {
+    --mrit-control-radius: .65rem;
+    --mrit-row-highlight: color-mix(in srgb,var(--accent) 65%,var(--card));
+}
+:is(.mrit-workspace main,.mrit-task-dialog) :is(button:not([role=switch]):not([role=checkbox]),a.mrit-workspace-action,a[class*="border"][class*="px-"],a[class*="bg-primary"]) {
+    font-size:.875rem; line-height:1.4; border-radius:var(--mrit-control-radius);
+}
+:is(.mrit-workspace main,.mrit-task-dialog) :is(h1,h2,h3) { letter-spacing:-.015em; }
+.mrit-workspace main h1 { font-size:clamp(1.5rem,2vw,1.875rem); line-height:1.25; }
+.mrit-workspace main h2 { font-size:1.125rem; line-height:1.4; }
+.mrit-workspace main h3 { font-size:1rem; line-height:1.4; }
+.mrit-task-dialog [data-slot=dialog-title] { font-size:1.25rem; line-height:1.35; }
+.mrit-task-dialog [data-slot=dialog-description] { font-size:.875rem; }
+:is(.mrit-workspace,.mrit-task-dialog) table { font-size:.875rem; line-height:1.5; }
+:is(.mrit-workspace,.mrit-task-dialog) thead :is(th,td) { font-size:.8125rem; font-weight:650; }
+:is(.mrit-workspace,.mrit-task-dialog,.mrit-public) tbody tr:hover > :is(th,td),
+:is(.mrit-workspace,.mrit-task-dialog,.mrit-public) tbody tr:focus-within > :is(th,td) {
+    background-color:var(--mrit-row-highlight);
+}
+/* A sticky cell must be opaque and match the rest of its row, not its resting background. */
+.mrit-workspace .mrit-report-grid tbody tr:is(:hover,:focus-within)>:is(th,td):first-child {
+    background-color:var(--mrit-row-highlight);
+}
+:is(.mrit-workspace,.mrit-task-dialog,.mrit-public,.mrit-auth) :is(button:not([role=switch]):not([role=checkbox]),a.mrit-button,a.mrit-workspace-action,a[class*="border"][class*="px-"],a[class*="bg-primary"],[data-slot=button],summary) {
+    transition:background-color .16s ease,color .16s ease,border-color .16s ease,box-shadow .16s ease,transform .16s ease;
+}
+@media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference) {
+    :is(.mrit-workspace,.mrit-task-dialog,.mrit-public,.mrit-auth) :is(button:not([role=switch]):not([role=checkbox]),a.mrit-button,a.mrit-workspace-action,a[class*="border"][class*="px-"],a[class*="bg-primary"],[data-slot=button]):not(:disabled):not([aria-disabled=true]):hover {
+        box-shadow:0 3px 10px color-mix(in srgb,var(--foreground) 13%,transparent);
+        transform:translateY(-1px);
+    }
+    :is(.mrit-workspace,.mrit-task-dialog,.mrit-public,.mrit-auth) :is(button,a.mrit-button,a.mrit-workspace-action,[data-slot=button]):not(:disabled):not([aria-disabled=true]):active {transform:translateY(0)}
+}
+@media(prefers-reduced-motion:reduce) {
+    :is(.mrit-workspace,.mrit-task-dialog,.mrit-public,.mrit-auth) :is(button,a,summary) {transition:none!important;animation:none!important;transform:none!important;}
+}
+.mrit-detail-list {display:grid;gap:.7rem;}
+.mrit-detail-list>div {display:grid;grid-template-columns:1.5rem minmax(5rem,.55fr) minmax(0,1.45fr);gap:.6rem;align-items:start;border-bottom:1px solid var(--border);padding-block:.6rem;overflow-wrap:anywhere;}
+.mrit-detail-list svg,.mrit-dialog-icon {width:1.2rem;height:1.2rem;color:var(--primary);flex-shrink:0;}
+.mrit-detail-list dt {color:var(--muted-foreground);font-size:.875rem;}
+.mrit-detail-list dd {font-size:.875rem;font-weight:550;margin:0;min-width:0;}
+.mrit-preview-panel {min-width:0;border:1px solid var(--border);border-radius:1rem;background:var(--card);padding:1rem;}
+.mrit-preview-scroll {width:100%;max-width:100%;overflow:auto;overscroll-behavior:contain;background:var(--muted);border:1px solid var(--border);border-radius:.75rem;padding:.5rem;}
+.mrit-preview-frame {display:block;height:clamp(420px,65vh,680px);max-width:none;border:0;background:var(--background);margin-inline:auto;flex:none;}
+.mrit-preview-panel .mrit-view-tabs {display:flex;flex-wrap:wrap;gap:.25rem}
+.mrit-preview-panel .mrit-view-tabs button {display:inline-flex;gap:.4rem;align-items:center}

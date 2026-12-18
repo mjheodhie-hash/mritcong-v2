@@ -42,3 +42,8 @@ Phase 26 table consolidation; Phase 27 final UI/functional corrections; Phase 28
 ## Phase 27 — final usability
 
 Phase 27: final presentation corrections and local commit only. Phase 28: one consolidated release and final manual acceptance. No additional schema changes planned.
+
+
+## Phase 29
+
+Phase 29: consolidated public/workspace polish, guarded date editor, actual homepage preview, guest services and final regression. Manual acceptance and final submission follow successful hosted verification.

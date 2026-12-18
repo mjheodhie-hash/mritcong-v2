@@ -12,12 +12,23 @@ class PublicHomeController extends Controller
 {
     public function __invoke(): Response
     {
-        $now = CarbonImmutable::now('Asia/Manila');
+        return Inertia::render('welcome', $this->pageData($this->publicEdition()));
+    }
+
+    public function publicEdition(): ?object
+    {
         $edition = DB::table('congress_editions')
             ->where('status', 'published')->where('is_current', true)
             ->when(app()->isProduction(), fn($q) => $q->where('slug','not like','qa-%'))->first();
         $edition ??= DB::table('congress_editions')->where('status', 'archived')->where('slug', 'not like', 'qa-%')
             ->orderByRaw("COALESCE(congress_date, (legacy_date_range->>'end_date')::date, (legacy_date_range->>'start_date')::date) DESC NULLS LAST")->orderByDesc('edition_number')->first();
+        return $edition;
+    }
+
+    /** Shared homepage projection for the authorized appearance editor. */
+    public function pageData(?object $edition): array
+    {
+        $now = CarbonImmutable::now('Asia/Manila');
         $setting = $edition ? EditionSetting::forEdition($edition->id)->published()->orderByDesc('version')->first() : null;
         $current = $edition && $edition->status === 'published' && $edition->is_current;
         $eligible = $current && $edition->congress_date && $edition->congress_date >= $now->toDateString();
@@ -55,7 +66,7 @@ class PublicHomeController extends Controller
         $brand=$edition && $edition->status==='archived'
             ? $custom->scope('branding_versions',(int)$edition->id)->where('status','published')->first()
             : $custom->branding($edition?(int)$edition->id:null);
-        return Inertia::render('welcome', [
+        return [
             'bannerUrl'=>\App\Services\SystemCustomization::mediaUrl($brand,'banner'),
             'organizers'=>\App\Services\SystemCustomization::organizers($brand),
             'organizerContact'=>\App\Services\SystemCustomization::organizerContact($brand),
@@ -66,7 +77,7 @@ class PublicHomeController extends Controller
                 'congress_date' => $edition->congress_date, 'legacy_date_range' => $edition->legacy_date_range ? json_decode($edition->legacy_date_range, true, 512, JSON_THROW_ON_ERROR) : null,'status'=>$edition->status,
             ] : null,
             'registration' => $registration, 'competitions' => $competitions,
-            'individualAvailable' => app(\App\Services\IndividualRegistration::class)->configuration() !== null,
-        ]);
+            'individualAvailable' => (bool) $current && app(\App\Services\IndividualRegistration::class)->configuration() !== null,
+        ];
     }
 }

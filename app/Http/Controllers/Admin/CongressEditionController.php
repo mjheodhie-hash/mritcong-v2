@@ -139,6 +139,60 @@ class CongressEditionController extends Controller
         return redirect()->route('admin.editions.index');
     }
 
+    /** Edit the current edition without changing any financial or attendee records. */
+    public function updateDetails(Request $request, int $edition)
+    {
+        $data = $request->validate([
+            'revision' => ['required', 'string', 'size:64'],
+            'confirmed' => ['accepted'],
+            'congress_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:1900-01-01'],
+            'theme' => ['required', 'string', 'max:255'],
+            'venue' => ['required', 'string', 'max:255'],
+            'venue_address' => ['nullable', 'string', 'max:2000'],
+            'description' => ['nullable', 'string', 'max:10000'],
+        ]);
+        DB::transaction(function () use ($request, $edition, $data) {
+            $this->lockAdmin($request);
+            $row = $this->lockedEdition($edition, $request);
+            abort_unless($row->status === 'published' && $row->is_current, 403);
+            if ($data['congress_date'] !== $row->congress_date) {
+                $date = $data['congress_date'];
+                if ($date < now('Asia/Manila')->toDateString()) {
+                    throw ValidationException::withMessages(['congress_date' => 'Choose today or a future congress date.']);
+                }
+                foreach (['attendance_records', 'evaluation_submissions', 'certificates'] as $table) {
+                    if (DB::table($table)->where('congress_edition_id', $edition)->exists()) {
+                        throw ValidationException::withMessages(['congress_date' => 'The date cannot change after attendance, evaluation or certificates have been recorded.']);
+                    }
+                }
+                $dayEnd = \Carbon\CarbonImmutable::parse($date, 'Asia/Manila')->endOfDay();
+                foreach (DB::table('edition_settings')->where('congress_edition_id', $edition)->whereIn('status', ['draft', 'published'])->get() as $setting) {
+                    foreach (['individual_closes_at','bulk_closes_at','competition_closes_at','substitution_closes_at'] as $field) {
+                        if ($setting->$field && \Carbon\CarbonImmutable::parse($setting->$field)->gt($dayEnd)) {
+                            throw ValidationException::withMessages(['congress_date' => 'Adjust registration and roster deadlines to fit the new date first.']);
+                        }
+                    }
+                }
+                if (DB::table('competition_versions')->where('congress_edition_id', $edition)->whereIn('status', ['draft','published'])
+                    ->where('registration_closes_at', '>', $dayEnd)->exists()) {
+                    throw ValidationException::withMessages(['congress_date' => 'Adjust competition registration deadlines first.']);
+                }
+                if (DB::table('qr_credentials')->where('congress_edition_id', $edition)->whereNull('revoked_at')
+                    ->whereNotNull('expires_at')->where('expires_at', '<=', $dayEnd)->exists()) {
+                    throw ValidationException::withMessages(['congress_date' => 'An active ticket would expire before the new congress ends. Contact the organizer before rescheduling.']);
+                }
+            }
+            // Remove only the display suffix added by the authorized seed; retain provenance.
+            $title = preg_replace('/ \(Demonstration\)$/D', '', $row->title);
+            $changes = array_intersect_key($data, array_flip(['congress_date','theme','venue','venue_address','description']));
+            $changes['year'] = (int) substr($data['congress_date'], 0, 4);
+            DB::table('congress_editions')->where('id', $edition)->update([...$changes, 'title'=>$title, 'updated_at'=>now()]);
+            $this->audit($request, $edition, $data['congress_date'] === $row->congress_date ? 'edition.details_updated' : 'edition.rescheduled', $row);
+        });
+        \App\Services\WorkspaceNotice::success('Congress details saved. Review deadlines and notify attendees if the date or venue changed.');
+        return redirect()->route('admin.editions.index');
+    }
+
     public function publish(Request $request, int $edition)
     {
         $request->validate(['revision' => ['required', 'string', 'size:64'], 'confirmed' => ['accepted']]);

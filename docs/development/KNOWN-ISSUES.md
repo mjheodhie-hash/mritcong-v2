@@ -72,3 +72,8 @@ Phase 25: attendee IDs are not secret. Verified contacts can attempt unauthorize
 ## Phase 27 — final usability
 
 Full live mobile/tablet/desktop workflow acceptance remains pending until the consolidated deployment. The browser fixture and React server-render check do not establish complete real-device interactions.
+
+
+## Phase 29
+
+The current ninth edition has seeded attendance, so date change is deliberately blocked. Prior email delivery and printed material are not updated automatically by editing congress details. Live browser and full runtime evidence still required for Phase 29.

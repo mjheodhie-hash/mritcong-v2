@@ -42,3 +42,8 @@ See phase26/DATABASE-CONSOLIDATION.md, TABLE-INVENTORY.md and LOGICAL-ERD.md. Gu
 ## Phase 27 — final usability
 
 See [Phase 27 final usability](phase27/FINAL-USABILITY.md). Continue from the committed owner checkpoint above; do not reinstall older packages.
+
+
+## Phase 29
+
+See phase29/FINAL-PUBLIC-AND-WORKSPACE-POLISH.md for proposed 9th edition settings, safe rescheduling restrictions and final acceptance. Store synthetic data provenance internally and do not report it as real.
