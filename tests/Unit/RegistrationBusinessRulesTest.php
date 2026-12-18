@@ -53,13 +53,18 @@ test('individual registration does not apply a bulk discount', function () {
     expect(BulkRoster::quote(unitPricing(kind:'individual'),1))->toBe(['fee'=>50000,'free'=>0,'due'=>50000,'early'=>false]);
 });
 
-test('student education data remains structured', function () {
+test('previous education values remain unchanged', function () {
     expect(ParticipantDetails::normalize(['role'=>'student','education_level'=>'undergraduate','program'=>' BSIT ','year_level'=>'3rd Year'],true))
         ->toBe(['education_level'=>'undergraduate','program'=>'BSIT','year_level'=>'3rd Year']);
 });
 
-test('non-students have no academic year or program', function () {
+test('academic details can be missing for every role', function () {
     expect(ParticipantDetails::normalize(['role'=>'faculty'],true))->toBe(['education_level'=>null,'program'=>null,'year_level'=>null]);
+});
+
+test('optional academic fields are independent free text', function () {
+    expect(ParticipantDetails::normalize(['role'=>'student'],true))->toBe(['education_level'=>null,'program'=>null,'year_level'=>null])
+        ->and(ParticipantDetails::normalize(['role'=>'faculty','education_level'=>'College','year_level'=>'fourth year'],true))->toBe(['education_level'=>'College','program'=>null,'year_level'=>'fourth year']);
 });
 
 test('registration questions are separated by registration type and retain order', function () {

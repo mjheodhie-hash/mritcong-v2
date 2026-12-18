@@ -576,7 +576,7 @@ final class IndividualRegistrationTest extends IntegrationTestCase
         self::assertNull($lookup->invoke($tracking,$this->edition,$identity->attendee_code,'different@example.invalid'));
         $this->postJson('/manage/registrations/'.$r->id.'/review',$data)->assertUnprocessable();
         $this->assertDatabaseCount('attendee_identities',1);
-        $correction=['full_name'=>'TEST ONLY José Corrected','contact_number'=>'09170000001','education_level'=>'undergraduate','program'=>'BS Information Technology','year_level'=>'2nd Year','role_detail'=>'TEST ONLY course','expected_occupant_version'=>1,'expected_revision'=>0,'reason'=>'TEST ONLY same-person evidence','confirmed'=>true];
+        $correction=['full_name'=>'TEST ONLY José Corrected','contact_number'=>'09170000001','education_level'=>'undergraduate','program'=>'BS Information Technology','year_level'=>'Second Year','role_detail'=>'TEST ONLY course','expected_occupant_version'=>1,'expected_revision'=>0,'reason'=>'TEST ONLY same-person evidence','confirmed'=>true];
         $correctionUrl='/manage/attendees/'.$p->id.'/correct-profile';
         $this->postJson($correctionUrl,$correction)->assertForbidden();
         $committee=DB::table('users')->insertGetId(['name'=>'TEST ONLY profile committee','email'=>'profile-committee@example.invalid','password'=>Hash::make('Integration-only!42'),'email_verified_at'=>now(),'account_type'=>'committee','is_active'=>true,'created_at'=>now(),'updated_at'=>now()]);
@@ -584,17 +584,18 @@ final class IndividualRegistrationTest extends IntegrationTestCase
         $this->adminBrowser($committee);
         $qr=DB::table('qr_credentials')->where('participant_id',$p->id)->sole();
         $this->postJson($correctionUrl,array_replace($correction,['expected_occupant_version'=>99]))->assertStatus(409);
-        $this->postJson($correctionUrl,array_replace($correction,['year_level'=>'Grade 12']))->assertUnprocessable();
+        $this->postJson($correctionUrl,array_replace($correction,['year_level'=>str_repeat('X',33)]))->assertUnprocessable();
         $this->postJson($correctionUrl,$correction)->assertRedirect();
-        $this->assertDatabaseHas('participants',['id'=>$p->id,'occupant_version'=>1,'email'=>$p->email,'full_name'=>$correction['full_name'],'year_level'=>'2nd Year']);
+        $this->assertDatabaseHas('participants',['id'=>$p->id,'occupant_version'=>1,'email'=>$p->email,'full_name'=>$correction['full_name'],'year_level'=>'Second Year']);
         $this->assertDatabaseHas('qr_credentials',['id'=>$qr->id,'token_hash'=>$qr->token_hash,'revoked_at'=>null]);
         $this->assertDatabaseCount('attendee_identities',1);
         $this->assertDatabaseHas('participant_revisions',['participant_id'=>$p->id,'kind'=>'correction','previous_occupant_version'=>1,'new_occupant_version'=>1]);
         $this->postJson($correctionUrl,$correction)->assertStatus(409);
         $this->getJson('/manage/registrations/'.$r->id.'/participants/'.$p->id.'/history')->assertOk()->assertJsonPath('items.0.kind','correction')->assertJsonPath('items.0.previous_attendee_id',$identity->attendee_code)->assertJsonPath('items.0.new_attendee_id',$identity->attendee_code);
         $headers=['X-Inertia'=>'true','X-Inertia-Version'=>(string)app(\App\Http\Middleware\HandleInertiaRequests::class)->version(request())];
-        $filters=http_build_query(['schools'=>[(string)$r->institution_id],'kinds'=>['individual','bulk'],'roles'=>['student'],'levels'=>['undergraduate'],'years'=>['2nd Year'],'programs'=>['BS Information Technology'],'attendance'=>'not_present']);
+        $filters=http_build_query(['schools'=>[(string)$r->institution_id],'kinds'=>['individual','bulk'],'roles'=>['student'],'levels'=>['undergraduate'],'years'=>['Second Year'],'programs'=>['BS Information Technology'],'attendance'=>'not_present']);
         $this->get('/dashboard?'.$filters,$headers)->assertOk()->assertJsonPath('props.attendeeAnalytics.totals.approved',1)->assertJsonPath('props.attendeeAnalytics.schools.0.individual',1)->assertJsonPath('props.attendeeAnalytics.schools.0.bulk',0)->assertJsonPath('props.attendeeAnalytics.totals.present',0);
+        $this->get('/manage/reports?'.http_build_query(['view'=>'attendees','year'=>'Second Year']))->assertOk()->assertInertia(fn($page)=>$page->where('rows.total',1));
         $this->get('/dashboard?'.http_build_query(['kinds'=>['bulk']]),$headers)->assertOk()->assertJsonPath('props.attendeeAnalytics.totals.approved',0)->assertJsonPath('props.attendeeAnalytics.schools',[])->assertJsonPath('props.registrationMetrics.approvedAttendees',1);
         // Savepoints preserve the transaction after a PostgreSQL trigger rejects a write.
         try {
@@ -737,7 +738,7 @@ final class IndividualRegistrationTest extends IntegrationTestCase
         $service=app(IndividualRegistration::class);$c=$service->configuration();self::assertNotNull($c);
         $this->postJson('/register/individual/acknowledge',['revision'=>$c['revision'],'privacy'=>true,'terms'=>true,'refund'=>true])->assertRedirect();
         $session=$this->app['session']->driver();$ticket=$session->get(IndividualRegistration::TICKET);$this->withCookie($session->getName(),$session->getId())->withCredentials();
-        $data=$this->details(['ticket_key'=>$ticket['key']]);unset($data['payment_method_id'],$data['payment_reference'],$data['payment_amount']);
+        $data=$this->details(['ticket_key'=>$ticket['key']]);unset($data['payment_method_id'],$data['payment_reference'],$data['payment_amount'],$data['education_level'],$data['program'],$data['year_level']);
         $this->postJson('/register/individual',$data)->assertUnprocessable()->assertJsonValidationErrors('email');
         $this->verifyRegistrationEmail('individual',$data['email']);
         $this->postJson('/register/individual',array_replace($data,['email'=>'wrong@example.invalid']))->assertUnprocessable()->assertJsonValidationErrors('email');
@@ -746,7 +747,7 @@ final class IndividualRegistrationTest extends IntegrationTestCase
         $this->assertDatabaseCount('registrations',0);
         $this->postJson('/register/individual',$data)->assertRedirect();
         $r=DB::table('registrations')->sole();$this->assertDatabaseHas('registrations',['id'=>$r->id,'status'=>'pending','paid_slots'=>0,'free_slots'=>1,'amount_due_centavos'=>0]);
-        $this->assertDatabaseHas('participants',['registration_id'=>$r->id,'fee_class'=>'free','slot_fee_centavos'=>0]);
+        $this->assertDatabaseHas('participants',['registration_id'=>$r->id,'fee_class'=>'free','slot_fee_centavos'=>0,'education_level'=>null,'program'=>null,'year_level'=>null]);
         $this->assertDatabaseCount('registration_files',0);$this->assertDatabaseCount('payment_claims',0);$this->assertDatabaseCount('payment_transactions',0);
         $this->adminBrowser();$url='/manage/registrations/'.$r->id.'/review';$decision=['decision'=>'approved','confirmed'=>true,'reason'=>'TEST ONLY reviewed free registration'];
         $this->postJson($url,$decision)->assertForbidden();

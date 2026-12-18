@@ -24,10 +24,13 @@ export function Homepage({ edition, registration, competitions, individualAvaila
             <section id="home" className="mrit-hero">
                 <div className="mrit-container mrit-hero-grid">
                     <div>
-                        <span className="mrit-eyebrow mrit-hero-pill">{edition ? (edition.status === 'archived' ? 'Past Congress' : 'MIMAROPA Regional IT Congress') : 'MIMAROPA Regional IT Congress'}</span>
+                        <span className="mrit-eyebrow mrit-hero-pill mrit-congress-date"><CalendarDays size={18} aria-hidden="true"/>{edition?.congress_date ? <time dateTime={edition.congress_date}>{dateLabel(edition.congress_date)}</time> : edition?.legacy_date_range ? <>Recorded dates: {edition.legacy_date_range.start_date ? dateLabel(edition.legacy_date_range.start_date) : 'Unknown'} – {edition.legacy_date_range.end_date ? dateLabel(edition.legacy_date_range.end_date) : 'Unknown'} (official date unconfirmed)</> : 'Congress date not yet announced'}</span>
                         <h1 className={edition ? "mrit-edition-title" : undefined}>{edition ? edition.title : <>Learn. Compete. <em>Connect.</em></>}</h1>
+                        {(edition?.venue||edition?.venue_address||edition?.host)&&<div className="mrit-edition-meta">
+                            {(edition?.venue||edition?.venue_address)&&<span className="mrit-hero-venue"><MapPin size={22} aria-hidden="true"/><span>{[edition.venue,edition.venue_address!==edition.venue?edition.venue_address:null].filter(Boolean).join(' · ')}</span></span>}
+                            {edition.host&&<span><Building2 size={18} aria-hidden="true"/>{edition.host}</span>}
+                        </div>}
                         <p className="mrit-lead">{edition?.theme || 'Your central platform for congress information, participant registration, competitions, attendance and evaluation.'}</p>
-                        {edition && <div className="mrit-edition-meta"><span><CalendarDays size={18} aria-hidden="true" />{edition.congress_date ? 'Congress date: ' + dateLabel(edition.congress_date) : edition.legacy_date_range ? `Recorded dates: ${edition.legacy_date_range.start_date ? dateLabel(edition.legacy_date_range.start_date) : 'Unknown'} – ${edition.legacy_date_range.end_date ? dateLabel(edition.legacy_date_range.end_date) : 'Unknown'} (official date unconfirmed)` : 'Date not published'}</span>{edition.venue && <span><MapPin size={18} aria-hidden="true"/>{edition.venue}</span>}{edition.host && <span><Building2 size={18} aria-hidden="true"/>{edition.host}</span>}</div>}
                         <div className="mrit-actions">
                             <a href="#register" className="mrit-button mrit-button--primary">Register <ArrowRight size={18}/></a><a href="/track-registration" className="mrit-button mrit-button--outline">Track registration</a>
                         </div>
@@ -44,10 +47,10 @@ export function Homepage({ edition, registration, competitions, individualAvaila
             </section>
             {bannerUrl && <div className="mrit-container py-5"><img src={bannerUrl} alt="Congress banner" className="mx-auto max-h-[36rem] w-full rounded-xl object-contain" /></div>}
             <section id="about" className="mrit-section mrit-about-section">
-                <div className={`mrit-container mrit-about-grid${edition?.venue_address||organizers.length ? "" : " mrit-about-grid--single"}`}>
+                <div className={`mrit-container mrit-about-grid${organizers.length ? "" : " mrit-about-grid--single"}`}>
                     <div className="mrit-about-copy"><h2>About the congress</h2><p>{edition?.description || 'A regional gathering for students, educators and technology professionals to learn, compete and collaborate.'}</p></div>
-                    {(edition?.venue_address||organizers.length>0)&&<div className="mrit-about-details">
-                        {edition?.venue_address && <div><MapPin aria-hidden="true"/><div><h3>Location</h3><p>{edition.venue_address}</p></div></div>}
+                    {(organizers.length>0)&&<div className="mrit-about-details">
+
                         {organizers.length > 0 && <div><Building2 aria-hidden="true"/><div><h3>Organizers</h3><ul>{organizers.map(name=><li key={name}>{name}</li>)}</ul></div></div>}
                     </div>}
                 </div>

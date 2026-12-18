@@ -28,7 +28,7 @@ export default function AttendeeStatus({edition,rows,summary,listFilters,kind,st
  {Icon:Mail,label:'Email',value:p.email??'Not provided'},
  {Icon:Phone,label:'Mobile',value:p.contact_number??'Not provided'},
  {Icon:UserRound,label:'Role details',value:p.role_detail??'Not provided'},
- {Icon:GraduationCap,label:'Education',value:p.education_level?.replaceAll('_',' ')??'Not recorded'},
+ {Icon:GraduationCap,label:'Education',value:p.education_level??'Not recorded'},
  {Icon:BookOpen,label:'Program / Strand',value:p.program??'Not recorded'},
  {Icon:CalendarDays,label:'Year level',value:p.year_level??'Not recorded'},
  {Icon:MapPin,label:'Institution address',value:p.institution_address_snapshot??'Not recorded'}
@@ -83,12 +83,12 @@ function VerifiedEmailCorrection({p}:{p:Row}){
 function ApprovedProfileCorrection({p}:{p:Row}){
  const form=useForm({full_name:p.full_name,contact_number:p.contact_number??'',role_detail:p.role_detail??'',education_level:p.education_level??'',program:p.program??'',year_level:p.year_level??'',expected_occupant_version:Number(p.occupant_version),expected_revision:Number(p.revision_number),reason:'',confirmed:false});
  const input='mt-1 w-full rounded-lg border bg-card p-2';
- const field=(label:string,key:'full_name'|'contact_number'|'role_detail'|'program'|'reason',required=false)=><label className="block">{label}<input className={input} required={required} maxLength={key==='contact_number'?40:key==='reason'?1000:255} value={form.data[key]} onChange={e=>form.setData(old=>({...old,[key]:e.target.value,confirmed:false}))}/></label>;
- const years=form.data.education_level==='junior_high'?['Grade 7','Grade 8','Grade 9','Grade 10']:form.data.education_level==='senior_high'?['Grade 11','Grade 12']:['undergraduate','postgraduate'].includes(form.data.education_level)?['1st Year','2nd Year','3rd Year','4th Year','5th Year','Other']:form.data.education_level==='other'?['Other']:[];
+ const field=(label:string,key:'full_name'|'contact_number'|'role_detail'|'education_level'|'program'|'year_level'|'reason',required=false)=><label className="block">{label}<input className={input} required={required} maxLength={key==='contact_number'?40:key==='reason'?1000:key==='education_level'||key==='year_level'?32:255} value={form.data[key]} onChange={e=>form.setData(old=>({...old,[key]:e.target.value,confirmed:false}))}/></label>;
+
  return <details className="w-full rounded-lg border p-2"><summary className="cursor-pointer font-medium">Correct attendee details</summary><form className="space-y-2 pt-2" onSubmit={e=>{e.preventDefault();form.post(`/manage/attendees/${p.id}/correct-profile`,{preserveScroll:true});}}>
  <p className="text-xs text-muted-foreground">Same person only. The email, role, attendee ID, QR and paid slot remain unchanged. Records with pending delivery or linked evaluation, certificate or competition history need separate review.</p>
  {field('Full name','full_name',true)}{field('Mobile number','contact_number',true)}{field('Role details','role_detail',p.role==='other')}
- {p.role==='student'&&<><label className="block">Education level<select className={input} value={form.data.education_level} onChange={e=>form.setData(old=>({...old,education_level:e.target.value,program:'',year_level:'',confirmed:false}))}><option value="">Not recorded</option>{['junior_high','senior_high','undergraduate','postgraduate','other'].map(v=><option key={v} value={v}>{v.replaceAll('_',' ')}</option>)}</select></label>{form.data.education_level&&<>{field('Program / Strand','program',form.data.education_level!=='junior_high')}<label className="block">Year level<select className={input} required value={form.data.year_level} onChange={e=>form.setData(old=>({...old,year_level:e.target.value,confirmed:false}))}><option value="">Choose year level</option>{years.map(v=><option key={v} value={v}>{v}</option>)}</select></label></>}</>}
+ {field('Education level (optional)','education_level')}{field('Program / Strand (optional)','program')}{field('Year level (optional)','year_level')}
  {field('Reason / verified evidence reference','reason',true)}
  <label className="flex gap-2"><input type="checkbox" checked={form.data.confirmed} onChange={e=>form.setData('confirmed',e.target.checked)}/>I verified that these corrections belong to the same person.</label>
  {Object.values(form.errors).map((error,i)=><p key={i} role="alert" className="text-sm text-red-700">{error}</p>)}

@@ -6,6 +6,7 @@ use App\Services\IndividualAttendance;
 use App\Services\AttendeeAnalytics;
 use App\Services\ReportingFacts;
 use App\Services\ReportColumns;
+use App\Services\ParticipantDetails;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -31,8 +32,6 @@ final class CongressReportController extends Controller
         $options = [
             'view' => ['attendees', 'schools', 'registrants', 'submissions'],
             'role' => ['all','student','faculty','professional','other','unknown'],
-            'education' => ['all','not_recorded',...\App\Services\ParticipantDetails::LEVELS],
-            'year' => ['all','not_recorded',...\App\Services\ParticipantDetails::YEARS],
             'per_page' => ['25','10','50'],
             'status' => ['all', 'pending', 'approved', 'on_hold', 'rejected', 'cancelled'],
             'kind' => ['all', 'individual', 'bulk'],
@@ -48,6 +47,11 @@ final class CongressReportController extends Controller
             $default = $key==='view' && in_array($request->query('status'),['pending','on_hold','rejected','cancelled'],true) ? 'registrants' : $allowed[0];
             $value = $request->query($key, $default);
             abort_unless(is_string($value) && in_array($value, $allowed, true), 422);
+            $filters[$key] = $value;
+        }
+        foreach (['education','year'] as $key) {
+            $value = $request->query($key,'all');
+            abort_unless(ParticipantDetails::validFilter($value,32),422);
             $filters[$key] = $value;
         }
         $search = $request->query('search', '');
@@ -113,8 +117,7 @@ final class CongressReportController extends Controller
         if ($institution !== 'all') $base->where('r.institution_id', $institution);
         if ($filters['role'] !== 'all') $base->where('p.role',$filters['role']);
         foreach (['education'=>'education_level','year'=>'year_level'] as $filter=>$column) {
-            if ($filters[$filter]==='not_recorded') $base->whereNull('p.'.$column);
-            elseif ($filters[$filter]!=='all') $base->where('p.'.$column,$filters[$filter]);
+            if ($filters[$filter]!=='all') ParticipantDetails::applyFilters($base,'p.'.$column,[$filters[$filter]]);
         }
         if ($program!=='') $base->where('p.program','ilike','%'.$program.'%');
         if ($filters['fee_class'] !== 'all') $base->where('p.fee_class',$filters['fee_class']);
@@ -145,7 +148,14 @@ final class CongressReportController extends Controller
     public function index(Request $request)
     {
         [$edition, $rows, $filters, $editions, $institutions] = $this->query($request);
+        $participants = DB::table('participants as p')->join('registrations as r','r.id','=','p.registration_id')
+            ->where('r.congress_edition_id',$edition?->id ?? 0);
+        $academicOptions = [
+            'education'=>ParticipantDetails::filterOptions($participants,'p.education_level'),
+            'year'=>ParticipantDetails::filterOptions($participants,'p.year_level'),
+        ];
         return Inertia::render('admin/congress-report', [
+            'academicOptions'=>$academicOptions,
             'edition' => $edition?->title, 'rows' => $rows->paginate((int)$filters['per_page'])->withQueryString(),
             'filters' => $filters, 'editions' => $editions, 'institutions' => $institutions, 'exportColumns'=>self::headers($filters['view']),
         ]);
@@ -154,7 +164,7 @@ final class CongressReportController extends Controller
     private static function safeCsv($value): string
     {
         $value = (string) $value;
-        return preg_match('/^[\s\x00-\x1f]*[=+@-]|^[\t\r\n]/u', $value) ? "'".$value : $value;
+        return preg_match('/^[\s\x00-\x1f\x{FEFF}]*[=+@-]|^[\t\r\n]/u', $value) ? "'".$value : $value;
     }
 
     private static function manila($value): string

@@ -374,7 +374,9 @@ final class BulkRegistrationTest extends IntegrationTestCase
         $parsed=\App\Services\BulkRoster::parseBytes($extended,$c);
         self::assertSame('1st Year',$parsed[0]['year_level']);self::assertSame('Instructor',$parsed[1]['role_detail']);
         if($excel){$extendedBook=\App\Services\ReportWorkbook::render(array_map(fn($line)=>str_getcsv($line,',','"',''),explode("\n",trim($extended))),[],true);self::assertSame($parsed,\App\Services\BulkRoster::parseBytes($extendedBook,$c,null,'xlsx'));}
-        try {\App\Services\BulkRoster::parseBytes(str_replace('1st Year','Grade 7',$extended),$c);self::fail('Mismatched year accepted.');}catch(ValidationException $ex){self::assertStringContainsString('year level',$ex->errors()['roster'][0]);}
+        self::assertSame('Grade 7',\App\Services\BulkRoster::parseBytes(str_replace('1st Year','Grade 7',$extended),$c)[0]['year_level']);
+        $optional=\App\Services\BulkRoster::parseBytes(str_replace('undergraduate,BSIT,1st Year',',,',$extended),$c);
+        self::assertNull($optional[0]['education_level']);self::assertNull($optional[0]['program']);self::assertNull($optional[0]['year_level']);
         $header="full_name,email,participant_role,contact_number\n";
         $good=$header."TEST ONLY One,one@example.invalid,Student,09123456789,Note\n,,,,Outside table\nTEST ONLY Two,two@example.invalid,Faculty,09123456780\n";
         self::assertCount(2,\App\Services\BulkRoster::parseBytes($good,$c));

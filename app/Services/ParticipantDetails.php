@@ -5,35 +5,68 @@ use Illuminate\Validation\ValidationException;
 
 final class ParticipantDetails
 {
-    public const LEVELS = ['junior_high','senior_high','undergraduate','postgraduate','other'];
-    public const YEARS = ['Grade 7','Grade 8','Grade 9','Grade 10','Grade 11','Grade 12','1st Year','2nd Year','3rd Year','4th Year','5th Year','Other'];
+    // These limits match the existing nullable database columns.
+    public const LIMITS = ['education_level'=>32,'program'=>255,'year_level'=>32];
 
     public static function normalize(array $data, bool $required = false, string $field = 'education_level', string $prefix = ''): array
     {
-        $level = trim((string)($data['education_level'] ?? ''));
-        $program = trim((string)($data['program'] ?? ''));
-        $year = trim((string)($data['year_level'] ?? ''));
-        $detail = trim((string)($data['role_detail'] ?? ''));
-        $role = $data['role'] ?? '';
-        $fail = static function(string $message) use ($field,$prefix): never {
-            throw ValidationException::withMessages([$field=>$prefix.$message]);
-        };
-        if ($role !== 'student') {
-            if ($required && $role === 'other' && $detail === '') $fail('Describe your role.');
-            if ($level !== '' || $program !== '' || $year !== '') $fail('Education, program and year level are only for students.');
-            return ['education_level'=>null,'program'=>null,'year_level'=>null];
+        if ($required && ($data['role'] ?? '') === 'other' && trim((string)($data['role_detail'] ?? '')) === '') {
+            throw ValidationException::withMessages([$field=>$prefix.'Describe your role.']);
         }
-        if (!$required && $level === '' && $program === '' && $year === '') return ['education_level'=>null,'program'=>null,'year_level'=>null];
-        if (!in_array($level,self::LEVELS,true)) $fail('Choose a valid education level.');
-        $allowed = match($level) {
-            'junior_high'=>array_slice(self::YEARS,0,4),
-            'senior_high'=>array_slice(self::YEARS,4,2),
-            'undergraduate','postgraduate'=>array_slice(self::YEARS,6),
-            default=>['Other'],
-        };
-        if (!in_array($year,$allowed,true)) $fail('Choose a year level that matches the education level.');
-        if (mb_strlen($program)>255 || preg_match('/[\x00-\x1f\x7f]/u',$program)) $fail('Enter a valid program or strand.');
-        if (in_array($level,['senior_high','undergraduate','postgraduate','other'],true) && $program === '') $fail('Enter the program or strand.');
-        return ['education_level'=>$level,'program'=>$program?:null,'year_level'=>$year];
+        $labels = ['education_level'=>'education level','program'=>'program or strand','year_level'=>'year level'];
+        $result = [];
+        foreach (self::LIMITS as $key=>$limit) {
+            $raw = $data[$key] ?? '';
+            if (!is_string($raw) || !mb_check_encoding($raw,'UTF-8') || preg_match('/[\x00-\x1f\x7f]/u',$raw) || mb_strlen(trim($raw)) > $limit) {
+                throw ValidationException::withMessages([($field === 'education_level' ? $key : $field)=>$prefix.'Enter a valid '.$labels[$key].' (up to '.$limit.' characters), or leave it blank.']);
+            }
+            $value = trim($raw);
+            $result[$key] = $value === '' ? null : $value;
+        }
+        return $result;
+    }
+
+    // Exact stored text is used for reporting. Escape reserved filter values,
+    // including the escape prefix itself, so user-entered text is never a sentinel.
+    public static function filterValue(string $value): string
+    {
+        return in_array($value,['all','not_recorded'],true) || str_starts_with($value,'value:') ? 'value:'.$value : $value;
+    }
+
+    public static function filterText(string $value): string
+    {
+        return str_starts_with($value,'value:') ? substr($value,6) : $value;
+    }
+
+    public static function validFilter(mixed $value, int $max): bool
+    {
+        return is_string($value) && $value !== '' && mb_check_encoding($value,'UTF-8')
+            && !preg_match('/[\x00-\x1f\x7f]/u',$value) && mb_strlen(self::filterText($value)) <= $max
+            && self::filterText($value) !== '';
+    }
+
+    public static function label(?string $value): string
+    {
+        if ($value === null) return 'Not recorded';
+        if (in_array(strtolower($value),['all','not_recorded','not recorded'],true)) return $value.' (entered text)';
+        return $value;
+    }
+
+    public static function filterOptions($base, string $column): array
+    {
+        // The callers supply fixed column names and edition-scoped base queries.
+        $options = (clone $base)->whereNotNull($column)->distinct()
+            ->orderBy($column)->pluck($column)->map(fn($value)=>['value'=>self::filterValue($value),'label'=>self::label($value)])->all();
+        return [['value'=>'not_recorded','label'=>'Not recorded'],...$options];
+    }
+
+    public static function applyFilters($query, string $column, array $values): void
+    {
+        if (!$values) return;
+        $query->where(function ($q) use ($column,$values) {
+            $text = array_map(self::filterText(...),array_values(array_diff($values,['not_recorded'])));
+            if ($text) $q->whereIn($column,$text);
+            if (in_array('not_recorded',$values,true)) $q->orWhereNull($column);
+        });
     }
 }

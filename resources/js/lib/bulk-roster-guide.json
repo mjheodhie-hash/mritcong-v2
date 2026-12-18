@@ -1,0 +1,81 @@
+{
+  "headers": [
+    "FULL NAME",
+    "ACTIVE EMAIL ADDRESS",
+    "ROLE",
+    "ACTIVE MOBILE NUMBER",
+    "EDUCATION LEVEL",
+    "PROGRAM / STRAND",
+    "YEAR LEVEL",
+    "OTHER ROLE DETAILS"
+  ],
+  "examples": [
+    [
+      "Juan Dela Cruz",
+      "juan@example.invalid",
+      "Student",
+      "09123456789",
+      "College",
+      "BS Information Technology",
+      "1st Year",
+      ""
+    ],
+    [
+      "Maria Santos",
+      "maria@example.invalid",
+      "Faculty",
+      "09123456780",
+      "",
+      "",
+      "",
+      ""
+    ],
+    [
+      "Rafael Reyes",
+      "rafael@example.invalid",
+      "Professional",
+      "09123456781",
+      "",
+      "",
+      "",
+      ""
+    ],
+    [
+      "Ana Garcia",
+      "ana@example.invalid",
+      "Other",
+      "09123456782",
+      "",
+      "",
+      "",
+      "School administrative staff"
+    ]
+  ],
+  "education": [
+    {
+      "level": "College",
+      "program": "BS Information Technology",
+      "year": "2nd Year"
+    },
+    {
+      "level": "Senior High School",
+      "program": "STEM",
+      "year": "Grade 11"
+    },
+    {
+      "level": "Junior High School",
+      "program": "",
+      "year": "Grade 8"
+    },
+    {
+      "level": "",
+      "program": "BS Computer Science",
+      "year": ""
+    },
+    {
+      "level": "",
+      "program": "",
+      "year": ""
+    }
+  ]
+}

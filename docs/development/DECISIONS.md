@@ -96,3 +96,5 @@ Use compact native selects for filtering/sorting while keeping radio groups for 
 ## Phase 29
 
 Keep archived data, audit evidence and consent snapshots; hide unnecessary interface wording rather than deleting records. The owner subsequently authorized date editing with existing attendance, evaluation and certificate evidence; preserve every existing record, timestamp and issued file. Homepage preview shares the real component with isolated unsaved colors and non-operational links.
+
+- Pre-upload guidance is a UI acknowledgment only, not new privacy consent or a new backend precondition. The first file picker unlocks when the guide is continued, supports reopening, and retains the original server-side parser, duplicate checks, prior email/privacy gates and final submission acknowledgment. Education, program/strand and year are independently optional free text, for all roles. Retain original values and column limits. Report filters use distinct stored values with missing-value handling. Role remains case-insensitive in roster uploads. Example emails use the reserved .invalid domain and are never delivered.

@@ -78,7 +78,7 @@ class IndividualRegistrationController extends Controller
             throw ValidationException::withMessages(['registration'=>'Please read the current agreements before registering.']);
         $v=$request->validate(['additional_answers'=>'nullable|array|max:15','ticket_key'=>'required|uuid','full_name'=>'required|string|max:255','email'=>'required|email:rfc|max:255',
             'contact_number'=>['required','string','max:40','regex:/^[+0-9().\s-]{7,40}$/D'],
-            'institution_id'=>'required|integer|min:0','other_institution'=>'required_if:institution_id,0|nullable|string|max:255','institution_address'=>'required|string|max:500','role'=>'required|in:student,faculty,professional,other','role_detail'=>'required_if:role,other|nullable|string|max:255','education_level'=>'required_if:role,student|nullable|string|max:32','program'=>'nullable|string|max:255','year_level'=>'required_if:role,student|nullable|string|max:32',
+            'institution_id'=>'required|integer|min:0','other_institution'=>'required_if:institution_id,0|nullable|string|max:255','institution_address'=>'required|string|max:500','role'=>'required|in:student,faculty,professional,other','role_detail'=>'required_if:role,other|nullable|string|max:255','education_level'=>'nullable|string|max:32','program'=>'nullable|string|max:255','year_level'=>'nullable|string|max:32',
             'payment_method_id'=>($c['fee']>0?'required':'prohibited').'|nullable|integer','payment_reference'=>($c['fee']>0?'required':'prohibited').'|nullable|string|max:255',
             'payment_amount'=>[$c['fee']>0?'sometimes':'prohibited','nullable','regex:/^\d{1,7}(?:\.\d{1,2})?$/D'],
             'receipt'=>($c['fee']>0?'required':'prohibited').'|nullable|file|max:5120']);
